@@ -197,6 +197,26 @@
         document.head.appendChild(style);
     })();
 
+    function resolveDropTargetCell(cell) {
+        if (!cell) return null;
+
+        // 独立セルパネルのカードは本体セルの複製
+        if (cell._stjSourceCell && document.body.contains(cell._stjSourceCell)) {
+            return cell._stjSourceCell;
+        }
+        if (cell.classList.contains('stj-standalone-cell-item')) {
+            const container = document.getElementById('stj_keywords_container');
+            if (!container) return null;
+            const uid = cell.getAttribute('data-entry-uid') || '';
+            const kw  = (cell.getAttribute('data-keyword') || '').trim();
+            const list = Array.from(container.querySelectorAll(':scope > .stj-keyword-item'));
+            return (uid && list.find(c => getCellUid(c) === uid))
+                || (kw  && list.find(c => getCellKeyword(c).trim() === kw))
+                || null;
+        }
+        return cell;
+    }
+    
     // ===== セルデータヘルパー =====
     function getCellImages(cell) {
         try {
@@ -3956,6 +3976,7 @@ modal.querySelector('#stj_cell_modal_delete').addEventListener('click', async (e
     }
 
     function handleCellDropFromPath(cell, path) {
+        cell = resolveDropTargetCell(cell);
         if (!cell || !path) return;
         cell.classList.remove('stj-drop-target');
         const rawName = extractFileNameFromPath(path);
@@ -4125,7 +4146,7 @@ modal.querySelector('#stj_cell_modal_delete').addEventListener('click', async (e
         if (!testInput || !testResult) return;
 
         const text = testInput.value.trim();
-        const items = document.querySelectorAll('.stj-keyword-item');
+        const items = document.querySelectorAll('#stj_keywords_container .stj-keyword-item');
         items.forEach(item => {
             item.style.border = '';
             item.style.backgroundColor = '';
@@ -4711,7 +4732,9 @@ function _stjDrawConnections(container, positions, children) {
             card.className = 'stj-keyword-item stj-standalone-cell-item';
             card.setAttribute('data-keyword', getCellKeyword(cell));
             card.setAttribute('data-image-list', cell.getAttribute('data-image-list') || '[]');
-        
+            card.setAttribute('data-entry-uid', getCellUid(cell));
+            card._stjSourceCell = cell;
+            
             const previewDiv = document.createElement('div');
             previewDiv.className = 'stj-image-preview';
             previewDiv.id = `stj_standalone_preview_${idx}`;
@@ -5278,7 +5301,7 @@ function _stjDrawConnections(container, positions, children) {
             imageMap.thumbnail = paths.length === 1 ? paths[0] : paths;
         }
 
-        document.querySelectorAll('.stj-keyword-item').forEach(item => {
+        document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(item => {
             const kw = getCellKeyword(item).trim();
             if (!kw) return;
             const images = getCellImages(item);
@@ -5451,7 +5474,7 @@ function _doAutoSave() {
             keywords: []
         };
 
-        document.querySelectorAll('.stj-keyword-item').forEach(item => {
+        document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(item => {
             const kw = getCellKeyword(item).trim();
             const images = getCellImages(item);
             if (kw || images.length > 0) data.keywords.push({ keyword: kw, images });
