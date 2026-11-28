@@ -3414,7 +3414,7 @@ function ensureCellModalInnerTextPoleStyle(modal) {
                 .lbe-label-row > .lbe-label {
                     margin: 0;
                     flex: 0 1 auto;
-                    min-width: 0;
+                    min-width: min-width: 5.2vw;
                     overflow: hidden;
                     text-overflow: inherit;
                     white-space: nowrap;
