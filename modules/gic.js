@@ -5766,7 +5766,7 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         } else if (resApplied) {
             showCopyToast(`解像度 (${w}×${h}) を再利用しました`);
         } else if (pApplied) {
-            showCopyToast('プロンプトを再利用しました');
+            showCopyToast('解像度不一致、プロンプトのみ再利用しました');
         } else {
             showCopyToast('現在の template 欄が見つかりませんでした');
         }
