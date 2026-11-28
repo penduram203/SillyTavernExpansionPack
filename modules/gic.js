@@ -5705,65 +5705,183 @@ function findPromptTargetField(roots, negField) {
 }
 
 function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, height = 0) {
+    const isElementVisible = (el) => {
+        if (!el || !el.isConnected) return false;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) {
+            return false;
+        }
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 || rect.height > 0;
+    };
+
+    const writeField = (el, val) => {
+        if (!el) return false;
+        const strVal = String(val ?? '');
+        if (el.isContentEditable) {
+            el.textContent = strVal;
+            el.dispatchEvent(new InputEvent('input', { bubbles: true, data: strVal }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            return true;
+        }
+        if (el.tagName === 'SELECT') {
+            const normTarget = strVal.toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+            const opt = Array.from(el.options).find((o) => {
+                const v = (o.value || '').toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+                const t = (o.textContent || '').toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+                return v === normTarget || t === normTarget || t.includes(normTarget);
+            });
+            if (!opt) return false;
+            el.value = opt.value;
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            return true;
+        }
+        const proto = el.tagName === 'TEXTAREA'
+            ? window.HTMLTextAreaElement.prototype
+            : window.HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        if (setter) {
+            setter.call(el, strVal);
+        } else {
+            el.value = strVal;
+        }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    };
+
+    const getContextText = (el) => {
+        const own = [
+            el.name || '',
+            el.id || '',
+            typeof el.className === 'string' ? el.className : '',
+            el.dataset?.field || '',
+            el.dataset?.key || '',
+            el.placeholder || '',
+            el.getAttribute('aria-label') || '',
+        ].join(' ');
+        const prev = el.previousElementSibling ? el.previousElementSibling.textContent || '' : '';
+        const block = el.closest('label, .field, .form-group, [class*="row"], [class*="field"], [class*="item"], tr, td, div');
+        let lblText = '';
+        if (block) {
+            const lbl = block.querySelector('label, .label, .title, th, [class*="label"], [class*="title"]');
+            if (lbl && !lbl.contains(el)) {
+                lblText = lbl.textContent || '';
+            } else if (block.tagName === 'LABEL') {
+                lblText = block.textContent || '';
+            }
+        }
+        return `${own} ${prev} ${lblText}`;
+    };
+
     const modalRoot =
         overlay?.closest('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]') ||
         document.querySelector('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]');
 
-    const activeTemplate = document.querySelector(
-        '[class*="gic"][class*="template"][class*="active"], [class*="template"][data-active="true"], [class*="template"].selected, [id*="gic"][id*="template"]'
-    );
-    const gicPanel = document.querySelector('[id*="gic"], [class*="gic-panel"], [class*="gic-modal"], [class*="gic-settings"]');
-    const roots = [activeTemplate, modalRoot, gicPanel, document.body].filter(Boolean);
+    const roots = [modalRoot, document.body].filter(Boolean);
 
-    const negField = findFieldByLabelOrAttr(roots, {
-        includeRegex: /neg|negative|ネガティブ/i,
-        excludeRegex: /\bkey\b|keys|keyword|キーワード|エントリ/i,
-        tagSelector: 'textarea, input[type="text"], input:not([type]), [contenteditable="true"]',
-    });
+    const isKeyword = (ctx) => /\bkey\b|keys|keyword|キーワード|エントリ/i.test(ctx);
 
-    const promptField = findPromptTargetField(roots, negField);
-
-    const applyPromptsOnce = () => {
-        const pApplied = promptField ? setPromptTargetValue(promptField, promptText ?? '') : false;
-        const nApplied = negField ? setPromptTargetValue(negField, negPromptText ?? '') : false;
-        return { pApplied, nApplied };
-    };
-
-    const { pApplied, nApplied } = applyPromptsOnce();
-
-    // テンプレート再描画で上書きされた場合に備え、短時間だけ値を確認して維持
-    if (promptField) {
-        [50, 180].forEach((delay) => {
-            setTimeout(() => {
-                const currentVal = promptField.isContentEditable ? promptField.textContent : promptField.value;
-                if (currentVal !== (promptText ?? '')) {
-                    setPromptTargetValue(promptField, promptText ?? '');
-                }
-            }, delay);
-        });
+    // 1. ネガティブプロンプト欄
+    let negField = null;
+    for (const root of roots) {
+        const list = Array.from(root.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'))
+            .filter((el) => {
+                if (el.closest('.gic-prompt-overlay')) return false;
+                const ctx = getContextText(el);
+                if (isKeyword(ctx)) return false;
+                return /neg|negative|ネガティブ/i.test(ctx);
+            });
+        negField = list.find(isElementVisible) || list[0] || null;
+        if (negField) break;
     }
 
+    // 2. プロンプト欄（キーワード・ネガティブ・解像度・数値設定を除外）
+    let promptField = null;
+    for (const root of roots) {
+        const list = Array.from(root.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]'))
+            .filter((el) => {
+                if (!el || el === negField) return false;
+                if (el.closest('.gic-prompt-overlay')) return false;
+                if (el.type === 'number' || el.type === 'hidden') return false;
+                const ctx = getContextText(el);
+                if (isKeyword(ctx)) return false;
+                if (/neg|negative|ネガティブ|res|resolution|解像度|width|height|幅|高さ|seed|steps|cfg|scale/i.test(ctx)) {
+                    return false;
+                }
+                return /prompt|プロンプト|positive|ポジティブ/i.test(ctx) || el.tagName === 'TEXTAREA' || el.isContentEditable;
+            });
+        promptField = list.find(isElementVisible) || list[0] || null;
+        if (promptField) break;
+    }
+
+    const pApplied = promptField ? writeField(promptField, promptText ?? '') : false;
+    const nApplied = negField ? writeField(negField, negPromptText ?? '') : false;
+
+    // 3. 解像度（単一欄 "1024x1536" および 幅・高さ欄）
     const w = Number(width || overlay?.dataset?.gicResWidth || 0);
     const h = Number(height || overlay?.dataset?.gicResHeight || 0);
-    const resApplied = applyResolutionToTargets(roots, w, h);
+    let resApplied = false;
 
-    gicOverlayLog('applyReusePromptToModal result:', {
-        pApplied,
-        nApplied,
-        resApplied,
-        promptField: promptField ? { tag: promptField.tagName, id: promptField.id, name: promptField.name, cls: promptField.className } : null,
-        negField: negField ? { tag: negField.tagName, id: negField.id, name: negField.name, cls: negField.className } : null,
-    }, true);
+    if (w > 0 && h > 0) {
+        const resStr = `${w}x${h}`;
+        for (const root of roots) {
+            const singleList = Array.from(root.querySelectorAll('select, input'))
+                .filter((el) => {
+                    if (el.closest('.gic-prompt-overlay')) return false;
+                    const ctx = getContextText(el);
+                    if (isKeyword(ctx) || /prompt|プロンプト|neg|ネガティブ|width|height|幅|高さ/i.test(ctx)) return false;
+                    return /res|resolution|解像度|サイズ|size/i.test(ctx);
+                });
+            const singleEl = singleList.find(isElementVisible) || singleList[0];
+            if (singleEl && writeField(singleEl, resStr)) {
+                resApplied = true;
+            }
+
+            const wList = Array.from(root.querySelectorAll('input, select'))
+                .filter((el) => {
+                    if (el.closest('.gic-prompt-overlay')) return false;
+                    const ctx = getContextText(el);
+                    return !isKeyword(ctx) && !/prompt|プロンプト|neg|ネガティブ|max-width|min-width/i.test(ctx) && /width|\bw\b|横幅|幅/i.test(ctx);
+                });
+            const wEl = wList.find(isElementVisible) || wList[0];
+            if (wEl && writeField(wEl, w)) resApplied = true;
+
+            const hList = Array.from(root.querySelectorAll('input, select'))
+                .filter((el) => {
+                    if (el.closest('.gic-prompt-overlay')) return false;
+                    const ctx = getContextText(el);
+                    return !isKeyword(ctx) && !/prompt|プロンプト|neg|ネガティブ|max-height|min-height/i.test(ctx) && /height|\bh\b|縦幅|高さ/i.test(ctx);
+                });
+            const hEl = hList.find(isElementVisible) || hList[0];
+            if (hEl && writeField(hEl, h)) resApplied = true;
+
+            if (resApplied) break;
+        }
+    }
+
+    if (typeof gicOverlayLog === 'function') {
+        gicOverlayLog('applyReusePromptToModal result:', {
+            pApplied,
+            nApplied,
+            resApplied,
+            w,
+            h,
+            promptId: promptField?.id || promptField?.name || null,
+            negId: negField?.id || negField?.name || null,
+        }, true);
+    }
 
     if (typeof showCopyToast === 'function') {
-        if (pApplied && resApplied && w > 0 && h > 0) {
+        if (pApplied && resApplied) {
             showCopyToast(`プロンプトと解像度 (${w}×${h}) を再利用しました`);
+        } else if (resApplied) {
+            showCopyToast(`解像度 (${w}×${h}) を再利用しました`);
         } else if (pApplied) {
             showCopyToast('プロンプトを再利用しました');
-        } else if (resApplied && w > 0 && h > 0) {
-            showCopyToast(`解像度 (${w}×${h}) を適用しました（プロンプト欄が見つかりません）`);
         } else {
-            showCopyToast('代入先のテンプレート欄が見つかりませんでした');
+            showCopyToast('代入先が見つかりませんでした');
         }
     }
 }
