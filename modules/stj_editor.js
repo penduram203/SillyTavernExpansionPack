@@ -4711,31 +4711,53 @@ function _stjDrawConnections(container, positions, children) {
             card.className = 'stj-keyword-item stj-standalone-cell-item';
             card.setAttribute('data-keyword', getCellKeyword(cell));
             card.setAttribute('data-image-list', cell.getAttribute('data-image-list') || '[]');
-
+        
             const previewDiv = document.createElement('div');
             previewDiv.className = 'stj-image-preview';
             previewDiv.id = `stj_standalone_preview_${idx}`;
             previewDiv.style.position = 'relative';
-
+        
             const ph = document.createElement('div');
             ph.className = 'stj-preview-text';
             ph.textContent = _t('stj.preview.placeholder', 'プレビュー');
             previewDiv.appendChild(ph);
-
+        
             const kwDisplay = document.createElement('div');
             kwDisplay.className = 'stj-keyword-display';
             kwDisplay.textContent = getCellKeyword(cell);
-
+        
             card.appendChild(previewDiv);
             card.appendChild(kwDisplay);
             panelBody.appendChild(card);
-
+        
+            // ★ 追加: 独立セルをドロップターゲットとして設定
+            if (card.dataset.gicDropReady !== '1') {
+                card.dataset.gicDropReady = '1';
+                card.addEventListener('dragenter', (e) => {
+                    if (!window.__gicDragInProgress) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    card.classList.add('stj-drop-target');
+                });
+                card.addEventListener('dragover', (e) => {
+                    if (!window.__gicDragInProgress) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    card.classList.add('stj-drop-target');
+                });
+                card.addEventListener('dragleave', (e) => {
+                    if (!window.__gicDragInProgress) return;
+                    if (e.relatedTarget && card.contains(e.relatedTarget)) return;
+                    card.classList.remove('stj-drop-target');
+                });
+            }
+        
             card.addEventListener('click', (e) => {
                 if (e.target.closest('button')) return;
                 if (isDialogActive) return;
                 openCellModal(cell);
             });
-
+        
             const charName = document.getElementById('stj_char_name_display')?.textContent || '';
             updateImagePreview(previewDiv.id, charName, getCellImages(cell).join(','));
         });
