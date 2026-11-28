@@ -5052,32 +5052,52 @@ function createPromptOverlay(container) {
         'align-items: flex-start;',
     ].join(' ');
 
-    const keywordLabelBtn = document.createElement('div');
-    keywordLabelBtn.className = 'gic-keyword-label-btn';
-    keywordLabelBtn.textContent = 'キーワード';
-    keywordLabelBtn.style.cssText = [
-        'align-self: flex-start;',
-        'padding: 6px 12px;',
-        'background: rgb(68, 68, 68);',
-        'color: rgb(255, 255, 255);',
-        'border: 1px solid rgb(102, 102, 102);',
-        'border-radius: 4px;',
-        'font-size: 12px;',
-        'font-family: inherit;',
-        'pointer-events: none;',
-        'user-select: none;',
-    ].join(' ');
+    const makeRow = (className) => {
+        const row = document.createElement('div');
+        row.className = className;
+        row.style.cssText = [
+            'display: flex;',
+            'flex-wrap: wrap;',
+            'align-items: center;',
+            'gap: 8px;',
+            'max-width: 100%;',
+            'box-sizing: border-box;',
+        ].join(' ');
+        return row;
+    };
+
+    const makeBadge = (className, text) => {
+        const badge = document.createElement('div');
+        badge.className = className;
+        badge.textContent = text;
+        badge.style.cssText = [
+            'flex: 0 0 auto;',
+            'padding: 6px 12px;',
+            'background: rgb(68, 68, 68);',
+            'color: rgb(255, 255, 255);',
+            'border: 1px solid rgb(102, 102, 102);',
+            'border-radius: 4px;',
+            'font-size: 12px;',
+            'font-family: inherit;',
+            'pointer-events: none;',
+            'user-select: none;',
+        ].join(' ');
+        return badge;
+    };
+
+    // 1. キーワード行：[キーワード] キーワード文字列
+    const keywordRow = makeRow('gic-keyword-row');
+    const keywordLabelBtn = makeBadge('gic-keyword-label-btn', 'キーワード');
 
     const keywordText = document.createElement('div');
     keywordText.className = 'gic-keyword-text';
     keywordText.style.cssText = [
-        'align-self: flex-start;',
-        'padding: 6px 12px;',
+        'padding: 4px 10px;',
         'background: rgb(0, 0, 0);',
         'color: rgb(255, 255, 255);',
         'border: 2px solid rgb(0, 0, 0);',
         'border-radius: 4px;',
-        'font-size: 20px;',
+        'font-size: 16px;',
         'font-weight: bold;',
         'font-family: inherit;',
         'pointer-events: none;',
@@ -5088,6 +5108,34 @@ function createPromptOverlay(container) {
         'box-sizing: border-box;',
     ].join(' ');
 
+    keywordRow.appendChild(keywordLabelBtn);
+    keywordRow.appendChild(keywordText);
+
+    // 2. 解像度行：[解像度] 解像度情報
+    const resolutionRow = makeRow('gic-resolution-row');
+    const resolutionLabelBtn = makeBadge('gic-resolution-label-btn', '解像度');
+
+    const resolutionText = document.createElement('div');
+    resolutionText.className = 'gic-resolution-text';
+    resolutionText.style.cssText = [
+        'padding: 4px 10px;',
+        'background: rgba(0, 0, 0, 0.85);',
+        'color: rgb(220, 240, 255);',
+        'border: 1px solid rgb(85, 85, 85);',
+        'border-radius: 4px;',
+        'font-size: 13px;',
+        'font-weight: bold;',
+        'font-family: monospace;',
+        'pointer-events: none;',
+        'user-select: none;',
+        'line-height: 1.3;',
+        'box-sizing: border-box;',
+    ].join(' ');
+
+    resolutionRow.appendChild(resolutionLabelBtn);
+    resolutionRow.appendChild(resolutionText);
+
+    // 3. 操作ボタン行
     const copyRow = document.createElement('div');
     copyRow.className = 'gic-copy-row';
     copyRow.style.cssText = [
@@ -5118,13 +5166,11 @@ function createPromptOverlay(container) {
         return btn;
     };
 
-    // 1. 4つのボタン要素を生成
     const promptCopyBtn = makeBtn('gic-prompt-copy', 'プロンプトをコピー');
     const negCopyBtn = makeBtn('gic-negative-prompt-copy', 'ネガティブをコピー');
     const bothCopyBtn = makeBtn('gic-both-prompt-copy', '両方コピー');
     const reuseBtn = makeBtn('gic-reuse-prompt-btn', '再利用', 'rgb(45, 95, 135)');
 
-    // 2. 各ボタンに bindOverlayButton でクリック処理を登録
     bindOverlayButton(promptCopyBtn, () => {
         const p = overlay.dataset.gicPrompt || '';
         copyTextWithFeedback(p, 'プロンプトをコピーしました');
@@ -5148,12 +5194,12 @@ function createPromptOverlay(container) {
         applyReusePromptToModal(overlay, p, n);
     });
 
-    // 3. copyRow に順番に追加
     copyRow.appendChild(promptCopyBtn);
     copyRow.appendChild(negCopyBtn);
     copyRow.appendChild(bothCopyBtn);
     copyRow.appendChild(reuseBtn);
 
+    // 4. プロンプト & ネガティブプロンプト表示欄
     const promptPanel = document.createElement('div');
     promptPanel.className = 'gic-prompt-panel';
     promptPanel.style.cssText = [
@@ -5194,8 +5240,8 @@ function createPromptOverlay(container) {
         'width: 100%;',
     ].join(' ');
 
-    overlay.appendChild(keywordLabelBtn);
-    overlay.appendChild(keywordText);
+    overlay.appendChild(keywordRow);
+    overlay.appendChild(resolutionRow);
     overlay.appendChild(copyRow);
     overlay.appendChild(promptPanel);
     overlay.appendChild(negPanel);
@@ -5618,12 +5664,12 @@ function updatePromptOverlay(panel) {
         overlay = createPromptOverlay(targetContainer);
     }
 
-    // ★ ここに配置（overlay 生成・取得直後、各子要素の描画更新前）
+    // overlay 生成・取得直後、各子要素の描画更新前
     overlay.dataset.gicPrompt = prompt;
     overlay.dataset.gicNegPrompt = negativePrompt;
 
     applySplitOverlayLayout(targetContainer, overlay);
-    
+
     // 親コンテナホバー時に確実に表示されるよう JS 側でもホバー状態を補助同期
     if (!targetContainer.dataset.gicHoverBound) {
         targetContainer.dataset.gicHoverBound = '1';
@@ -5650,6 +5696,68 @@ function updatePromptOverlay(panel) {
         targetContainer.addEventListener('pointerleave', clearInlineState);
     }
 
+    const keyword = getKeywordForImage(charName, fileName);
+    const keywordRow = overlay.querySelector('.gic-keyword-row');
+    const keywordBtn = overlay.querySelector('.gic-keyword-label-btn');
+    const keywordText = overlay.querySelector('.gic-keyword-text');
+    if (keywordRow) {
+        keywordRow.style.display = keyword ? 'flex' : 'none';
+        if (keywordText && keywordText.textContent !== (keyword || '')) {
+            keywordText.textContent = keyword || '';
+        }
+    } else if (keyword) {
+        if (keywordBtn) keywordBtn.style.display = '';
+        if (keywordText) {
+            keywordText.style.display = '';
+            if (keywordText.textContent !== keyword) keywordText.textContent = keyword;
+        }
+    } else {
+        if (keywordBtn) keywordBtn.style.display = 'none';
+        if (keywordText) keywordText.style.display = 'none';
+    }
+
+    const resolutionRow = overlay.querySelector('.gic-resolution-row');
+    const resolutionText = overlay.querySelector('.gic-resolution-text');
+    const mediaEl = targetContainer.querySelector('img, video, canvas, .stj-media-zoom-content') || img;
+
+    const syncResolution = () => {
+        if (!resolutionRow || !resolutionText) return;
+        let w = 0;
+        let h = 0;
+        if (mediaEl) {
+            w = mediaEl.naturalWidth || mediaEl.videoWidth || mediaEl.width || 0;
+            h = mediaEl.naturalHeight || mediaEl.videoHeight || mediaEl.height || 0;
+        }
+        if (w > 0 && h > 0) {
+            const formatted = `${w} × ${h}`;
+            if (resolutionText.textContent !== formatted) {
+                resolutionText.textContent = formatted;
+            }
+            resolutionRow.style.display = 'flex';
+        } else {
+            if (resolutionText.textContent !== '取得中...') {
+                resolutionText.textContent = '取得中...';
+            }
+            resolutionRow.style.display = mediaEl ? 'flex' : 'none';
+        }
+    };
+
+    syncResolution();
+    if (mediaEl && !mediaEl.dataset.gicResBound) {
+        mediaEl.dataset.gicResBound = '1';
+        mediaEl.addEventListener('load', syncResolution);
+        mediaEl.addEventListener('loadedmetadata', syncResolution);
+    }
+
+    const copyBtn = overlay.querySelector('.gic-prompt-copy');
+    if (copyBtn) copyBtn.style.display = prompt ? '' : 'none';
+
+    const copyNegBtn = overlay.querySelector('.gic-negative-prompt-copy');
+    if (copyNegBtn) copyNegBtn.style.display = negativePrompt ? '' : 'none';
+
+    const copyBothBtn = overlay.querySelector('.gic-both-prompt-copy');
+    if (copyBothBtn) copyBothBtn.style.display = (prompt || negativePrompt) ? '' : 'none';
+
     const promptPanel = overlay.querySelector('.gic-prompt-panel');
     if (promptPanel) {
         if (prompt) {
@@ -5668,29 +5776,6 @@ function updatePromptOverlay(panel) {
         } else {
             negPanel.style.display = 'none';
         }
-    }
-
-    const copyBtn = overlay.querySelector('.gic-prompt-copy');
-    if (copyBtn) copyBtn.style.display = prompt ? '' : 'none';
-
-    const copyNegBtn = overlay.querySelector('.gic-negative-prompt-copy');
-    if (copyNegBtn) copyNegBtn.style.display = negativePrompt ? '' : 'none';
-
-    const copyBothBtn = overlay.querySelector('.gic-both-prompt-copy');
-    if (copyBothBtn) copyBothBtn.style.display = (prompt || negativePrompt) ? '' : 'none';
-
-    const keyword = getKeywordForImage(charName, fileName);
-    const keywordBtn = overlay.querySelector('.gic-keyword-label-btn');
-    const keywordText = overlay.querySelector('.gic-keyword-text');
-    if (keyword) {
-        if (keywordBtn) keywordBtn.style.display = '';
-        if (keywordText) {
-            keywordText.style.display = '';
-            if (keywordText.textContent !== keyword) keywordText.textContent = keyword;
-        }
-    } else {
-        if (keywordBtn) keywordBtn.style.display = 'none';
-        if (keywordText) keywordText.style.display = 'none';
     }
 
     gicOverlayLog('updatePromptOverlay completed:', {
