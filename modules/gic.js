@@ -5632,58 +5632,138 @@ function applyResolutionToTargets(roots, width, height) {
     return applied;
 }
 
+function setPromptTargetValue(el, value) {
+    if (!el) return false;
+    const strVal = String(value ?? '');
+
+    if (el.isContentEditable) {
+        el.textContent = strVal;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: strVal }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    }
+
+    return setNativeFieldValue(el, strVal);
+}
+
+function findPromptTargetField(roots, negField) {
+    const isVisible = (el) => {
+        if (!el) return false;
+        const cs = window.getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && el.offsetParent !== null;
+    };
+
+    const isExcluded = (el) => {
+        if (!el || el === negField) return true;
+        if (el.closest('.gic-prompt-overlay')) return true;
+        if (el.type === 'hidden' || el.type === 'button' || el.type === 'submit' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'number') {
+            return true;
+        }
+        const own = `${el.name || ''} ${el.id || ''} ${el.className || ''} ${el.dataset?.field || ''} ${el.dataset?.key || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`;
+        const prev = el.previousElementSibling ? el.previousElementSibling.textContent || '' : '';
+        const parentBlock = el.closest('label, .field, .form-group, .gic-row, .gic-field, [class*="row"], [class*="field"], [class*="item"], tr, td, div');
+        let nearLabel = '';
+        if (parentBlock) {
+            const lbl = parentBlock.querySelector('label, .label, .title, th, [class*="label"], [class*="title"]');
+            if (lbl && !lbl.contains(el)) {
+                nearLabel = lbl.textContent || '';
+            } else if (parentBlock.tagName === 'LABEL') {
+                nearLabel = parentBlock.textContent || '';
+            }
+        }
+        const ctx = `${own} ${prev} ${nearLabel}`;
+        return /\bkey\b|keys|keyword|キーワード|エントリ|neg|negative|ネガティブ|res|resolution|解像度|width|height|幅|高さ|seed|steps|cfg|scale|sampler|model/i.test(ctx);
+    };
+
+    for (const root of roots) {
+        if (!root) continue;
+
+        // 1. 明示的にプロンプト系とわかるテキストエリア・入力欄・editable要素
+        const explicit = Array.from(
+            root.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]')
+        ).filter((el) => {
+            if (isExcluded(el)) return false;
+            const own = `${el.name || ''} ${el.id || ''} ${el.className || ''} ${el.dataset?.field || ''} ${el.dataset?.key || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`;
+            const parentBlock = el.closest('label, .field, .form-group, .gic-row, .gic-field, [class*="row"], [class*="field"], [class*="item"], tr, td, div');
+            const nearLabel = parentBlock?.querySelector('label, .label, .title, th, [class*="label"], [class*="title"]')?.textContent || '';
+            return /prompt|プロンプト|positive|ポジティブ|template/i.test(`${own} ${nearLabel}`);
+        });
+        if (explicit.length > 0) {
+            return explicit.find(isVisible) || explicit[0];
+        }
+
+        // 2. 属性名に prompt が無くても、テンプレート領域内の長文向け textarea / contenteditable を優先
+        const textareas = Array.from(
+            root.querySelectorAll('textarea, [contenteditable="true"]')
+        ).filter((el) => !isExcluded(el));
+        if (textareas.length > 0) {
+            return textareas.find(isVisible) || textareas[0];
+        }
+    }
+
+    return null;
+}
+
 function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, height = 0) {
     const modalRoot =
         overlay?.closest('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]') ||
         document.querySelector('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]');
 
-    // アクティブなテンプレート領域 → モーダル全体 → GIC パネル全体 → document 全体の順で探索
     const activeTemplate = document.querySelector(
         '[class*="gic"][class*="template"][class*="active"], [class*="template"][data-active="true"], [class*="template"].selected, [id*="gic"][id*="template"]'
     );
     const gicPanel = document.querySelector('[id*="gic"], [class*="gic-panel"], [class*="gic-modal"], [class*="gic-settings"]');
     const roots = [activeTemplate, modalRoot, gicPanel, document.body].filter(Boolean);
 
-    const excludeCommon = /\bkey\b|keys|keyword|キーワード|エントリ|res|resolution|解像度|width|height/i;
-
     const negField = findFieldByLabelOrAttr(roots, {
         includeRegex: /neg|negative|ネガティブ/i,
         excludeRegex: /\bkey\b|keys|keyword|キーワード|エントリ/i,
-        tagSelector: 'textarea, input',
+        tagSelector: 'textarea, input[type="text"], input:not([type]), [contenteditable="true"]',
     });
 
-    const promptField = findFieldByLabelOrAttr(roots, {
-        includeRegex: /prompt|プロンプト|positive|ポジティブ/i,
-        excludeRegex: /neg|negative|ネガティブ|\bkey\b|keys|keyword|キーワード|エントリ|res|resolution|解像度/i,
-        tagSelector: 'textarea, input',
-    });
+    const promptField = findPromptTargetField(roots, negField);
 
-    gicOverlayLog('applyReusePromptToModal resolved fields:', {
-        hasModalRoot: Boolean(modalRoot),
-        hasActiveTemplate: Boolean(activeTemplate),
-        promptField: promptField ? { tag: promptField.tagName, id: promptField.id, name: promptField.name, cls: promptField.className } : null,
-        negField: negField ? { tag: negField.tagName, id: negField.id, name: negField.name, cls: negField.className } : null,
-    }, true);
+    const applyPromptsOnce = () => {
+        const pApplied = promptField ? setPromptTargetValue(promptField, promptText ?? '') : false;
+        const nApplied = negField ? setPromptTargetValue(negField, negPromptText ?? '') : false;
+        return { pApplied, nApplied };
+    };
 
-    let promptApplied = false;
-    if (promptField && promptField !== negField) {
-        promptApplied = setNativeFieldValue(promptField, promptText ?? '');
-    }
-    if (negField) {
-        setNativeFieldValue(negField, negPromptText ?? '');
+    const { pApplied, nApplied } = applyPromptsOnce();
+
+    // テンプレート再描画で上書きされた場合に備え、短時間だけ値を確認して維持
+    if (promptField) {
+        [50, 180].forEach((delay) => {
+            setTimeout(() => {
+                const currentVal = promptField.isContentEditable ? promptField.textContent : promptField.value;
+                if (currentVal !== (promptText ?? '')) {
+                    setPromptTargetValue(promptField, promptText ?? '');
+                }
+            }, delay);
+        });
     }
 
     const w = Number(width || overlay?.dataset?.gicResWidth || 0);
     const h = Number(height || overlay?.dataset?.gicResHeight || 0);
     const resApplied = applyResolutionToTargets(roots, w, h);
 
+    gicOverlayLog('applyReusePromptToModal result:', {
+        pApplied,
+        nApplied,
+        resApplied,
+        promptField: promptField ? { tag: promptField.tagName, id: promptField.id, name: promptField.name, cls: promptField.className } : null,
+        negField: negField ? { tag: negField.tagName, id: negField.id, name: negField.name, cls: negField.className } : null,
+    }, true);
+
     if (typeof showCopyToast === 'function') {
-        if (resApplied && w > 0 && h > 0) {
+        if (pApplied && resApplied && w > 0 && h > 0) {
             showCopyToast(`プロンプトと解像度 (${w}×${h}) を再利用しました`);
-        } else if (promptApplied) {
+        } else if (pApplied) {
             showCopyToast('プロンプトを再利用しました');
+        } else if (resApplied && w > 0 && h > 0) {
+            showCopyToast(`解像度 (${w}×${h}) を適用しました（プロンプト欄が見つかりません）`);
         } else {
-            showCopyToast('代入先のテンプレート欄が見つかりませんでした（コンソールを確認）');
+            showCopyToast('代入先のテンプレート欄が見つかりませんでした');
         }
     }
 }
