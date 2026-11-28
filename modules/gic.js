@@ -5751,30 +5751,22 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         return true;
     };
 
-    // 1. 「現在の template」セクションのコンテナを特定
     const modalRoot =
         overlay?.closest('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]') ||
         document.querySelector('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]');
 
-    let templateSection = null;
-    const searchBase = modalRoot || document.body;
-    const allBlocks = Array.from(searchBase.querySelectorAll('div, section, fieldset, details'));
-    for (const block of allBlocks) {
-        if (block.closest('.gic-prompt-overlay')) continue;
-        if (!isVisible(block)) continue;
-        // ブロック内の見出し・ラベルに「現在の template」または「template」を含む最小コンテナを優先
-        const headerEl = Array.from(block.querySelectorAll(':scope > label, :scope > div, :scope > span, :scope > h3, :scope > h4, :scope > summary, :scope > .stj-section-title'))
-            .find((h) => /現在の\s*template|current\s*template|テンプレート/i.test((h.textContent || '').trim()) && (h.textContent || '').trim().length < 40);
-        if (headerEl && block.querySelector('textarea, input, select')) {
-            templateSection = block;
-            break;
-        }
-    }
-
-    const targetScope = templateSection || modalRoot || document.body;
+    const targetScope = modalRoot || document.body;
 
     const getLabelHint = (el) => {
-        const own = `${el.name || ''} ${el.id || ''} ${typeof el.className === 'string' ? el.className : ''} ${el.dataset?.field || ''} ${el.dataset?.key || ''} ${el.placeholder || ''}`;
+        const own = [
+            el.name || '',
+            el.id || '',
+            typeof el.className === 'string' ? el.className : '',
+            el.dataset?.field || '',
+            el.dataset?.key || '',
+            el.placeholder || '',
+            el.getAttribute('aria-label') || '',
+        ].join(' ');
         const prev = el.previousElementSibling ? (el.previousElementSibling.textContent || '').trim() : '';
         const row = el.closest('.stj-field, .field, .form-group, [class*="row"], [class*="field"], [class*="item"], label, tr, div');
         let near = '';
@@ -5785,7 +5777,6 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         return `${own} ${prev} ${near}`;
     };
 
-    // 2. targetScope 内の可視入力欄だけを抽出（オーバーレイ内・キーワード欄は除外）
     const visibleControls = Array.from(targetScope.querySelectorAll('textarea, input, select, [contenteditable="true"]'))
         .filter((el) => {
             if (el.closest('.gic-prompt-overlay')) return false;
@@ -5796,22 +5787,33 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
             return true;
         });
 
+    const controlsDetail = visibleControls.map((el, idx) => ({
+        idx,
+        tag: el.tagName,
+        type: el.type || '',
+        id: el.id || '',
+        name: el.name || '',
+        cls: typeof el.className === 'string' ? el.className : '',
+        hint: getLabelHint(el).replace(/\s+/g, ' ').trim().slice(0, 80),
+        valPreview: String(el.value ?? el.textContent ?? '').slice(0, 30),
+    }));
+
     // ネガティブプロンプト欄
     const negField = visibleControls.find((el) =>
         (el.tagName === 'TEXTAREA' || el.type === 'text' || !el.type || el.isContentEditable) &&
         /neg|negative|ネガティブ/i.test(getLabelHint(el))
     ) || null;
 
-    // プロンプト欄（ネガティブ・解像度・幅・高さ以外で最も大きい/先頭の textarea or text input）
+    // プロンプト欄（ネガティブ・解像度・幅・高さ以外でテキスト系コントロールを優先）
     const promptCandidates = visibleControls.filter((el) => {
         if (el === negField) return false;
-        if (el.tagName !== 'TEXTAREA' && el.type !== 'text' && el.type !== '' && !el.isContentEditable) return false;
+        if (el.tagName === 'SELECT') return false;
         const hint = getLabelHint(el);
-        if (/neg|negative|ネガティブ|res|resolution|解像度|width|height|幅|高さ|seed|steps|cfg|scale/i.test(hint)) return false;
-        return true;
+        if (/neg|negative|ネガティブ|res|resolution|解像度|width|height|幅|高さ/i.test(hint)) return false;
+        return el.tagName === 'TEXTAREA' || el.type === 'text' || !el.type || el.isContentEditable;
     });
     const promptField =
-        promptCandidates.find((el) => /prompt|プロンプト|positive|ポジティブ/i.test(getLabelHint(el))) ||
+        promptCandidates.find((el) => /prompt|プロンプト|positive|ポジティブ|template/i.test(getLabelHint(el))) ||
         promptCandidates.find((el) => el.tagName === 'TEXTAREA') ||
         promptCandidates[0] ||
         null;
@@ -5819,7 +5821,7 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
     const pApplied = promptField ? writeField(promptField, promptText ?? '') : false;
     const nApplied = negField ? writeField(negField, negPromptText ?? '') : false;
 
-    // 3. 解像度（単一欄 / 幅・高さ欄）
+    // 解像度（単一欄 / 幅・高さ欄）
     const w = Number(width || overlay?.dataset?.gicResWidth || 0);
     const h = Number(height || overlay?.dataset?.gicResHeight || 0);
     let resApplied = false;
@@ -5848,22 +5850,12 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         if (hField && writeField(hField, h)) resApplied = true;
     }
 
-    // console_filter.js に消されないよう console.warn で実際に書き込んだ要素を出力
-    console.warn('[GIC-REUSE-TRACE]', {
-        templateSectionFound: Boolean(templateSection),
-        visibleControlsCount: visibleControls.length,
-        visibleControlsSummary: visibleControls.map((el) => ({
-            tag: el.tagName,
-            type: el.type || '',
-            id: el.id || '',
-            name: el.name || '',
-            cls: typeof el.className === 'string' ? el.className : '',
-            hint: getLabelHint(el).slice(0, 60),
-        })),
+    console.warn('[GIC-REUSE-CONTROLS]', JSON.stringify(controlsDetail, null, 2));
+    console.warn('[GIC-REUSE-RESULT]', {
         pApplied,
-        promptTarget: promptField ? { tag: promptField.tagName, id: promptField.id, cls: promptField.className, valueAfter: promptField.value?.slice(0, 40) } : null,
+        promptTargetIdx: promptField ? visibleControls.indexOf(promptField) : -1,
         nApplied,
-        negTarget: negField ? { tag: negField.tagName, id: negField.id, cls: negField.className } : null,
+        negTargetIdx: negField ? visibleControls.indexOf(negField) : -1,
         resApplied,
         w,
         h,
