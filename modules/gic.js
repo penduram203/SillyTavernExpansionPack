@@ -5191,7 +5191,9 @@ function createPromptOverlay(container) {
     bindOverlayButton(reuseBtn, () => {
         const p = overlay.dataset.gicPrompt || '';
         const n = overlay.dataset.gicNegPrompt || '';
-        applyReusePromptToModal(overlay, p, n);
+        const w = Number(overlay.dataset.gicResWidth || 0);
+        const h = Number(overlay.dataset.gicResHeight || 0);
+        applyReusePromptToModal(overlay, p, n, w, h);
     });
 
     copyRow.appendChild(promptCopyBtn);
@@ -5471,23 +5473,138 @@ function overwriteFieldValue(el, nextValue) {
     return true;
 }
 
-function applyReusePromptToModal(overlayEl, prompt, negativePrompt) {
-    const { positiveInput, negativeInput } = findActiveTemplateInputsInModal(overlayEl);
-    if (!positiveInput && !negativeInput) {
-        showGicCopyToast('反映先のプロンプト欄が見つかりませんでした', true);
-        return false;
+function setNativeFieldValue(el, value) {
+    if (!el) return false;
+    const strVal = String(value);
+    if (el.tagName === 'SELECT') {
+        const normalizedTarget = strVal.toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+        const matched = Array.from(el.options).find((opt) => {
+            const optVal = (opt.value || '').toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+            const optTxt = (opt.textContent || '').toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
+            return optVal === normalizedTarget || optTxt === normalizedTarget || optTxt.includes(normalizedTarget);
+        });
+        if (!matched) return false;
+        el.value = matched.value;
+    } else {
+        const proto = el.tagName === 'TEXTAREA'
+            ? window.HTMLTextAreaElement.prototype
+            : window.HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        if (setter) {
+            setter.call(el, strVal);
+        } else {
+            el.value = strVal;
+        }
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+}
+
+function applyResolutionToModal(modalRoot, width, height) {
+    if (!modalRoot || !width || !height) return false;
+    const w = Number(width);
+    const h = Number(height);
+    if (w <= 0 || h <= 0) return false;
+
+    let applied = false;
+    const resString = `${w}x${h}`;
+
+    // 1. 単一の解像度入力欄・セレクト欄（例: "1024x1536"）
+    const singleFields = modalRoot.querySelectorAll(
+        'input[name*="res" i], input[id*="res" i], input[data-field*="res" i], select[name*="res" i], select[id*="res" i], select[data-field*="res" i], input[placeholder*="x" i]'
+    );
+    singleFields.forEach((el) => {
+        if (el.offsetParent === null) return;
+        const meta = `${el.name || ''} ${el.id || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
+        if (/width|height|prompt/i.test(meta) && !/res|size|dim/i.test(meta)) return;
+        if (setNativeFieldValue(el, resString)) {
+            applied = true;
+        }
+    });
+
+    // 2. 幅（width）と高さ（height）が別々の入力欄
+    const widthFields = modalRoot.querySelectorAll(
+        'input[name*="width" i], input[id*="width" i], input[data-field*="width" i], select[name*="width" i], select[id*="width" i]'
+    );
+    widthFields.forEach((el) => {
+        if (el.offsetParent === null) return;
+        if (setNativeFieldValue(el, w)) applied = true;
+    });
+
+    const heightFields = modalRoot.querySelectorAll(
+        'input[name*="height" i], input[id*="height" i], input[data-field*="height" i], select[name*="height" i], select[id*="height" i]'
+    );
+    heightFields.forEach((el) => {
+        if (el.offsetParent === null) return;
+        if (setNativeFieldValue(el, h)) applied = true;
+    });
+
+    gicOverlayLog('applyResolutionToModal:', { w, h, applied }, true);
+    return applied;
+}
+
+function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, height = 0) {
+    const modalRoot =
+        overlay?.closest('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]') ||
+        document.querySelector('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]');
+    if (!modalRoot) {
+        gicOverlayLog('applyReusePromptToModal aborted: modalRoot not found', null, true);
+        return;
     }
 
-    const okPos = positiveInput ? overwriteFieldValue(positiveInput, prompt || '') : false;
-    const okNeg = negativeInput ? overwriteFieldValue(negativeInput, negativePrompt || '') : false;
+    const isVisible = (el) => Boolean(el && el.offsetParent !== null);
 
-    gicOverlayLog('reuse-applied', { okPos, okNeg }, true);
-    if (okPos || okNeg) {
-        showGicCopyToast('現在のテンプレートに再利用しました');
+    // 1. ネガティブプロンプト欄の特定（表示中の欄を優先）
+    const negCandidates = Array.from(
+        modalRoot.querySelectorAll(
+            'textarea[name*="neg" i], textarea[id*="neg" i], textarea[data-field*="neg" i], textarea[placeholder*="negative" i], textarea[placeholder*="ネガティブ" i], input[name*="neg" i], input[id*="neg" i], input[data-field*="neg" i]'
+        )
+    );
+    const negField = negCandidates.find(isVisible) || negCandidates[0] || null;
+
+    // 2. ポジティブプロンプト欄の特定（ネガティブ欄を除外して表示中の欄を優先）
+    const promptCandidates = Array.from(
+        modalRoot.querySelectorAll(
+            'textarea[name*="prompt" i], textarea[id*="prompt" i], textarea[data-field*="prompt" i], textarea[placeholder*="prompt" i], textarea[placeholder*="プロンプト" i], textarea'
+        )
+    ).filter((el) => {
+        if (el === negField) return false;
+        const meta = `${el.name || ''} ${el.id || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
+        if (/neg|negative|ネガティブ|res|resolution|width|height/i.test(meta)) return false;
         return true;
+    });
+    const promptField = promptCandidates.find(isVisible) || promptCandidates[0] || null;
+
+    // 3. プロンプトとネガティブプロンプトを完全上書き（空文字でも上書きする）
+    let promptApplied = false;
+    if (promptField) {
+        promptApplied = setNativeFieldValue(promptField, promptText ?? '');
     }
-    showGicCopyToast('テンプレート欄への反映に失敗しました', true);
-    return false;
+    if (negField) {
+        setNativeFieldValue(negField, negPromptText ?? '');
+    }
+
+    // 4. 解像度の代入
+    const w = Number(width || overlay?.dataset?.gicResWidth || 0);
+    const h = Number(height || overlay?.dataset?.gicResHeight || 0);
+    const resApplied = applyResolutionToModal(modalRoot, w, h);
+
+    gicOverlayLog('applyReusePromptToModal completed:', {
+        promptApplied,
+        hasNegField: Boolean(negField),
+        w,
+        h,
+        resApplied,
+    }, true);
+
+    if (typeof showCopyToast === 'function') {
+        if (resApplied && w > 0 && h > 0) {
+            showCopyToast(`プロンプトと解像度 (${w}×${h}) を再利用しました`);
+        } else {
+            showCopyToast('プロンプトを再利用しました');
+        }
+    }
 }
 
 function getKeywordForImage(charName, fileName) {
@@ -5729,6 +5846,8 @@ function updatePromptOverlay(panel) {
             h = mediaEl.naturalHeight || mediaEl.videoHeight || mediaEl.height || 0;
         }
         if (w > 0 && h > 0) {
+            overlay.dataset.gicResWidth = String(w);
+            overlay.dataset.gicResHeight = String(h);
             const formatted = `${w} × ${h}`;
             if (resolutionText.textContent !== formatted) {
                 resolutionText.textContent = formatted;
