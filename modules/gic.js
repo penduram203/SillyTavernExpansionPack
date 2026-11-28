@@ -5710,19 +5710,12 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         const cs = window.getComputedStyle(el);
         if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
         const rect = el.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0;
+        return rect.width > 0 || rect.height > 0;
     };
 
     const writeField = (el, val) => {
         if (!el) return false;
         const strVal = String(val ?? '');
-        if (el.isContentEditable) {
-            el.focus();
-            el.textContent = strVal;
-            el.dispatchEvent(new InputEvent('input', { bubbles: true, data: strVal }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            return true;
-        }
         if (el.tagName === 'SELECT') {
             const normTarget = strVal.toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
             const opt = Array.from(el.options).find((o) => {
@@ -5751,115 +5744,21 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         return true;
     };
 
-    const modalRoot =
-        overlay?.closest('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]') ||
-        document.querySelector('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"]');
-
-    const targetScope = modalRoot || document.body;
-
-    const getLabelHint = (el) => {
-        const own = [
-            el.name || '',
-            el.id || '',
-            typeof el.className === 'string' ? el.className : '',
-            el.dataset?.field || '',
-            el.dataset?.key || '',
-            el.placeholder || '',
-            el.getAttribute('aria-label') || '',
-        ].join(' ');
-        const prev = el.previousElementSibling ? (el.previousElementSibling.textContent || '').trim() : '';
-        const row = el.closest('.stj-field, .field, .form-group, [class*="row"], [class*="field"], [class*="item"], label, tr, div');
-        let near = '';
-        if (row && row !== targetScope) {
-            const lbl = row.querySelector('label, .label, .title, [class*="label"], [class*="title"]');
-            if (lbl && !lbl.contains(el)) near = (lbl.textContent || '').trim();
-        }
-        return `${own} ${prev} ${near}`;
+    const pickVisible = (selector) => {
+        const list = Array.from(document.querySelectorAll(selector)).filter((el) => !el.closest('.gic-prompt-overlay'));
+        return list.find(isVisible) || list[0] || null;
     };
 
-    const visibleControls = Array.from(targetScope.querySelectorAll('textarea, input, select, [contenteditable="true"]'))
-        .filter((el) => {
-            if (el.closest('.gic-prompt-overlay')) return false;
-            if (!isVisible(el)) return false;
-            if (el.type === 'hidden' || el.type === 'button' || el.type === 'submit' || el.type === 'checkbox' || el.type === 'radio') return false;
-            const hint = getLabelHint(el);
-            if (/\bkey\b|keys|keyword|キーワード|エントリ/i.test(hint)) return false;
-            return true;
-        });
-
-    const controlsDetail = visibleControls.map((el, idx) => ({
-        idx,
-        tag: el.tagName,
-        type: el.type || '',
-        id: el.id || '',
-        name: el.name || '',
-        cls: typeof el.className === 'string' ? el.className : '',
-        hint: getLabelHint(el).replace(/\s+/g, ' ').trim().slice(0, 80),
-        valPreview: String(el.value ?? el.textContent ?? '').slice(0, 30),
-    }));
-
-    // ネガティブプロンプト欄
-    const negField = visibleControls.find((el) =>
-        (el.tagName === 'TEXTAREA' || el.type === 'text' || !el.type || el.isContentEditable) &&
-        /neg|negative|ネガティブ/i.test(getLabelHint(el))
-    ) || null;
-
-    // プロンプト欄（ネガティブ・解像度・幅・高さ以外でテキスト系コントロールを優先）
-    const promptCandidates = visibleControls.filter((el) => {
-        if (el === negField) return false;
-        if (el.tagName === 'SELECT') return false;
-        const hint = getLabelHint(el);
-        if (/neg|negative|ネガティブ|res|resolution|解像度|width|height|幅|高さ/i.test(hint)) return false;
-        return el.tagName === 'TEXTAREA' || el.type === 'text' || !el.type || el.isContentEditable;
-    });
-    const promptField =
-        promptCandidates.find((el) => /prompt|プロンプト|positive|ポジティブ|template/i.test(getLabelHint(el))) ||
-        promptCandidates.find((el) => el.tagName === 'TEXTAREA') ||
-        promptCandidates[0] ||
-        null;
+    const promptField = pickVisible('textarea.lbe-img-prompt, .lbe-img-prompt');
+    const negField = pickVisible('textarea.lbe-negative-prompt, .lbe-negative-prompt');
+    const resField = pickVisible('select.lbe-resolution-select, .lbe-resolution-select');
 
     const pApplied = promptField ? writeField(promptField, promptText ?? '') : false;
     const nApplied = negField ? writeField(negField, negPromptText ?? '') : false;
 
-    // 解像度（単一欄 / 幅・高さ欄）
     const w = Number(width || overlay?.dataset?.gicResWidth || 0);
     const h = Number(height || overlay?.dataset?.gicResHeight || 0);
-    let resApplied = false;
-    const resStr = `${w}x${h}`;
-
-    if (w > 0 && h > 0) {
-        const resSingle = visibleControls.find((el) =>
-            (el.tagName === 'SELECT' || el.tagName === 'INPUT') &&
-            /res|resolution|解像度|サイズ|size/i.test(getLabelHint(el)) &&
-            !/width|height|幅|高さ/i.test(getLabelHint(el))
-        );
-        if (resSingle && writeField(resSingle, resStr)) resApplied = true;
-
-        const wField = visibleControls.find((el) =>
-            (el.tagName === 'INPUT' || el.tagName === 'SELECT') &&
-            /width|\bw\b|横幅|幅/i.test(getLabelHint(el)) &&
-            !/max-width|min-width/i.test(getLabelHint(el))
-        );
-        if (wField && writeField(wField, w)) resApplied = true;
-
-        const hField = visibleControls.find((el) =>
-            (el.tagName === 'INPUT' || el.tagName === 'SELECT') &&
-            /height|\bh\b|縦幅|高さ/i.test(getLabelHint(el)) &&
-            !/max-height|min-height/i.test(getLabelHint(el))
-        );
-        if (hField && writeField(hField, h)) resApplied = true;
-    }
-
-    console.warn('[GIC-REUSE-CONTROLS]', JSON.stringify(controlsDetail, null, 2));
-    console.warn('[GIC-REUSE-RESULT]', {
-        pApplied,
-        promptTargetIdx: promptField ? visibleControls.indexOf(promptField) : -1,
-        nApplied,
-        negTargetIdx: negField ? visibleControls.indexOf(negField) : -1,
-        resApplied,
-        w,
-        h,
-    });
+    const resApplied = (w > 0 && h > 0 && resField) ? writeField(resField, `${w}x${h}`) : false;
 
     if (typeof showCopyToast === 'function') {
         if (pApplied && resApplied) {
