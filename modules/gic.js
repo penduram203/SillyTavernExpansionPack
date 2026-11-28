@@ -5555,28 +5555,64 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
 
     const isVisible = (el) => Boolean(el && el.offsetParent !== null);
 
-    // 1. ネガティブプロンプト欄の特定（表示中の欄を優先）
-    const negCandidates = Array.from(
-        modalRoot.querySelectorAll(
-            'textarea[name*="neg" i], textarea[id*="neg" i], textarea[data-field*="neg" i], textarea[placeholder*="negative" i], textarea[placeholder*="ネガティブ" i], input[name*="neg" i], input[id*="neg" i], input[data-field*="neg" i]'
-        )
-    );
-    const negField = negCandidates.find(isVisible) || negCandidates[0] || null;
+    // キーワード欄（エントリのキー入力欄）を確実に除外する判定
+    const isKeywordField = (el) => {
+        if (!el) return true;
+        const meta = `${el.name || ''} ${el.id || ''} ${el.className || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
+        if (/\bkey\b|keys|keyword|キーワード|エントリ/i.test(meta)) return true;
+        const label = el.closest('label, .field, .form-group, [class*="row"], [class*="field"]')?.querySelector('label, .label, [class*="label"]');
+        if (label && /key|キーワード/i.test(label.textContent || '')) return true;
+        return false;
+    };
 
-    // 2. ポジティブプロンプト欄の特定（ネガティブ欄を除外して表示中の欄を優先）
-    const promptCandidates = Array.from(
-        modalRoot.querySelectorAll(
-            'textarea[name*="prompt" i], textarea[id*="prompt" i], textarea[data-field*="prompt" i], textarea[placeholder*="prompt" i], textarea[placeholder*="プロンプト" i], textarea'
-        )
-    ).filter((el) => {
-        if (el === negField) return false;
-        const meta = `${el.name || ''} ${el.id || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
-        if (/neg|negative|ネガティブ|res|resolution|width|height/i.test(meta)) return false;
-        return true;
-    });
-    const promptField = promptCandidates.find(isVisible) || promptCandidates[0] || null;
+    // アクティブなテンプレートコンテナがあれば優先的にその中から探す
+    const templateRoot =
+        modalRoot.querySelector('[class*="template"][class*="active"], [class*="template"][data-active="true"], [id*="template"], [class*="template"]') ||
+        modalRoot;
 
-    // 3. プロンプトとネガティブプロンプトを完全上書き（空文字でも上書きする）
+    // 1. ネガティブプロンプト欄の特定（表示中・キーワード欄除外）
+    const findNegField = (root) => {
+        const list = Array.from(
+            root.querySelectorAll(
+                'textarea[name*="neg" i], textarea[id*="neg" i], textarea[data-field*="neg" i], textarea[placeholder*="negative" i], textarea[placeholder*="ネガティブ" i], input[name*="neg" i], input[id*="neg" i], input[data-field*="neg" i]'
+            )
+        ).filter((el) => !isKeywordField(el));
+        return list.find(isVisible) || list[0] || null;
+    };
+    const negField = findNegField(templateRoot) || findNegField(modalRoot);
+
+    // 2. ポジティブプロンプト欄の特定（キーワード欄・ネガティブ欄・解像度欄を厳密に除外）
+    const findPromptField = (root) => {
+        const explicit = Array.from(
+            root.querySelectorAll(
+                'textarea[name*="prompt" i], textarea[id*="prompt" i], textarea[data-field*="prompt" i], textarea[placeholder*="prompt" i], textarea[placeholder*="プロンプト" i]'
+            )
+        ).filter((el) => {
+            if (el === negField || isKeywordField(el)) return false;
+            const meta = `${el.name || ''} ${el.id || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
+            return !/neg|negative|ネガティブ|res|resolution|width|height/i.test(meta);
+        });
+        if (explicit.length > 0) {
+            return explicit.find(isVisible) || explicit[0];
+        }
+
+        // 属性名に prompt が無い場合は、キーワード欄を除いた2番目以降の textarea（先頭はキーワード欄になりやすいため）を優先
+        const fallback = Array.from(root.querySelectorAll('textarea')).filter((el) => {
+            if (el === negField || isKeywordField(el)) return false;
+            const meta = `${el.name || ''} ${el.id || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
+            return !/neg|negative|ネガティブ|res|resolution|width|height/i.test(meta);
+        });
+        return fallback.find(isVisible) || fallback[0] || null;
+    };
+    const promptField = findPromptField(templateRoot) || findPromptField(modalRoot);
+
+    gicOverlayLog('applyReusePromptToModal targets:', {
+        templateRootClass: templateRoot?.className || templateRoot?.id,
+        promptFieldMeta: promptField ? { tag: promptField.tagName, id: promptField.id, name: promptField.name, cls: promptField.className } : null,
+        negFieldMeta: negField ? { tag: negField.tagName, id: negField.id, name: negField.name, cls: negField.className } : null,
+    }, true);
+
+    // 3. プロンプトとネガティブプロンプトを完全上書き
     let promptApplied = false;
     if (promptField) {
         promptApplied = setNativeFieldValue(promptField, promptText ?? '');
@@ -5585,18 +5621,10 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
         setNativeFieldValue(negField, negPromptText ?? '');
     }
 
-    // 4. 解像度の代入
+    // 4. 解像度の代入（テンプレート領域を優先し、見つからなければ modalRoot 全体）
     const w = Number(width || overlay?.dataset?.gicResWidth || 0);
     const h = Number(height || overlay?.dataset?.gicResHeight || 0);
-    const resApplied = applyResolutionToModal(modalRoot, w, h);
-
-    gicOverlayLog('applyReusePromptToModal completed:', {
-        promptApplied,
-        hasNegField: Boolean(negField),
-        w,
-        h,
-        resApplied,
-    }, true);
+    const resApplied = applyResolutionToModal(templateRoot, w, h) || applyResolutionToModal(modalRoot, w, h);
 
     if (typeof showCopyToast === 'function') {
         if (resApplied && w > 0 && h > 0) {
