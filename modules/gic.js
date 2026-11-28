@@ -1764,7 +1764,7 @@ function injectSplitOverlayStyle() {
             order: 2 !important;
             flex: 0 1 auto !important;
             width: auto !important;
-            max-width: 80% !important;
+            max-width: 75% !important;
             height: auto !important;
             max-height: 100% !important;
             object-fit: contain !important;
@@ -1781,10 +1781,10 @@ function injectSplitOverlayStyle() {
             bottom: auto !important;
             left: auto !important;
             transform: none !important;
-            flex: 0 0 20% !important;
-            width: 20% !important;
-            min-width: 160px !important;
-            max-width: 20% !important;
+            flex: 0 0 25% !important;
+            width: 25% !important;
+            min-width: 180px !important;
+            max-width: 25% !important;
             height: 100% !important;
             max-height: 100% !important;
             overflow-y: auto !important;
@@ -1827,9 +1827,9 @@ function applySplitOverlayLayout(container, overlay) {
     overlay.style.setProperty('bottom', 'auto', 'important');
     overlay.style.setProperty('left', 'auto', 'important');
     overlay.style.setProperty('transform', 'none', 'important');
-    overlay.style.setProperty('width', '20%', 'important');
-    overlay.style.setProperty('max-width', '20%', 'important');
-    overlay.style.setProperty('min-width', '160px', 'important');
+    overlay.style.setProperty('width', '25%', 'important');
+    overlay.style.setProperty('max-width', '25%', 'important');
+    overlay.style.setProperty('min-width', '180px', 'important');
     overlay.style.setProperty('height', '100%', 'important');
     overlay.style.setProperty('overflow-y', 'auto', 'important');
 
