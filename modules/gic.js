@@ -5189,6 +5189,14 @@ function createPromptOverlay(container) {
     });
 
     bindOverlayButton(reuseBtn, () => {
+        const modal = document.querySelector('#stj_cell_modal.visible');
+        if (modal) {
+            const templateSelect = modal.querySelector('select.lbe-template-select');
+            if (templateSelect && templateSelect.value === 'random') {
+                showGicCopyToast('templateランダム、再利用不可能', true);
+                return;
+            }
+        }
         const p = overlay.dataset.gicPrompt || '';
         const n = overlay.dataset.gicNegPrompt || '';
         const w = Number(overlay.dataset.gicResWidth || 0);
