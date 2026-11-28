@@ -372,62 +372,6 @@
 .stj-keyword-item .stj-image-preview:active { cursor: grabbing; }
 #stj_export_modal.stj-bulk-delete-mode .stj-keyword-item .stj-image-preview { cursor: pointer; }
 
-/* ===== ドラッグ中 ===== */
-.stj-keyword-item.stj-dragging .stj-image-preview {
-  border-color: #ff8c00;
-  border-style: solid;
-  box-shadow: 0 0 calc(var(--exp-scale, 1) * 16px) rgba(255, 140, 0, 0.85);
-  opacity: 0.35;
-}
-
-/* ===== ドロップ先 ===== */
-.stj-keyword-item.stj-drag-over,
-.stj-special-item.stj-drag-over {
-  outline: 4px solid #ff2d2d;
-  outline-offset: -4px;
-  box-shadow: 0 0 0 2px rgba(255, 45, 45, 0.4), 0 0 calc(var(--exp-scale, 1) * 20px) rgba(255, 45, 45, 0.7);
-  border-radius: calc(var(--exp-scale, 1) * 8px);
-}
-.stj-keyword-item.stj-drag-over .stj-image-preview,
-.stj-special-item.stj-drag-over .stj-image-preview {
-  border-color: #ff2d2d;
-  border-style: solid;
-}
-
-/* ===== 挿入位置インジケーター（セル前後への挿入モード） ===== */
-
-/* ===== ドラッグモードバッジ（カーソル追従） ===== */
-.stj-drag-mode-badge {
-    position: fixed;
-    top: 0;
-    left: 0;
-    pointer-events: none;
-    z-index: 100001;
-    padding: calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 14px);
-    border-radius: calc(var(--exp-scale, 1) * 6px);
-    font-size: calc(var(--exp-scale, 1) * 14px);
-    font-weight: bold;
-    font-family: inherit;
-    color: #ffffff;
-    white-space: nowrap;
-    user-select: none;
-    box-shadow: 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 12px) rgba(0, 0, 0, 0.6);
-    border: 2px solid #ffffff;
-    transition: background-color 0.1s ease, color 0.1s ease;
-    display: none;
-}
-
-.stj-drag-mode-badge[data-mode="swap"] {
-    background: #e53e3e;
-    color: #ffffff;
-}
-
-.stj-drag-mode-badge[data-mode="insert"] {
-    background: #ffd54f;
-    color: #1a202c;
-    border-color: #1a202c;
-}
-
 /* 場所交代対象セルをさらに目立たせる */
 .stj-keyword-item.stj-drag-over {
     outline: 4px solid #ff2d2d;
@@ -442,66 +386,6 @@
 @keyframes stj-swap-pulse {
     0%, 100% { box-shadow: 0 0 0 2px rgba(255, 45, 45, 0.4), 0 0 calc(var(--exp-scale, 1) * 24px) rgba(255, 45, 45, 0.9); }
     50%      { box-shadow: 0 0 0 2px rgba(255, 45, 45, 0.2), 0 0 calc(var(--exp-scale, 1) * 36px) rgba(255, 45, 45, 1.0); }
-}
-
-/* ★ インジケーターバー本体: 幅を太く・「＋」記号・強い発光 */
-.stj-keyword-item.stj-insert-before::after,
-.stj-keyword-item.stj-insert-after::after {
-    content: '＋';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: calc(var(--exp-scale, 1) * 28px);
-    background: linear-gradient(180deg, #ffeb3b 0%, #ffc107 50%, #ffeb3b 100%);
-    z-index: 26;
-    pointer-events: none;
-    box-shadow:
-        inset 0 0 calc(var(--exp-scale, 1) * 14px) calc(var(--exp-scale, 1) * 3px) rgba(255, 255, 255, 1),
-        inset 0 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 1px) rgba(255, 193, 7, 1),
-        0 0 calc(var(--exp-scale, 1) * 18px) calc(var(--exp-scale, 1) * 6px) rgba(255, 235, 59, 0.85),
-        0 0 calc(var(--exp-scale, 1) * 32px) calc(var(--exp-scale, 1) * 12px) rgba(255, 193, 7, 0.55);
-    animation: stj-insert-pulse 0.8s ease-in-out infinite;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: calc(var(--exp-scale, 1) * 22px);
-    font-weight: 900;
-    color: #000000;
-    line-height: 1;
-    text-shadow: 0 0 calc(var(--exp-scale, 1) * 4px) rgba(255, 255, 255, 0.9);
-}
-
-.stj-keyword-item.stj-insert-before::after {
-    left: 0;
-    border-radius: 0 calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 6px) 0;
-}
-
-.stj-keyword-item.stj-insert-after::after {
-    right: 0;
-    border-radius: calc(var(--exp-scale, 1) * 6px) 0 0 calc(var(--exp-scale, 1) * 6px);
-}
-
-/* ★ シフト発生領域を示す半透明グラデーション
-      （バーの内側から透明へフェード → 押し出される方向を視覚化） */
-.stj-keyword-item.stj-insert-before::before,
-.stj-keyword-item.stj-insert-after::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 40%;
-    pointer-events: none;
-    z-index: 4;
-}
-
-.stj-keyword-item.stj-insert-before::before {
-    left: calc(var(--exp-scale, 1) * 28px);
-    background: linear-gradient(90deg, rgba(255, 193, 7, 0.45) 0%, rgba(255, 193, 7, 0) 100%);
-}
-
-.stj-keyword-item.stj-insert-after::before {
-    right: calc(var(--exp-scale, 1) * 28px);
-    background: linear-gradient(270deg, rgba(255, 193, 7, 0.45) 0%, rgba(255, 193, 7, 0) 100%);
 }
 
 @keyframes stj-insert-pulse {
@@ -546,10 +430,6 @@
   box-sizing: border-box;
 }
 
-#stj_export_modal.stj-drag-active #stj_test_section {
-  visibility: hidden;
-  pointer-events: none;
-}
 #stj_export_modal.stj-bulk-delete-mode #stj_test_section {
   display: none;
 }
@@ -970,45 +850,6 @@ body.stj-zoom-active #gic-bulk-toast {
   font-size: calc(var(--exp-scale, 1) * 20px);
   font-weight: bold;
   color: #ffffff;
-  white-space: nowrap;
-}
-
-/* ===== ドラッグゴースト ===== */
-.stj-drag-ghost {
-  position: fixed;
-  top: 0; left: 0;
-  width: calc(var(--exp-scale, 1) * 260px);
-  height: calc(var(--exp-scale, 1) * 260px);
-  pointer-events: none;
-  z-index: 100000;
-  border-radius: calc(var(--exp-scale, 1) * 8px);
-  border: 3px solid #ff8c00;
-  box-shadow: 0 calc(var(--exp-scale, 1) * 8px) calc(var(--exp-scale, 1) * 24px) rgba(0, 0, 0, 0.75), 0 0 calc(var(--exp-scale, 1) * 24px) rgba(255, 140, 0, 0.85);
-  overflow: hidden;
-  background-color: #1a202c;
-  opacity: 0.5;
-}
-.stj-drag-ghost img,
-.stj-drag-ghost video {
-  width: 100%; height: 100%;
-  object-fit: contain;
-  display: block;
-  pointer-events: none;
-}
-.stj-drag-ghost::before {
-  content: "移動中";
-  position: absolute;
-  bottom: calc(var(--exp-scale, 1) * 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  padding: calc(var(--exp-scale, 1) * 3px) calc(var(--exp-scale, 1) * 12px);
-  background: rgba(255, 140, 0, 0.9);
-  color: #ffffff;
-  font-size: calc(var(--exp-scale, 1) * 13px);
-  font-weight: bold;
-  border-radius: calc(var(--exp-scale, 1) * 4px);
-  z-index: 2;
-  pointer-events: none;
   white-space: nowrap;
 }
 
