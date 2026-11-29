@@ -6641,7 +6641,6 @@ function renderLoraPanel() {
                 guideEl.classList.remove('stj-help-visible');
             }, true);
         }
-    }
 
 // ============================================================
 // ★ 新規エントリ作成中オーバーレイ + 高速反映待ち
