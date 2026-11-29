@@ -5665,7 +5665,7 @@ function _doAutoSave() {
 function renderWildcardPanel() {
     console.log('[STJ Editor] renderWildcardPanel 呼び出し');
 
-    const body = document.getElementById('stjwildcardbody');
+    const body = document.getElementById('stj_wildcard_body');
 
     console.log('[STJ Editor] #stjwildcardbody:', body);
 
@@ -5723,7 +5723,7 @@ function renderWildcardPanel() {
     // Wildcard 入力欄
     // ============================================================
     const textarea = document.createElement('textarea');
-    textarea.id = 'stjrpwtextarea';
+    textarea.id = 'stj_rpw_textarea';
     textarea.spellcheck = false;
     textarea.className = 'text_pole';
     textarea.rows = 10;
@@ -6553,7 +6553,7 @@ function renderLoraPanel() {
 
         document.body.appendChild(modal);
         console.log('[STJ Editor] createExportModal 完了', modal);
-    }
+    
         stjModalEl = modal;
 
         createConfirmDialog();
@@ -6592,7 +6592,7 @@ function renderLoraPanel() {
     
                     // ★ 追加: パネル表示時に中身を動的構築
                     if (!expanded) {
-                        if (btn.id === 'stjwildcardtoggle') {
+                        if (btn.id === 'stj_wildcard_toggle') {
                             console.log('[STJ Editor] Wildcardボタンがクリックされました');
                             try {
                                 renderWildcardPanel();
@@ -6641,6 +6641,7 @@ function renderLoraPanel() {
                 guideEl.classList.remove('stj-help-visible');
             }, true);
         }
+    }
 
 // ============================================================
 // ★ 新規エントリ作成中オーバーレイ + 高速反映待ち
