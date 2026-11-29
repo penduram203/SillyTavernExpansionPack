@@ -5759,7 +5759,8 @@ function renderWildcardPanel() {
     saveBtn.textContent = '💾 保存';
     saveBtn.title = 'ワイルドカード定義を保存';
     saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width:7vw;';
-    saveBtn.addEventListener('click', () => {
+
+    saveBtn.addEventListener('click', async () => {
         const text = textarea.value;
         const parsed = {};
         text.split('\n').forEach(line => {
@@ -5775,8 +5776,15 @@ function renderWildcardPanel() {
 
         if (!char.data) char.data = {};
         if (!char.data.extensions) char.data.extensions = {};
-        char.data.extensions.random_prompt_wildcard = parsed;
 
+        // 削除されたキーを確実に除去するため、毎回新しいオブジェクトに差し替える
+        const nextWildcard = {};
+        for (const [k, v] of Object.entries(parsed)) {
+            nextWildcard[k] = v;
+        }
+        char.data.extensions.random_prompt_wildcard = nextWildcard;
+
+        // 生テキストのバックアップも最新状態（削除反映後）で上書き
         const stjSettings = getExtensionSettings();
         if (!stjSettings._wildcardRawByChar || typeof stjSettings._wildcardRawByChar !== 'object') {
             stjSettings._wildcardRawByChar = {};
@@ -5784,14 +5792,27 @@ function renderWildcardPanel() {
         stjSettings._wildcardRawByChar[char.name] = text;
 
         if (window.CharStore?.saveCharacterExtension) {
-            window.CharStore.saveCharacterExtension('random_prompt_wildcard', parsed, { immediate: true });
+            await window.CharStore.saveCharacterExtension(
+                'random_prompt_wildcard',
+                nextWildcard,
+                { immediate: true, replace: true }
+            );
         }
-        persistSettings();
+
+        const ctx = getSTContext();
         try {
-            ctx?.saveSettingsDebounced?.();
+            if (typeof window.saveCharacterDebounced === 'function') {
+                window.saveCharacterDebounced();
+            } else if (typeof ctx?.saveCharacterDebounced === 'function') {
+                ctx.saveCharacterDebounced();
+            }
         } catch (e) { /* ignore */ }
+
+        persistSettings();
+        try { ctx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+
         if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
-        console.log('[STJ Editor] ✅ Wildcard 保存完了:', parsed);
+        console.log('[STJ Editor] ✅ Wildcard 保存完了:', nextWildcard);
     });
     btnRow.appendChild(saveBtn);
 
