@@ -5780,50 +5780,31 @@ function renderWildcardPanel() {
 
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
-
-        const targetObj = (latestChar.data.extensions.random_prompt_wildcard &&
-            typeof latestChar.data.extensions.random_prompt_wildcard === 'object' &&
-            !Array.isArray(latestChar.data.extensions.random_prompt_wildcard))
-            ? latestChar.data.extensions.random_prompt_wildcard
-            : {};
-
-        for (const existingKey of Object.keys(targetObj)) {
-            if (!Object.prototype.hasOwnProperty.call(parsed, existingKey)) {
-                delete targetObj[existingKey];
-            }
-        }
-        for (const [k, v] of Object.entries(parsed)) {
-            targetObj[k] = v;
-        }
-        latestChar.data.extensions.random_prompt_wildcard = targetObj;
+        latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
 
         const stjSettings = getExtensionSettings();
-        if (!stjSettings._wildcardRawByChar || typeof stjSettings._wildcardRawByChar !== 'object') {
-            stjSettings._wildcardRawByChar = {};
+        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
+            stjSettings._wildcardRawByChar[latestChar.name] = text;
         }
-        stjSettings._wildcardRawByChar[latestChar.name] = text;
 
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                { ...targetObj },
-                { immediate: true }
+                { ...parsed },
+                { immediate: true, replace: true }
             );
         }
 
-        try {
-            if (typeof window.saveCharacterDebounced === 'function') {
-                await window.saveCharacterDebounced();
-            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
-                await latestCtx.saveCharacterDebounced();
-            }
-        } catch (e) { /* ignore */ }
-
+        if (typeof window.saveCharacterDebounced === 'function') {
+            await window.saveCharacterDebounced();
+        } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+            await latestCtx.saveCharacterDebounced();
+        }
+    
         persistSettings();
-        try { latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+        try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
 
         if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
-        console.log('[STJ Editor] ✅ Wildcard 保存完了:', { ...targetObj });
     });
     btnRow.appendChild(saveBtn);
 
