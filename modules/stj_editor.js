@@ -5670,11 +5670,22 @@ function _doAutoSave() {
         modal.style.zIndex = '10001';
         modal.innerHTML = `
             <div id="stj_top_header_bar" class="stj-top-header-bar">
-                <button type="button" id="stj_special_toggle" class="stj-test-toggle">${_t('stj.special.toggle_label', 'デフォルト＆サムネイル')} ▼</button>
-                <button type="button" id="stj_test_toggle" class="stj-test-toggle">${_t('stj.header.title', '🔍 リアルタイムキーワード反応テスト')} ▼</button>
+                <button type="button" id="stj_special_toggle" class="stj-test-toggle">${_t('stj.special.toggle_label', 'デフォルト＆サムネ')} ▼</button>
+                <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">Prompt_Wildcard</button>
+                <button type="button" id="stj_lora_toggle" class="stj-test-toggle">LoRA</button>
+                <button type="button" id="stj_test_toggle" class="stj-test-toggle">${_t('stj.header.title', 'キーワードテスト')}</button>
             </div>
             <div id="stj_special_body" class="stj-horizontal-panel-body" style="display: none;"></div>
+            <div id="stj_wildcard_body" class="stj-horizontal-panel-body" style="display: none;">
+                <!-- random_prompt_wildcard.js 側のUI要素をここに移動、あるいは新規構築 -->
+                <div class="stj-panel-placeholder" style="color:#a0aec0; padding:8px;">Prompt_Wildcard パネル</div>
+            </div>
+            <div id="stj_lora_body" class="stj-horizontal-panel-body" style="display: none;">
+                <!-- 推奨LoRA選択UIをここに移動、あるいは新規構築 -->
+                <div class="stj-panel-placeholder" style="color:#a0aec0; padding:8px;">LoRA パネル</div>
+            </div>
             <div id="stj_test_body" style="display: none;">
+
                 <div class="stj-test-header">
                     <strong id="stj_char_name_display"></strong>
                 </div>
@@ -5840,6 +5851,33 @@ function _doAutoSave() {
                     margin: 0 0 calc(var(--exp-scale, 1) * 6px) 0;
                     box-sizing: border-box;
                 }
+                #stj_export_modal #stj_top_header_bar {
+                    display: flex !important;
+                    flex-direction: row !important;
+                    align-items: center !important;
+                    gap: calc(var(--exp-scale, 1) * 8px);
+                    width: auto;
+                    margin: 0 0 calc(var(--exp-scale, 1) * 6px) 0;
+                    box-sizing: border-box;
+                }
+                #stj_export_modal #stj_top_header_bar .stj-test-toggle {
+                    flex: 1 1 auto;
+                    min-width: calc(var(--exp-scale, 1) * 100px);
+                    padding: 6px 12px;
+                    background: #2c5282;
+                    color: #fff;
+                    border: 1px solid #4299e1;
+                    border-radius: 4px;
+                    font-size: calc(var(--exp-scale, 1) * 14px);
+                    font-weight: bold;
+                    cursor: pointer;
+                    text-align: center;
+                    box-sizing: border-box;
+                    white-space: nowrap;
+                }
+                #stj_export_modal #stj_top_header_bar .stj-test-toggle:hover {
+                    background: #4299e1;
+                }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle {
                     flex: 0 0 auto;
                     width: auto;
@@ -5932,40 +5970,42 @@ function _doAutoSave() {
 
         modal.addEventListener('click', (e) => e.stopPropagation());
 
-        const testToggleBtn = document.getElementById('stj_test_toggle');
-        const testBody = document.getElementById('stj_test_body');
-        if (testToggleBtn && testBody) {
-            testToggleBtn.addEventListener('click', (e) => {
+        // ★ ヘッダーのトグルボタン一括設定
+        modal.querySelectorAll('#stj_top_header_bar .stj-test-toggle').forEach(btn => {
+            btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const expanded = testBody.style.display !== 'none';
-                testBody.style.display = expanded ? 'none' : '';
-                testToggleBtn.textContent = _t('stj.header.title', '🔍 リアルタイムキーワード反応テスト') + (expanded ? ' ▼' : ' ▲');
-            });
-        }
+                const targetId = btn.id.replace('_toggle', '_body');
+                const body = document.getElementById(targetId);
+                if (!body) return;
 
-        const specialToggleBtn = document.getElementById('stj_special_toggle');
-        const specialBody = document.getElementById('stj_special_body');
-        if (specialToggleBtn && specialBody) {
-            specialToggleBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const expanded = specialBody.style.display !== 'none';
-                if (!expanded) {
-                    modal.querySelectorAll('.stj-top-section .stj-special-item').forEach((spItem) => {
-                        specialBody.appendChild(spItem);
-                        updateCellPreview(spItem);
-                    });
-                    specialBody.style.display = 'flex';
-                    specialToggleBtn.textContent = _t('stj.special.toggle_label', 'デフォルト＆サムネイル') + ' ▲';
+                // ★ デフォルト＆サムネ は特殊な移動ロジックが必要なため分岐
+                if (btn.id === 'stj_special_toggle') {
+                    const expanded = body.style.display !== 'none';
+                    if (!expanded) {
+                        modal.querySelectorAll('.stj-top-section .stj-special-item').forEach((spItem) => {
+                            body.appendChild(spItem);
+                            updateCellPreview(spItem);
+                        });
+                        body.style.display = 'flex';
+                    } else {
+                        modal.querySelectorAll('#stj_special_body .stj-special-item').forEach((spItem) => {
+                            const topSpecialContainer = modal.querySelector('.stj-top-section .stj-special-container');
+                            if (topSpecialContainer) topSpecialContainer.appendChild(spItem);
+                        });
+                        body.style.display = 'none';
+                    }
                 } else {
-                    modal.querySelectorAll('#stj_special_body .stj-special-item').forEach((spItem) => {
-                        const topSpecialContainer = modal.querySelector('.stj-top-section .stj-special-container');
-                        if (topSpecialContainer) topSpecialContainer.appendChild(spItem);
-                    });
-                    specialBody.style.display = 'none';
-                    specialToggleBtn.textContent = _t('stj.special.toggle_label', 'デフォルト＆サムネイル') + ' ▼';
+                    // ★ その他のパネル（Wildcard, LoRA, Test）は単純な表示/非表示
+                    const expanded = body.style.display !== 'none';
+                    body.style.display = expanded ? 'none' : '';
                 }
+
+                // ★ ボタンラベルの矢印を更新
+                const baseText = btn.textContent.replace(/\s*[▼▲]$/, '').trim();
+                const isExpanded = body.style.display !== 'none';
+                btn.textContent = baseText + (isExpanded ? ' ▲' : ' ▼');
             });
-        }
+        });
 
         const standaloneBody = document.getElementById('stj_standalone_body');
         if (standaloneBody) {
@@ -6689,12 +6729,23 @@ if (addBtn) {
     function retranslateStjUI() {
         if (!stjModalEl) return;
 
-        const testToggleBtn = stjModalEl.querySelector('#stj_test_toggle');
-        if (testToggleBtn) {
-            const testBody = stjModalEl.querySelector('#stj_test_body');
-            const expanded = testBody && testBody.style.display !== 'none';
-            testToggleBtn.textContent = _t('stj.header.title', '🔍 リアルタイムキーワード反応テスト') + (expanded ? ' ▲' : ' ▼');
-        }
+        // ★ ヘッダーのトグルボタン一括更新
+        const headerButtons = [
+            { id: 'stj_special_toggle', baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
+            { id: 'stj_wildcard_toggle', baseKey: 'stj.header.wildcard', baseFb: 'Prompt_Wildcard' },
+            { id: 'stj_lora_toggle', baseKey: 'stj.header.lora', baseFb: 'LoRA' },
+            { id: 'stj_test_toggle', baseKey: 'stj.header.title', baseFb: 'キーワードテスト' }
+        ];
+
+        headerButtons.forEach(btnInfo => {
+            const btn = stjModalEl.querySelector(`#${btnInfo.id}`);
+            if (!btn) return;
+            const bodyId = btnInfo.id.replace('_toggle', '_body');
+            const body = stjModalEl.querySelector(`#${bodyId}`);
+            const expanded = body && body.style.display !== 'none';
+            const baseText = _t(btnInfo.baseKey, btnInfo.baseFb);
+            btn.textContent = baseText + (expanded ? ' ▲' : ' ▼');
+        });
 
         const testInput = stjModalEl.querySelector('#stj_test_input');
         if (testInput) testInput.placeholder = _t('stj.header.test_placeholder', '試しに文章を入力してください（例：笑顔で挨拶する）...');
@@ -6719,10 +6770,10 @@ if (addBtn) {
         const infoNote = stjModalEl.querySelector('.stj-info-note');
         if (infoNote) infoNote.textContent = _t('stj.info.click_hint', '※セルをクリックすると編集ウインドウが開きます');
 
-        const infoTitle = stjModalEl.querySelector('.stj-info-guide > h4');
+        const infoTitle = stjModalEl.querySelector('.stj.info-guide > h4');
         if (infoTitle) infoTitle.textContent = _t('stj.info.title', '📖 操作方法');
 
-        const infoItems = stjModalEl.querySelectorAll('.stj-info-guide .stj-guide-ops > li');
+        const infoItems = stjModalEl.querySelectorAll('.stj.info-guide .stj-guide-ops > li');
         const infoKeys = ['stj.info.op_click', 'stj.info.op_drag_gallery', 'stj.info.op_drag_cell', 'stj.info.op_hover_remove', 'stj.info.op_bulk_delete', 'stj.info.op_add_cell'];
         const infoFallbacks = [
             '<b>セルをクリック</b>：編集ウインドウが開きます',
