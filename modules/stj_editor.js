@@ -6004,13 +6004,12 @@ function renderLoraPanel() {
     const addRow = document.createElement('div');
     addRow.className = 'crl-add-row';
     addRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
-
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.id = 'stj_crl_add_button';
     addBtn.textContent = '＋ LoRAを追加';
     addBtn.className = 'menu_button';
-    addBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
+    addBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width: 7vw;';
     addBtn.addEventListener('click', () => {
         loras.push({ name: '', url: '', trigger: '', description: '' });
         renderLoraRows();
@@ -6021,7 +6020,7 @@ function renderLoraPanel() {
     saveBtn.type = 'button';
     saveBtn.className = 'menu_button';
     saveBtn.textContent = '💾 保存';
-    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
+    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width: 7vw;';
     saveBtn.addEventListener('click', () => {
         if (!char.data) char.data = {};
         if (!char.data.extensions) char.data.extensions = {};
@@ -6039,7 +6038,7 @@ function renderLoraPanel() {
     reloadBtn.type = 'button';
     reloadBtn.className = 'menu_button';
     reloadBtn.textContent = '🔄 再読み込み';
-    reloadBtn.style.cssText = 'padding:4px 12px;';
+    reloadBtn.style.cssText = 'padding:4px 12px; width: 7vw;';
     reloadBtn.addEventListener('click', () => renderLoraPanel());
     addRow.appendChild(reloadBtn);
 
