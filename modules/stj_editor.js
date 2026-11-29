@@ -5712,7 +5712,25 @@ function renderWildcardPanel() {
     textarea.placeholder = '# 1行1定義: name? = value1,value2,value3\n# 例: color1? = black,brown,orange,yellow,pink\n# 詳しくは右上の「ヘルプ」ボタンを押してください';
     textarea.style.cssText = 'width:100%; min-height:180px; font-family:monospace; font-size:13px; resize:vertical; line-height:1.4;';
 
-    textarea.value = '';
+    // ── 既存データを読み込み（パネル開時に自動復元） ──
+    const stjExtSettings = getExtensionSettings();
+    const savedRawMap = stjExtSettings._wildcardRawByChar || {};
+    let rawData = char.data?.extensions?.random_prompt_wildcard;
+    let textContent = '';
+
+    if (typeof rawData === 'string' && rawData.trim()) {
+        textContent = rawData;
+    } else if (rawData && typeof rawData === 'object' && Object.keys(rawData).length > 0) {
+        textContent = Object.entries(rawData)
+            .map(([k, v]) => {
+                const val = Array.isArray(v) ? v.join(',') : String(v ?? '');
+                return `${k} = ${val}`;
+            })
+            .join('\n');
+    } else if (typeof savedRawMap[char.name] === 'string') {
+        textContent = savedRawMap[char.name];
+    }
+    textarea.value = textContent;
     container.appendChild(textarea);
 
     // ── ボタン行 ──
@@ -5743,9 +5761,19 @@ function renderWildcardPanel() {
         if (!char.data.extensions) char.data.extensions = {};
         char.data.extensions.random_prompt_wildcard = parsed;
 
+        const stjSettings = getExtensionSettings();
+        if (!stjSettings._wildcardRawByChar || typeof stjSettings._wildcardRawByChar !== 'object') {
+            stjSettings._wildcardRawByChar = {};
+        }
+        stjSettings._wildcardRawByChar[char.name] = text;
+
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension('random_prompt_wildcard', parsed, { immediate: true });
         }
+        persistSettings();
+        try {
+            ctx?.saveSettingsDebounced?.();
+        } catch (e) { /* ignore */ }
         if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
         console.log('[STJ Editor] ✅ Wildcard 保存完了:', parsed);
     });
