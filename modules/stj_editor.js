@@ -5736,8 +5736,9 @@ function renderWildcardPanel() {
     saveBtn.type = 'button';
     saveBtn.className = 'menu_button';
     saveBtn.textContent = '💾 保存';
+    saveBtn.style.cssText = 'width: 7vw;'; 
     saveBtn.title = 'ワイルドカード定義を保存';
-    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width:7vw;';
+    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
     saveBtn.addEventListener('click', () => {
         const text = textarea.value;
         const parsed = {};
@@ -5769,7 +5770,7 @@ function renderWildcardPanel() {
     reloadBtn.className = 'menu_button';
     reloadBtn.textContent = '🔄 再読み込み';
     reloadBtn.title = '保存されたデータを読み込み直す';
-    reloadBtn.style.cssText = 'padding:4px 12px; width:7vw;';
+    reloadBtn.style.cssText = 'padding:4px 12px;';
     reloadBtn.addEventListener('click', () => renderWildcardPanel());
     btnRow.appendChild(reloadBtn);
 
@@ -5778,7 +5779,7 @@ function renderWildcardPanel() {
     clearBtn.className = 'menu_button';
     clearBtn.textContent = '🗑️ クリア';
     clearBtn.title = '全ての定義を削除';
-    clearBtn.style.cssText = 'padding:4px 12px; color:#ff6b6b; width:7vw;';
+    clearBtn.style.cssText = 'padding:4px 12px; color:#ff6b6b;';
     clearBtn.addEventListener('click', () => {
         if (!confirm('全てのワイルドカード定義を削除しますか？')) return;
         textarea.value = '';
@@ -5987,7 +5988,7 @@ function renderLoraPanel() {
             delBtn.type = 'button';
             delBtn.className = 'menu_button';
             delBtn.textContent = '🗑️ このLoRAを削除';
-            delBtn.style.cssText = 'align-self:flex-end; padding:2px 10px; font-size:12px; color:#ff6b6b; margin-top:4px; width: 7vw;';
+            delBtn.style.cssText = 'align-self:flex-end; padding:2px 10px; font-size:12px; color:#ff6b6b; margin-top:4px;';
             delBtn.addEventListener('click', () => {
                 if (!confirm(`LoRA「${loras[index].name || '(無名)'}」を削除しますか？`)) return;
                 loras.splice(index, 1);
@@ -6004,12 +6005,13 @@ function renderLoraPanel() {
     const addRow = document.createElement('div');
     addRow.className = 'crl-add-row';
     addRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
+
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
     addBtn.id = 'stj_crl_add_button';
     addBtn.textContent = '＋ LoRAを追加';
     addBtn.className = 'menu_button';
-    addBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width: 7vw;';
+    addBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
     addBtn.addEventListener('click', () => {
         loras.push({ name: '', url: '', trigger: '', description: '' });
         renderLoraRows();
@@ -6020,7 +6022,7 @@ function renderLoraPanel() {
     saveBtn.type = 'button';
     saveBtn.className = 'menu_button';
     saveBtn.textContent = '💾 保存';
-    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width: 7vw;';
+    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
     saveBtn.addEventListener('click', () => {
         if (!char.data) char.data = {};
         if (!char.data.extensions) char.data.extensions = {};
@@ -6038,7 +6040,7 @@ function renderLoraPanel() {
     reloadBtn.type = 'button';
     reloadBtn.className = 'menu_button';
     reloadBtn.textContent = '🔄 再読み込み';
-    reloadBtn.style.cssText = 'padding:4px 12px; width: 7vw;';
+    reloadBtn.style.cssText = 'padding:4px 12px;';
     reloadBtn.addEventListener('click', () => renderLoraPanel());
     addRow.appendChild(reloadBtn);
 
@@ -6275,9 +6277,9 @@ function renderLoraPanel() {
                     width: 45%;
                     padding: 0px 12px;
                     margin: 0 0 0px 0;
-                    background: #000000;
+                    background: #2c5282;
                     color: #fff;
-                    border: 1px solid #ffffff;
+                    border: 1px solid #4299e1;
                     border-radius: 4px;
                     font-size: 14px;
                     font-weight: bold;
@@ -6318,9 +6320,9 @@ function renderLoraPanel() {
                     flex: 1 1 auto;
                     min-width: calc(var(--exp-scale, 1) * 100px);
                     padding: 6px 12px;
-                    background: #000000;
+                    background: #2c5282;
                     color: #fff;
-                    border: 1px solid #ffffff;
+                    border: 1px solid #4299e1;
                     border-radius: 4px;
                     font-size: calc(var(--exp-scale, 1) * 14px);
                     font-weight: bold;
