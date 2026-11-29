@@ -446,7 +446,7 @@
             'stj.special.default_label': 'デフォルト表示',
             'stj.special.thumbnail_label': 'サムネイル表示',
 
-            'stj.special.toggle_label': 'デフォルト＆サムネイル',
+            'stj.special.toggle_label': 'デフォルト＆サムネ',
             'stj.standalone.empty': '独立セルはありません',         
             
             'stj.info.click_hint': '※セルをクリックすると編集ウインドウが開きます',
