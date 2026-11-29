@@ -6356,10 +6356,10 @@ function renderLoraPanel() {
                     border: 0px solid #4a5568;
                     border-radius: 0px;
                     overflow-x: auto;
-                    width: 50vw;
+                    width: 50vw !important;
                 }
                 #stj_export_modal .stj-horizontal-panel-body　.menu_button　{
-                    width: 7vw;
+                    width: 7vw !important;
                 }
                 
                 #stj_export_modal .stj-horizontal-panel-body .stj-special-item,
