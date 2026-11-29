@@ -6547,6 +6547,40 @@ function renderLoraPanel() {
                 #gic-unregister-button {
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
+
+#stjexportmodal #stj_wildcard_body {
+    display: none;
+    width: 100% !important;
+    max-width: 100% !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    padding: 8px !important;
+    box-sizing: border-box !important;
+}
+
+#stjexportmodal #stj_wildcard_body #stjrpwcontainer {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+#stjexportmodal #stj_wildcard_body #stjrpwtextarea {
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+#stjexportmodal #stj_wildcard_body {
+    position: relative !important;
+    z-index: 5 !important;
+}
+
+#stjexportmodal #stj_test_section {
+    position: relative !important;
+    z-index: 1 !important;
+}
+
             `;
             document.head.appendChild(s);
         }
@@ -6591,18 +6625,16 @@ function renderLoraPanel() {
                         body.style.display = 'none';
                     }
                 } else {
-                    const computed = getComputedStyle(body).display;
-                    const expanded = computed !== 'none';
+                    const expanded = body.style.display !== 'none';
+
+                    // ★ 追加: 他のパネルを閉じる
+                    ['stj_wildcard_body', 'stj_lora_body', 'stj_test_body'].forEach(id => {
+                        if (id === targetId) return;
+                        const other = document.getElementById(id);
+                        if (other) other.style.display = 'none';
+                    });
 
                     body.style.display = expanded ? 'none' : 'flex';
-
-                    console.log('[STJ Editor] toggle:', {
-                        btnId: btn.id,
-                        targetId,
-                        before: computed,
-                        after: body.style.display,
-                        computedAfter: getComputedStyle(body).display
-                    });
 
                     if (!expanded) {
                         if (btn.id === 'stj_wildcard_toggle') {
