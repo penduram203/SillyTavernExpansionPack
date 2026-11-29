@@ -5790,9 +5790,15 @@ function renderWildcardPanel() {
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                { ...parsed },
+                { ...targetObj },
                 { immediate: true, replace: true }
             );
+        }
+        if (typeof window.CharStore?.flushCharacterExtension === 'function') {
+            await window.CharStore.flushCharacterExtension('random_prompt_wildcard');
+        }
+        if (typeof window.CharStore?.flushAll === 'function') {
+            await window.CharStore.flushAll();
         }
 
         if (typeof window.saveCharacterDebounced === 'function') {
