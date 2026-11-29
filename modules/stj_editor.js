@@ -6569,6 +6569,11 @@ function renderLoraPanel() {
                 const body = document.getElementById(targetId);
                 if (!body) return;
 
+                console.log('[STJ Editor] toggle btn.id:', btn.id);
+                console.log('[STJ Editor] toggle targetId:', targetId);
+                console.log('[STJ Editor] toggle body:', body);
+                console.log('[STJ Editor] toggle body.style.display before:', body.style.display);
+
                 // ★ デフォルト＆サムネ は特殊な移動ロジックが必要なため分岐
                 if (btn.id === 'stj_special_toggle') {
                     const expanded = body.style.display !== 'none';
@@ -6586,14 +6591,23 @@ function renderLoraPanel() {
                         body.style.display = 'none';
                     }
                 } else {
-                    // ★ その他のパネル（Wildcard, LoRA, Test）は単純な表示/非表示
-                    const expanded = body.style.display !== 'none';
-                    body.style.display = expanded ? 'none' : '';
-    
-                    // ★ 追加: パネル表示時に中身を動的構築
+                    const computed = getComputedStyle(body).display;
+                    const expanded = computed !== 'none';
+
+                    body.style.display = expanded ? 'none' : 'flex';
+
+                    console.log('[STJ Editor] toggle:', {
+                        btnId: btn.id,
+                        targetId,
+                        before: computed,
+                        after: body.style.display,
+                        computedAfter: getComputedStyle(body).display
+                    });
+
                     if (!expanded) {
                         if (btn.id === 'stj_wildcard_toggle') {
                             console.log('[STJ Editor] Wildcardボタンがクリックされました');
+
                             try {
                                 renderWildcardPanel();
                                 console.log('[STJ Editor] renderWildcardPanel 呼び出し成功');
