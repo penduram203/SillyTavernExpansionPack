@@ -5736,9 +5736,8 @@ function renderWildcardPanel() {
     saveBtn.type = 'button';
     saveBtn.className = 'menu_button';
     saveBtn.textContent = '💾 保存';
-    saveBtn.style.cssText = 'width: 7vw;'; 
     saveBtn.title = 'ワイルドカード定義を保存';
-    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
+    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width:7vw;';
     saveBtn.addEventListener('click', () => {
         const text = textarea.value;
         const parsed = {};
