@@ -5801,11 +5801,11 @@ function renderWildcardPanel() {
             await window.CharStore.flushAll();
         }
 
-        if (typeof window.saveCharacterDebounced === 'function') {
-            await window.saveCharacterDebounced();
-        } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
-            await latestCtx.saveCharacterDebounced();
-        }
+//        if (typeof window.saveCharacterDebounced === 'function') {
+//            await window.saveCharacterDebounced();
+//        } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+//            await latestCtx.saveCharacterDebounced();
+//        }
     
         persistSettings();
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
