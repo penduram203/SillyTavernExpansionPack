@@ -5698,7 +5698,7 @@ function renderWildcardPanel() {
     helpBtn.title = '使い方（ヘルプ）を表示';
     helpBtn.textContent = 'ヘルプ';
     helpBtn.className = 'menu_button';
-    helpBtn.style.cssText =  // ★ 追加
+    helpBtn.style.cssText = 'width: 7vw;'; // ★ 追加
     headerLeft.appendChild(helpBtn);
     header.appendChild(headerLeft);
     container.appendChild(header);
