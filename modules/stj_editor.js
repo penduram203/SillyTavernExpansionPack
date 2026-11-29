@@ -5760,7 +5760,7 @@ function renderWildcardPanel() {
     saveBtn.title = 'ワイルドカード定義を保存';
     saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width:7vw;';
 
-saveBtn.addEventListener('click', async () => {
+    saveBtn.addEventListener('click', async () => {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
         if (!latestChar) return;
@@ -5782,11 +5782,6 @@ saveBtn.addEventListener('click', async () => {
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
         latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
 
-        const stjSettings = getExtensionSettings();
-        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            stjSettings._wildcardRawByChar[latestChar.name] = text;
-        }
-
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
@@ -5801,14 +5796,13 @@ saveBtn.addEventListener('click', async () => {
             await window.CharStore.flushAll();
         }
 
-        if (typeof window.saveCharacterDebounced === 'function') {
-            await window.saveCharacterDebounced();
-        } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
-            await latestCtx.saveCharacterDebounced();
-        }
-
-        persistSettings();
-        try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+        try {
+            if (typeof window.saveCharacterDebounced === 'function') {
+                await window.saveCharacterDebounced();
+            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+                await latestCtx.saveCharacterDebounced();
+            }
+        } catch (e) { /* ignore */ }
 
         if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
     });
