@@ -5712,20 +5712,7 @@ function renderWildcardPanel() {
     textarea.placeholder = '# 1行1定義: name? = value1,value2,value3\n# 例: color1? = black,brown,orange,yellow,pink\n# 詳しくは右上の「ヘルプ」ボタンを押してください';
     textarea.style.cssText = 'width:100%; min-height:180px; font-family:monospace; font-size:13px; resize:vertical; line-height:1.4;';
 
-    // ── 既存データを読み込み ──
-    let rawData = char.data?.extensions?.random_prompt_wildcard;
-    let textContent = '';
-    if (typeof rawData === 'string') {
-        textContent = rawData;
-    } else if (rawData && typeof rawData === 'object') {
-        textContent = Object.entries(rawData)
-            .map(([k, v]) => {
-                const val = Array.isArray(v) ? v.join(',') : String(v ?? '');
-                return `${k} = ${val}`;
-            })
-            .join('\n');
-    }
-    textarea.value = textContent;
+    textarea.value = '';
     container.appendChild(textarea);
 
     // ── ボタン行 ──
