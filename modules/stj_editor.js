@@ -5663,23 +5663,13 @@ function _doAutoSave() {
 // ★ Prompt_Wildcard パネルの完全移植
 // ============================================================
 function renderWildcardPanel() {
-    console.log('[STJ Editor] renderWildcardPanel 呼び出し');
-
     const body = document.getElementById('stjwildcardbody');
-
-    console.log('[STJ Editor] #stjwildcardbody:', body);
-
-    if (!body) {
-        console.error('[STJ Editor] #stjwildcardbody が見つかりません');
-        return;
-    }
+    if (!body) return;
 
     body.innerHTML = '';
 
     const ctx = getSTContext();
     const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-
-    console.log('[STJ Editor] renderWildcardPanel char:', char);
 
     if (!char) {
         body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが読み込まれていません</div>';
@@ -5982,11 +5972,7 @@ brown hair, brown eyes, 1girl</pre>
         textarea.value = rpwTextarea.value;
     }
 
-    console.log('[STJ Editor] renderWildcardPanel: container を追加します', container);
-
     body.appendChild(container);
-
-    console.log('[STJ Editor] renderWildcardPanel: 完了');
 }
 
 // ============================================================
@@ -6586,14 +6572,8 @@ function renderLoraPanel() {
     
                     // ★ 追加: パネル表示時に中身を動的構築
                     if (!expanded) {
-                        if (btn.id === 'stjwildcardtoggle') {
-                            console.log('[STJ Editor] Wildcardボタンがクリックされました');
-                            try {
-                                renderWildcardPanel();
-                                console.log('[STJ Editor] renderWildcardPanel 呼び出し成功');
-                            } catch (err) {
-                                console.error('[STJ Editor] renderWildcardPanel エラー:', err);
-                            }
+                        if (btn.id === 'stj_wildcard_toggle') {
+                            renderWildcardPanel();
                         } else if (btn.id === 'stj_lora_toggle') {
                             renderLoraPanel();
                         }
