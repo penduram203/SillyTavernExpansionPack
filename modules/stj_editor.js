@@ -5683,14 +5683,28 @@ function renderWildcardPanel() {
     const header = document.createElement('div');
     header.className = 'rpw-header';
     header.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:4px 0;';
+
     const headerLeft = document.createElement('div');
     headerLeft.className = 'rpw-header-left';
     headerLeft.style.cssText = 'display:flex; align-items:center; gap:8px;';
+
     const title = document.createElement('div');
     title.className = 'rpw-title';
-    title.textContent = `${char.name} - Random Prompt Wildcard 設定`;
+    title.textContent = `${char.name} 推奨 LoRA 設定`;
     title.style.cssText = 'font-weight:bold; font-size:15px;';
     headerLeft.appendChild(title);
+
+    const helpBtn = document.createElement('button');
+    helpBtn.type = 'button';
+    helpBtn.id = 'stj-crl-help-button';
+    helpBtn.className = 'menu_button';
+    helpBtn.textContent = 'ヘルプ';
+    helpBtn.title = 'LoRAの使い方を表示 / 非表示';
+    helpBtn.style.cssText = 'padding:2px 10px; width:auto; min-width:64px;';
+    headerLeft.appendChild(helpBtn);
+
+    header.appendChild(headerLeft);
+    container.appendChild(header);
 
     const helpBtn = document.createElement('button');
     helpBtn.type = 'button';
