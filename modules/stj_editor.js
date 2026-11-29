@@ -5663,314 +5663,222 @@ function _doAutoSave() {
 // ★ Prompt_Wildcard パネルの完全移植
 // ============================================================
 function renderWildcardPanel() {
-    const body = document.getElementById('stjwildcardbody');
+    const body = document.getElementById('stj_wildcard_body');
     if (!body) return;
-
     body.innerHTML = '';
 
     const ctx = getSTContext();
     const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-
     if (!char) {
-        body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが読み込まれていません</div>';
+        body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
         return;
     }
 
+    // ── コンテナ（rpw-modal の中身を再現） ──
     const container = document.createElement('div');
-    container.id = 'stjrpwcontainer';
-    container.style.cssText = 'width:100%; display:flex; flex-direction:column; gap:8px; padding:8px;';
+    container.id = 'stj_rpw_container';
+    container.style.cssText = 'width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px;';
 
-    // ============================================================
-    // ヘッダー
-    // ============================================================
+    // ── ヘッダー ──
     const header = document.createElement('div');
     header.className = 'rpw-header';
     header.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:4px 0;';
-
     const headerLeft = document.createElement('div');
     headerLeft.className = 'rpw-header-left';
     headerLeft.style.cssText = 'display:flex; align-items:center; gap:8px;';
-
     const title = document.createElement('div');
     title.className = 'rpw-title';
-    title.textContent = `${char.name} - Random Prompt Wildcard`;
+    title.textContent = `${char.name} - Random Prompt Wildcard 設定`;
     title.style.cssText = 'font-weight:bold; font-size:15px;';
     headerLeft.appendChild(title);
 
     const helpBtn = document.createElement('button');
     helpBtn.type = 'button';
-    helpBtn.id = 'stjrpwhelpbutton';
+    helpBtn.id = 'stj_rpw_help_button';
     helpBtn.title = '使い方（ヘルプ）を表示';
     helpBtn.textContent = 'ヘルプ';
     helpBtn.className = 'menu_button';
-    helpBtn.style.cssText = 'width:7vw;';
+    helpBtn.style.cssText = 'width: 7vw;'; // ★ 追加
     headerLeft.appendChild(helpBtn);
-
     header.appendChild(headerLeft);
     container.appendChild(header);
 
-    // ============================================================
-    // Wildcard 入力欄
-    // ============================================================
+    // ── textarea ──
     const textarea = document.createElement('textarea');
-    textarea.id = 'stjrpwtextarea';
+    textarea.id = 'stj_rpw_textarea';
     textarea.spellcheck = false;
     textarea.className = 'text_pole';
     textarea.rows = 10;
-    textarea.placeholder = `# 1行1定義: name? = value1,value2,value3
-# 例: color1? = black,brown,orange,yellow,pink
-# 詳しくは右上の「ヘルプ」ボタンを押してください`;
+    textarea.placeholder = '# 1行1定義: name? = value1,value2,value3\n# 例: color1? = black,brown,orange,yellow,pink\n# 詳しくは右上の「ヘルプ」ボタンを押してください';
     textarea.style.cssText = 'width:100%; min-height:180px; font-family:monospace; font-size:13px; resize:vertical; line-height:1.4;';
 
-    // 保存済みデータは必ず文字列として扱う
-    const saved = char?.data?.extensions?.randompromptwildcard;
-    textarea.value = typeof saved === 'string' ? saved : '';
-
-    // ============================================================
-    // ロアブック編集画面の #rpw-textarea との同期
-    // ============================================================
-    const rpwTextarea = document.getElementById('rpw-textarea');
-
-    if (rpwTextarea) {
-        rpwTextarea.addEventListener('input', () => {
-            if (!char) return;
-
-            if (!char.data) char.data = {};
-            if (!char.data.extensions) char.data.extensions = {};
-
-            char.data.extensions.randompromptwildcard = rpwTextarea.value;
-
-            window.CharStore?.saveCharacterExtension?.(
-                'randompromptwildcard',
-                rpwTextarea.value,
-                { immediate: true }
-            );
-        });
+    // ── 既存データを読み込み ──
+    let rawData = char.data?.extensions?.random_prompt_wildcard;
+    let textContent = '';
+    if (typeof rawData === 'string') {
+        textContent = rawData;
+    } else if (rawData && typeof rawData === 'object') {
+        textContent = Object.entries(rawData)
+            .map(([k, v]) => {
+                const val = Array.isArray(v) ? v.join(',') : String(v ?? '');
+                return `${k} = ${val}`;
+            })
+            .join('\n');
     }
-
-    let syncLock = false;
-
-    const saveWildcardText = (text) => {
-        if (!char) return;
-
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
-
-        char.data.extensions.randompromptwildcard = String(text ?? '');
-
-        window.CharStore?.saveCharacterExtension?.(
-            'randompromptwildcard',
-            char.data.extensions.randompromptwildcard,
-            { immediate: true }
-        );
-    };
-
-    const syncFromEditor = () => {
-        if (syncLock) return;
-        syncLock = true;
-
-        try {
-            // JSON編集画面 -> ロアブック編集画面
-            if (rpwTextarea && rpwTextarea.value !== textarea.value) {
-                rpwTextarea.value = textarea.value;
-                rpwTextarea.dispatchEvent(new Event('input', { bubbles: true }));
-            }
-
-            // JSON編集画面 -> キャラクターデータへ自動保存
-            saveWildcardText(textarea.value);
-        } finally {
-            syncLock = false;
-        }
-    };
-
-    textarea.addEventListener('input', syncFromEditor);
-    textarea.addEventListener('change', syncFromEditor);
-
+    textarea.value = textContent;
     container.appendChild(textarea);
 
-    // ============================================================
-    // ボタン
-    // ============================================================
+    // ── ボタン行 ──
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
 
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'menu_button';
-    saveBtn.textContent = '保存';
-    saveBtn.title = 'Wildcardを保存';
+    saveBtn.textContent = '💾 保存';
+    saveBtn.title = 'ワイルドカード定義を保存';
     saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width:7vw;';
-
     saveBtn.addEventListener('click', () => {
-        saveWildcardText(textarea.value);
+        const text = textarea.value;
+        const parsed = {};
+        text.split('\n').forEach(line => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) return;
+            const match = trimmed.match(/^\s*([^=]+?)\s*=\s*(.*)\s*$/);
+            if (match) {
+                const key = match[1].trim();
+                const val = match[2].trim();
+                if (key && val) parsed[key] = val;
+            }
+        });
 
-        if (rpwTextarea && rpwTextarea.value !== textarea.value) {
-            rpwTextarea.value = textarea.value;
-            rpwTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions.random_prompt_wildcard = parsed;
+
+        if (window.CharStore?.saveCharacterExtension) {
+            window.CharStore.saveCharacterExtension('random_prompt_wildcard', parsed, { immediate: true });
         }
-
-        if (window.toastr?.success) {
-            window.toastr.success('Wildcardを保存しました');
-        }
-
-        console.log('[STJ Editor] Wildcard saved:', textarea.value);
+        if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
+        console.log('[STJ Editor] ✅ Wildcard 保存完了:', parsed);
     });
-
     btnRow.appendChild(saveBtn);
 
     const reloadBtn = document.createElement('button');
     reloadBtn.type = 'button';
     reloadBtn.className = 'menu_button';
-    reloadBtn.textContent = '再読み込み';
-    reloadBtn.title = '保存済みのWildcardを読み込む';
+    reloadBtn.textContent = '🔄 再読み込み';
+    reloadBtn.title = '保存されたデータを読み込み直す';
     reloadBtn.style.cssText = 'padding:4px 12px; width:7vw;';
-
-    reloadBtn.addEventListener('click', () => {
-        const current = char?.data?.extensions?.randompromptwildcard;
-        textarea.value = typeof current === 'string' ? current : '';
-    });
-
+    reloadBtn.addEventListener('click', () => renderWildcardPanel());
     btnRow.appendChild(reloadBtn);
 
     const clearBtn = document.createElement('button');
     clearBtn.type = 'button';
     clearBtn.className = 'menu_button';
-    clearBtn.textContent = 'クリア';
-    clearBtn.title = 'Wildcardを空にする';
+    clearBtn.textContent = '🗑️ クリア';
+    clearBtn.title = '全ての定義を削除';
     clearBtn.style.cssText = 'padding:4px 12px; color:#ff6b6b; width:7vw;';
-
     clearBtn.addEventListener('click', () => {
-        if (!confirm('Wildcardをすべて削除しますか？')) return;
-
+        if (!confirm('全てのワイルドカード定義を削除しますか？')) return;
         textarea.value = '';
-
-        if (rpwTextarea) {
-            rpwTextarea.value = '';
-            rpwTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+        if (char.data?.extensions) {
+            char.data.extensions.random_prompt_wildcard = {};
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension('random_prompt_wildcard', {}, { immediate: true });
+            }
         }
-
-        saveWildcardText('');
-
-        if (window.toastr?.info) {
-            window.toastr.info('Wildcardをクリアしました');
-        }
+        if (window.toastr?.info) window.toastr.info('ワイルドカードをクリアしました');
     });
-
     btnRow.appendChild(clearBtn);
+
     container.appendChild(btnRow);
 
-    // ============================================================
-    // ヘルプモーダル
-    // ============================================================
+    // ── ヘルプモーダル（インライン表示） ──
     const helpModal = document.createElement('div');
-    helpModal.id = 'stjrpwhelpmodal';
+    helpModal.id = 'stj_rpw_help_modal';
     helpModal.style.cssText = 'display:none; margin-top:8px; padding:12px; background:rgba(0,0,0,0.3); border:1px solid rgba(255,255,255,0.15); border-radius:8px; max-height:50vh; overflow-y:auto;';
-
     helpModal.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <div style="font-weight:bold; font-size:15px;">Random Prompt Wildcard</div>
-            <button type="button" class="menu_button" id="stjrpwhelpclose" style="padding:2px 8px;">閉じる</button>
+            <div style="font-weight:bold; font-size:15px;">Random Prompt Wildcard の使い方</div>
+            <button type="button" class="menu_button" id="stj_rpw_help_close" style="padding:2px 8px;">✕</button>
         </div>
-
         <div class="rpw-help-body">
             <section class="rpw-help-section">
-                <h3>基本</h3>
-                <p>
-                    <code>Img_prompt</code> や <code>Negative_prompt</code> 内で使える
-                    <strong>ランダムプロンプト</strong>を定義できます。
-                </p>
+                <h3>概要</h3>
+                <p>ここに定義したワイルドカードは、このキャラクター専用のプロンプト変数として記録されます。ロアブックの <code>Img_prompt</code> や <code>Negative_prompt</code> に含まれる<strong>変数名</strong>が、画像生成時に自動的に<strong>ランダムな値</strong>へ置き換えられます。</p>
             </section>
-
             <section class="rpw-help-section">
-                <h3>書式</h3>
-                <pre class="rpw-code-block">name? = value1,value2,value3, ...</pre>
+                <h3>基本構文</h3>
+                <pre class="rpw-code-block">変数名 = 値1,値2,値3, ...</pre>
                 <ul>
-                    <li><code>name?</code> は任意のワイルドカード名です。</li>
-                    <li><code>,</code> で候補を区切ります。</li>
-                    <li>1行に1定義を書きます。</li>
-                    <li><code>color1?</code> のように番号を付けると、同じ番号同士で連動します。</li>
+                    <li>「変数名」と <code>=</code> の間にスペースを入れてください。</li>
+                    <li>値はカンマ <code>,</code> で区切ってください。</li>
+                    <li>1行につき1つの変数を定義します。</li>
+                    <li>変数名には好きな文字を使えます（例: <code>color1?</code>, <code>eyes</code>）</li>
                 </ul>
             </section>
-
             <section class="rpw-help-section">
-                <h3>例 1</h3>
+                <h3>例 1: 髪の色をランダム化</h3>
                 <div class="rpw-example-def">
                     <div class="rpw-example-label">定義</div>
                     <pre class="rpw-code-block">color1? = black,brown,orange,yellow,pink</pre>
                 </div>
-
                 <div class="rpw-example-usage">
-                    <div class="rpw-example-label">使用例</div>
-                    <pre class="rpw-code-block">1girl, color1? hair, miniskirt,</pre>
+                    <div class="rpw-example-label">ロアブックのプロンプト</div>
+                    <pre class="rpw-code-block">1girl,color1? hair, miniskirt,</pre>
                 </div>
-
                 <div class="rpw-example-result">
-                    <div class="rpw-example-label">結果</div>
-                    <pre class="rpw-code-block">1girl, black hair, miniskirt,
-1girl, brown hair, miniskirt,
-1girl, pink hair, miniskirt,</pre>
+                    <div class="rpw-example-label">生成結果の例</div>
+                    <pre class="rpw-code-block">1girl,black hair, miniskirt,
+1girl,brown hair, miniskirt,
+1girl,pink hair, miniskirt,</pre>
                 </div>
             </section>
-
             <section class="rpw-help-section rpw-help-section-highlight">
-                <h3>例 2: 連動ワイルドカード</h3>
-                <p>同じ番号を持つワイルドカードは、同じ候補番号で選ばれます。</p>
-
+                <h3>例 2: 同じ変数を複数箇所で使う（重要）</h3>
+                <p>1回の画像生成で<strong>同じ変数は同じ値</strong>になります。</p>
                 <div class="rpw-example-usage">
-                    <div class="rpw-example-label">使用例</div>
+                    <div class="rpw-example-label">プロンプト</div>
                     <pre class="rpw-code-block">color1? hair, color1? eyes, 1girl</pre>
                 </div>
-
                 <div class="rpw-example-result">
-                    <div class="rpw-example-label">結果</div>
+                    <div class="rpw-example-label">生成例（髪と瞳が同じ色になる）</div>
                     <pre class="rpw-code-block">pink hair, pink eyes, 1girl
 brown hair, brown eyes, 1girl</pre>
                 </div>
-
-                <p class="rpw-note">
-                    <code>color1?</code> と <code>color1?</code> は連動し、
-                    <code>color1?</code> と <code>color2?</code> は独立して選ばれます。
-                </p>
+                <p class="rpw-note">※ 別々の色にしたい場合は <code>color1?</code> <code>color2?</code> と別名の変数を定義してください。</p>
             </section>
-
             <section class="rpw-help-section">
-                <h3>例 3</h3>
-                <p>画風などを切り替える場合にも使えます。</p>
-
+                <h3>例 3: カンマを含む値を使いたい場合</h3>
+                <p>ダブルクォートまたはシングルクォートで囲ってください。</p>
                 <div class="rpw-example-def">
                     <div class="rpw-example-label">定義</div>
-                    <pre class="rpw-code-block">style? = soft, pastel, sharp, realistic</pre>
+                    <pre class="rpw-code-block">style? = "soft, pastel", "sharp, realistic"</pre>
                 </div>
             </section>
-
             <section class="rpw-help-section">
-                <h3>注意</h3>
+                <h3>注意事項</h3>
                 <ul>
-                    <li>行頭の <code>#</code> はコメントとして無視されます。</li>
-                    <li>空行は無視されます。</li>
-                    <li><code>foo?</code> のように <code>?</code> で終わる名前が必要です。</li>
-                    <li>候補内の <code>,</code> は区切りとして扱われます。</li>
+                    <li><code>#</code> で始まる行はコメントとして無視されます。</li>
+                    <li>空行も無視されます。</li>
+                    <li>値が空の変数（例: <code>foo =</code>）は無視されます。</li>
+                    <li>変数名が同じ場合は、後から書いた定義が優先されます。</li>
+                    <li>ロアブックに変数名が含まれていない場合は何も変化しません。</li>
+                    <li>入力内容は「💾 保存」ボタンで保存されます（キャラクター毎に独立管理）。</li>
                 </ul>
             </section>
         </div>
     `;
-
     container.appendChild(helpModal);
 
+    // ── イベントバインド ──
     helpBtn.addEventListener('click', () => {
         helpModal.style.display = helpModal.style.display === 'none' ? 'block' : 'none';
     });
-
-    helpModal.querySelector('#stjrpwhelpclose').addEventListener('click', () => {
+    helpModal.querySelector('#stj_rpw_help_close').addEventListener('click', () => {
         helpModal.style.display = 'none';
     });
-
-    // ============================================================
-    // パネル表示時にロアブック側の最新値を優先
-    // ============================================================
-    if (rpwTextarea && rpwTextarea.value !== textarea.value) {
-        textarea.value = rpwTextarea.value;
-    }
 
     body.appendChild(container);
 }
