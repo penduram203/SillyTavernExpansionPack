@@ -6358,10 +6358,9 @@ function renderLoraPanel() {
                     overflow-x: auto;
                     width: 50vw !important;
                 }
-                #stj_export_modal .stj-horizontal-panel-body　.menu_button　{
+                #stj_export_modal .stj_rpw_help_button　{
                     width: 7vw !important;
-                }
-                
+                }                
                 #stj_export_modal .stj-horizontal-panel-body .stj-special-item,
                 #stj_export_modal .stj-horizontal-panel-body .stj-standalone-cell-item {
                     flex: 0 0 auto;
