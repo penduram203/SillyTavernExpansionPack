@@ -5665,7 +5665,7 @@ function _doAutoSave() {
 function renderWildcardPanel() {
     console.log('[STJ Editor] renderWildcardPanel 呼び出し');
 
-    const body = document.getElementById('stj_wildcard_body');
+    const body = document.getElementById('stjwildcardbody');
 
     console.log('[STJ Editor] #stjwildcardbody:', body);
 
@@ -5723,7 +5723,7 @@ function renderWildcardPanel() {
     // Wildcard 入力欄
     // ============================================================
     const textarea = document.createElement('textarea');
-    textarea.id = 'stj_rpw_textarea';
+    textarea.id = 'stjrpwtextarea';
     textarea.spellcheck = false;
     textarea.className = 'text_pole';
     textarea.rows = 10;
@@ -6245,15 +6245,11 @@ function renderLoraPanel() {
 }
     
     function createExportModal() {
-        console.log('[STJ Editor] createExportModal 開始');
-
-        const existingModal = document.getElementById('stjexportmodal');
-        if (existingModal) {
-            existingModal.remove();
-        }
+        const existingModal = document.getElementById('stj_export_modal');
+        if (existingModal) existingModal.remove();
 
         const modal = document.createElement('div');
-        modal.id = 'stjexportmodal';
+        modal.id = 'stj_export_modal';
         modal.style.display = 'none';
         modal.style.position = 'fixed';
         modal.style.zIndex = '10001';
@@ -6547,47 +6543,11 @@ function renderLoraPanel() {
                 #gic-unregister-button {
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
-
-#stjexportmodal #stj_wildcard_body {
-    display: none;
-    width: 100% !important;
-    max-width: 100% !important;
-    flex-direction: column !important;
-    flex-wrap: nowrap !important;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-    padding: 8px !important;
-    box-sizing: border-box !important;
-}
-
-#stjexportmodal #stj_wildcard_body #stjrpwcontainer {
-    width: 100% !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-}
-
-#stjexportmodal #stj_wildcard_body #stjrpwtextarea {
-    width: 100% !important;
-    max-width: 100% !important;
-    box-sizing: border-box !important;
-}
-#stjexportmodal #stj_wildcard_body {
-    position: relative !important;
-    z-index: 5 !important;
-}
-
-#stjexportmodal #stj_test_section {
-    position: relative !important;
-    z-index: 1 !important;
-}
-
             `;
             document.head.appendChild(s);
         }
 
         document.body.appendChild(modal);
-        console.log('[STJ Editor] createExportModal 完了', modal);
-    
         stjModalEl = modal;
 
         createConfirmDialog();
@@ -6602,11 +6562,6 @@ function renderLoraPanel() {
                 const targetId = btn.id.replace('_toggle', '_body');
                 const body = document.getElementById(targetId);
                 if (!body) return;
-
-                console.log('[STJ Editor] toggle btn.id:', btn.id);
-                console.log('[STJ Editor] toggle targetId:', targetId);
-                console.log('[STJ Editor] toggle body:', body);
-                console.log('[STJ Editor] toggle body.style.display before:', body.style.display);
 
                 // ★ デフォルト＆サムネ は特殊な移動ロジックが必要なため分岐
                 if (btn.id === 'stj_special_toggle') {
@@ -6625,21 +6580,14 @@ function renderLoraPanel() {
                         body.style.display = 'none';
                     }
                 } else {
+                    // ★ その他のパネル（Wildcard, LoRA, Test）は単純な表示/非表示
                     const expanded = body.style.display !== 'none';
-
-                    // ★ 追加: 他のパネルを閉じる
-                    ['stj_wildcard_body', 'stj_lora_body', 'stj_test_body'].forEach(id => {
-                        if (id === targetId) return;
-                        const other = document.getElementById(id);
-                        if (other) other.style.display = 'none';
-                    });
-
-                    body.style.display = expanded ? 'none' : 'flex';
-
+                    body.style.display = expanded ? 'none' : '';
+    
+                    // ★ 追加: パネル表示時に中身を動的構築
                     if (!expanded) {
-                        if (btn.id === 'stj_wildcard_toggle') {
+                        if (btn.id === 'stjwildcardtoggle') {
                             console.log('[STJ Editor] Wildcardボタンがクリックされました');
-
                             try {
                                 renderWildcardPanel();
                                 console.log('[STJ Editor] renderWildcardPanel 呼び出し成功');
@@ -7545,20 +7493,10 @@ if (addBtn) {
     }    
     
     function initStjEditor() {
-        console.log('[STJ Editor] initStjEditor 開始');
-
         const context = getSTContext();
-
-        if (!context) {
-            console.warn('[STJ Editor] context がないため再試行します');
-            setTimeout(initStjEditor, 500);
-            return;
-        }
-
-        console.log('[STJ Editor] initStjEditor context OK');
+        if (!context) { setTimeout(initStjEditor, 500); return; }
 
         if (!stjModalEl || !document.body.contains(stjModalEl)) {
-            console.log('[STJ Editor] createExportModal を呼び出します');
             createExportModal();
         }
 
