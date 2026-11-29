@@ -5769,7 +5769,7 @@ function renderWildcardPanel() {
     reloadBtn.className = 'menu_button';
     reloadBtn.textContent = '🔄 再読み込み';
     reloadBtn.title = '保存されたデータを読み込み直す';
-    reloadBtn.style.cssText = 'padding:4px 12px; width:7vw; visibility: collapse;';
+    reloadBtn.style.cssText = 'padding:4px 12px; width:7vw;';
     reloadBtn.addEventListener('click', () => renderWildcardPanel());
     btnRow.appendChild(reloadBtn);
 
@@ -5778,7 +5778,7 @@ function renderWildcardPanel() {
     clearBtn.className = 'menu_button';
     clearBtn.textContent = '🗑️ クリア';
     clearBtn.title = '全ての定義を削除';
-    clearBtn.style.cssText = 'padding:4px 12px; color:#ff6b6b; width:7vw; visibility: collapse;';
+    clearBtn.style.cssText = 'padding:4px 12px; color:#ff6b6b; width:7vw;';
     clearBtn.addEventListener('click', () => {
         if (!confirm('全てのワイルドカード定義を削除しますか？')) return;
         textarea.value = '';
