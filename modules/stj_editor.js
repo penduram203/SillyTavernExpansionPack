@@ -5987,7 +5987,7 @@ function renderLoraPanel() {
             delBtn.type = 'button';
             delBtn.className = 'menu_button';
             delBtn.textContent = '🗑️ このLoRAを削除';
-            delBtn.style.cssText = 'align-self:flex-end; padding:2px 10px; font-size:12px; color:#ff6b6b; margin-top:4px;';
+            delBtn.style.cssText = 'align-self:flex-end; padding:2px 10px; font-size:12px; color:#ff6b6b; margin-top:4px; width: 7vw;';
             delBtn.addEventListener('click', () => {
                 if (!confirm(`LoRA「${loras[index].name || '(無名)'}」を削除しますか？`)) return;
                 loras.splice(index, 1);
