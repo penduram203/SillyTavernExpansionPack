@@ -5659,6 +5659,216 @@ function _doAutoSave() {
         dialog.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
     }
 
+// ============================================================
+// ★ Prompt_Wildcard パネルの動的構築
+// ============================================================
+function renderWildcardPanel() {
+    const body = document.getElementById('stj_wildcard_body');
+    if (!body) return;
+    body.innerHTML = '';
+
+    const ctx = getSTContext();
+    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+    if (!char) {
+        body.innerHTML = '<div style="color:#a0aec0; padding:8px;">キャラクターが選択されていません</div>';
+        return;
+    }
+
+    // char.data.extensions.random_prompt_wildcard から取得
+    let rawData = char.data?.extensions?.random_prompt_wildcard;
+    let textContent = '';
+    if (typeof rawData === 'string') {
+        textContent = rawData;
+    } else if (rawData && typeof rawData === 'object') {
+        // オブジェクト形式の場合は "key = value" のテキストに変換して表示
+        textContent = Object.entries(rawData)
+            .map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(',') : v}`)
+            .join('\n');
+    }
+
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'width: 100%; padding: 8px; display: flex; flex-direction: column; gap: 8px;';
+
+    const label = document.createElement('div');
+    label.textContent = 'ワイルドカード定義 (変数名 = 値1,値2,...)';
+    label.style.cssText = 'color: #fff; font-weight: bold; font-size: 14px;';
+    wrapper.appendChild(label);
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'text_pole';
+    textarea.rows = 10;
+    textarea.value = textContent;
+    textarea.style.cssText = 'width: 100%; min-height: 150px; font-family: monospace; font-size: 13px; resize: vertical;';
+    textarea.placeholder = '例:\ncolor1? = black,brown,pink\neyes? = blue,green,red';
+    wrapper.appendChild(textarea);
+
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display: flex; gap: 8px;';
+
+    // 保存ボタン
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'menu_button';
+    saveBtn.textContent = '保存';
+    saveBtn.style.cssText = 'padding: 4px 12px; font-weight: bold;';
+    saveBtn.addEventListener('click', () => {
+        const text = textarea.value;
+        const parsed = {};
+        text.split('\n').forEach(line => {
+            const match = line.match(/^\s*([^=]+?)\s*=\s*(.*)\s*$/);
+            if (match) {
+                const key = match[1].trim();
+                const val = match[2].trim();
+                if (key) parsed[key] = val;
+            }
+        });
+        
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions.random_prompt_wildcard = parsed;
+        
+        // CharStore 経由でサーバーに保存
+        if (window.CharStore?.saveCharacterExtension) {
+            window.CharStore.saveCharacterExtension('random_prompt_wildcard', parsed, { immediate: true });
+        }
+        if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
+    });
+    btnRow.appendChild(saveBtn);
+
+    // 再読み込みボタン
+    const reloadBtn = document.createElement('button');
+    reloadBtn.type = 'button';
+    reloadBtn.className = 'menu_button';
+    reloadBtn.textContent = '再読み込み';
+    reloadBtn.style.cssText = 'padding: 4px 12px;';
+    reloadBtn.addEventListener('click', () => renderWildcardPanel());
+    btnRow.appendChild(reloadBtn);
+
+    wrapper.appendChild(btnRow);
+    body.appendChild(wrapper);
+}
+
+// ============================================================
+// ★ LoRA パネルの動的構築
+// ============================================================
+function renderLoraPanel() {
+    const body = document.getElementById('stj_lora_body');
+    if (!body) return;
+    body.innerHTML = '';
+
+    const ctx = getSTContext();
+    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+    if (!char) {
+        body.innerHTML = '<div style="color:#a0aec0; padding:8px;">キャラクターが選択されていません</div>';
+        return;
+    }
+
+    // char.data.extensions.character_recommended_lora から取得
+    let loras = char.data?.extensions?.character_recommended_lora;
+    if (!Array.isArray(loras)) loras = [];
+
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'width: 100%; padding: 8px; display: flex; flex-direction: column; gap: 8px;';
+
+    const header = document.createElement('div');
+    header.textContent = '推奨LoRAリスト';
+    header.style.cssText = 'color: #fff; font-weight: bold; font-size: 14px;';
+    wrapper.appendChild(header);
+
+    const listContainer = document.createElement('div');
+    listContainer.style.cssText = 'display: flex; flex-direction: column; gap: 8px;';
+    wrapper.appendChild(listContainer);
+
+    // LoRAリストの行を動的に描画
+    const renderRows = () => {
+        listContainer.innerHTML = '';
+        loras.forEach((lora, index) => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display: flex; flex-direction: column; gap: 4px; padding: 8px; background: rgba(0,0,0,0.2); border-radius: 6px; border: 1px solid rgba(255,255,255,0.1);';
+
+            const fields = [
+                { key: 'name', label: 'LoRA名', placeholder: '例: my_lora' },
+                { key: 'url', label: 'DL URL', placeholder: 'https://...' },
+                { key: 'trigger', label: 'トリガーワード', placeholder: '例: 1girl, solo' },
+                { key: 'description', label: '説明', placeholder: 'LoRAの説明や使い方' }
+            ];
+
+            fields.forEach(f => {
+                const fieldRow = document.createElement('div');
+                fieldRow.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+                
+                const lbl = document.createElement('label');
+                lbl.textContent = f.label;
+                lbl.style.cssText = 'color: #ccc; font-size: 12px; min-width: 80px;';
+                fieldRow.appendChild(lbl);
+
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'text_pole';
+                input.value = lora[f.key] || '';
+                input.placeholder = f.placeholder;
+                input.style.cssText = 'flex: 1; font-size: 13px;';
+                input.addEventListener('input', () => {
+                    loras[index][f.key] = input.value;
+                });
+                fieldRow.appendChild(input);
+                row.appendChild(fieldRow);
+            });
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'menu_button';
+            delBtn.textContent = 'このLoRAを削除';
+            delBtn.style.cssText = 'align-self: flex-end; padding: 2px 8px; font-size: 12px; color: #ff6b6b;';
+            delBtn.addEventListener('click', () => {
+                loras.splice(index, 1);
+                renderRows();
+            });
+            row.appendChild(delBtn);
+
+            listContainer.appendChild(row);
+        });
+    };
+
+    renderRows();
+
+    const btnRow = document.createElement('div');
+    btnRow.style.cssText = 'display: flex; gap: 8px; margin-top: 8px;';
+
+    // 追加ボタン
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'menu_button';
+    addBtn.textContent = '＋ LoRAを追加';
+    addBtn.style.cssText = 'padding: 4px 12px; font-weight: bold;';
+    addBtn.addEventListener('click', () => {
+        loras.push({ name: '', url: '', trigger: '', description: '' });
+        renderRows();
+    });
+    btnRow.appendChild(addBtn);
+
+    // 保存ボタン
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'menu_button';
+    saveBtn.textContent = '保存';
+    saveBtn.style.cssText = 'padding: 4px 12px; font-weight: bold;';
+    saveBtn.addEventListener('click', () => {
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions.character_recommended_lora = loras;
+        
+        if (window.CharStore?.saveCharacterExtension) {
+            window.CharStore.saveCharacterExtension('character_recommended_lora', loras, { immediate: true });
+        }
+        if (window.toastr?.success) window.toastr.success('LoRAリストを保存しました');
+    });
+    btnRow.appendChild(saveBtn);
+
+    wrapper.appendChild(btnRow);
+    body.appendChild(wrapper);
+}
+    
     function createExportModal() {
         const existingModal = document.getElementById('stj_export_modal');
         if (existingModal) existingModal.remove();
@@ -5998,6 +6208,15 @@ function _doAutoSave() {
                     // ★ その他のパネル（Wildcard, LoRA, Test）は単純な表示/非表示
                     const expanded = body.style.display !== 'none';
                     body.style.display = expanded ? 'none' : '';
+                    
+                    // ★ 追加: パネル表示時に中身を動的構築
+                    if (!expanded) {
+                        if (btn.id === 'stj_wildcard_toggle') {
+                            renderWildcardPanel();
+                        } else if (btn.id === 'stj_lora_toggle') {
+                                renderLoraPanel();
+                        }
+                    }
                 }
 
                 // ★ ボタンラベルの矢印を更新
