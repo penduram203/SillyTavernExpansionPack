@@ -5761,6 +5761,10 @@ function renderWildcardPanel() {
     saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width:7vw;';
 
     saveBtn.addEventListener('click', async () => {
+        const latestCtx = getSTContext();
+        const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
+        if (!latestChar) return;
+
         const text = textarea.value;
         const parsed = {};
         text.split('\n').forEach(line => {
@@ -5774,45 +5778,52 @@ function renderWildcardPanel() {
             }
         });
 
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
+        if (!latestChar.data) latestChar.data = {};
+        if (!latestChar.data.extensions) latestChar.data.extensions = {};
 
-        // 削除されたキーを確実に除去するため、毎回新しいオブジェクトに差し替える
-        const nextWildcard = {};
-        for (const [k, v] of Object.entries(parsed)) {
-            nextWildcard[k] = v;
+        const targetObj = (latestChar.data.extensions.random_prompt_wildcard &&
+            typeof latestChar.data.extensions.random_prompt_wildcard === 'object' &&
+            !Array.isArray(latestChar.data.extensions.random_prompt_wildcard))
+            ? latestChar.data.extensions.random_prompt_wildcard
+            : {};
+
+        for (const existingKey of Object.keys(targetObj)) {
+            if (!Object.prototype.hasOwnProperty.call(parsed, existingKey)) {
+                delete targetObj[existingKey];
+            }
         }
-        char.data.extensions.random_prompt_wildcard = nextWildcard;
+        for (const [k, v] of Object.entries(parsed)) {
+            targetObj[k] = v;
+        }
+        latestChar.data.extensions.random_prompt_wildcard = targetObj;
 
-        // 生テキストのバックアップも最新状態（削除反映後）で上書き
         const stjSettings = getExtensionSettings();
         if (!stjSettings._wildcardRawByChar || typeof stjSettings._wildcardRawByChar !== 'object') {
             stjSettings._wildcardRawByChar = {};
         }
-        stjSettings._wildcardRawByChar[char.name] = text;
+        stjSettings._wildcardRawByChar[latestChar.name] = text;
 
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                nextWildcard,
-                { immediate: true, replace: true }
+                { ...targetObj },
+                { immediate: true }
             );
         }
 
-        const ctx = getSTContext();
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
-                window.saveCharacterDebounced();
-            } else if (typeof ctx?.saveCharacterDebounced === 'function') {
-                ctx.saveCharacterDebounced();
+                await window.saveCharacterDebounced();
+            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+                await latestCtx.saveCharacterDebounced();
             }
         } catch (e) { /* ignore */ }
 
         persistSettings();
-        try { ctx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+        try { latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
 
         if (window.toastr?.success) window.toastr.success('ワイルドカードを保存しました');
-        console.log('[STJ Editor] ✅ Wildcard 保存完了:', nextWildcard);
+        console.log('[STJ Editor] ✅ Wildcard 保存完了:', { ...targetObj });
     });
     btnRow.appendChild(saveBtn);
 
