@@ -5712,25 +5712,41 @@ function renderWildcardPanel() {
     textarea.placeholder = '# 1行1定義: name? = value1,value2,value3\n# 例: color1? = black,brown,orange,yellow,pink\n# 詳しくは右上の「ヘルプ」ボタンを押してください';
     textarea.style.cssText = 'width:100%; min-height:180px; font-family:monospace; font-size:13px; resize:vertical; line-height:1.4;';
 
-    // ── 既存データを読み込み（パネル開時に自動復元） ──
+    // ── 既存データを読み込み（余計な rawText / wildcards を除外して復元） ──
     const stjExtSettings = getExtensionSettings();
     const savedRawMap = stjExtSettings._wildcardRawByChar || {};
-    let rawData = char.data?.extensions?.random_prompt_wildcard;
-    let textContent = '';
+    const rawData = char.data?.extensions?.random_prompt_wildcard;
+    const ignoredKeys = new Set(['rawText', 'wildcards']);
 
+    const sanitizeRawText = (rawStr) => {
+        if (typeof rawStr !== 'string') return '';
+        return rawStr
+            .split('\n')
+            .filter(line => !/^\s*(rawText|wildcards)\s*=/.test(line))
+            .join('\n');
+    };
+
+    let textContent = '';
     if (typeof rawData === 'string' && rawData.trim()) {
-        textContent = rawData;
+        textContent = sanitizeRawText(rawData);
     } else if (rawData && typeof rawData === 'object' && Object.keys(rawData).length > 0) {
         textContent = Object.entries(rawData)
+            .filter(([k, v]) => {
+                if (!k || ignoredKeys.has(k.trim())) return false;
+                if (v === null || v === undefined) return false;
+                if (typeof v === 'object' && !Array.isArray(v)) return false;
+                return true;
+            })
             .map(([k, v]) => {
-                const val = Array.isArray(v) ? v.join(',') : String(v ?? '');
+                const val = Array.isArray(v) ? v.join(',') : String(v);
                 return `${k} = ${val}`;
             })
             .join('\n');
     } else if (typeof savedRawMap[char.name] === 'string') {
-        textContent = savedRawMap[char.name];
+        textContent = sanitizeRawText(savedRawMap[char.name]);
     }
     textarea.value = textContent;
+
     container.appendChild(textarea);
 
     // ── ボタン行 ──
