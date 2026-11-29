@@ -6318,9 +6318,9 @@ function renderLoraPanel() {
                     flex: 1 1 auto;
                     min-width: calc(var(--exp-scale, 1) * 100px);
                     padding: 6px 12px;
-                    background: #2c5282;
+                    background: #000000;
                     color: #fff;
-                    border: 1px solid #4299e1;
+                    border: 1px solid #ffffff;
                     border-radius: 4px;
                     font-size: calc(var(--exp-scale, 1) * 14px);
                     font-weight: bold;
