@@ -5925,7 +5925,6 @@ function renderLoraPanel() {
 
     const topHeader = document.createElement('div');
     topHeader.className = 'crl-top-header';
-    topHeader.textContent = '推奨 LoRA 入力エリア';
     topHeader.style.cssText = 'font-weight:bold; font-size:14px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.15);';
     topSection.appendChild(topHeader);
 
@@ -6048,7 +6047,8 @@ function renderLoraPanel() {
     // ── ヘルプセクション ──
     const helpSection = document.createElement('div');
     helpSection.className = 'crl-help-section';
-    helpSection.style.cssText = 'margin-top:8px; padding:12px; background:rgba(0,0,0,0.2); border-radius:6px; max-height:40vh; overflow-y:auto;';
+    helpSection.id = 'stj-crl-help-section';
+    helpSection.style.cssText = 'display:none; margin-top:8px; padding:12px; background:rgba(0,0,0,0.2); border-radius:6px; max-height:40vh; overflow-y:auto;';
     helpSection.innerHTML = `
         <div class="crl-help-block">
             <h4>📖 LoRAとは</h4>
@@ -6108,7 +6108,16 @@ function renderLoraPanel() {
         </div>
     `;
     crlBody.appendChild(helpSection);
+    
+    helpBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
 
+        const isVisible = helpSection.style.display === 'block';
+        helpSection.style.display = isVisible ? 'none' : 'block';
+
+        helpBtn.textContent = isVisible ? 'ヘルプ' : '閉じる';
+    });
+    
     container.appendChild(crlBody);
     body.appendChild(container);
 }
