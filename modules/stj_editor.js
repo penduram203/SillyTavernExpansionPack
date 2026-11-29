@@ -6245,11 +6245,15 @@ function renderLoraPanel() {
 }
     
     function createExportModal() {
-        const existingModal = document.getElementById('stj_export_modal');
-        if (existingModal) existingModal.remove();
+        console.log('[STJ Editor] createExportModal 開始');
+
+        const existingModal = document.getElementById('stjexportmodal');
+        if (existingModal) {
+            existingModal.remove();
+        }
 
         const modal = document.createElement('div');
-        modal.id = 'stj_export_modal';
+        modal.id = 'stjexportmodal';
         modal.style.display = 'none';
         modal.style.position = 'fixed';
         modal.style.zIndex = '10001';
@@ -6548,6 +6552,8 @@ function renderLoraPanel() {
         }
 
         document.body.appendChild(modal);
+        console.log('[STJ Editor] createExportModal 完了', modal);
+    }
         stjModalEl = modal;
 
         createConfirmDialog();
@@ -7493,10 +7499,20 @@ if (addBtn) {
     }    
     
     function initStjEditor() {
+        console.log('[STJ Editor] initStjEditor 開始');
+
         const context = getSTContext();
-        if (!context) { setTimeout(initStjEditor, 500); return; }
+
+        if (!context) {
+            console.warn('[STJ Editor] context がないため再試行します');
+            setTimeout(initStjEditor, 500);
+            return;
+        }
+
+        console.log('[STJ Editor] initStjEditor context OK');
 
         if (!stjModalEl || !document.body.contains(stjModalEl)) {
+            console.log('[STJ Editor] createExportModal を呼び出します');
             createExportModal();
         }
 
