@@ -5923,7 +5923,7 @@ function renderLoraPanel() {
     helpBtn.className = 'menu_button';
     helpBtn.textContent = 'ヘルプ';
     helpBtn.title = 'LoRAの使い方を表示 / 非表示';
-    helpBtn.style.cssText = 'padding:2px 10px; width:auto; min-width:64px;';
+    helpBtn.style.cssText = 'padding:2px 10px; width:auto; min-width:7vw;';
     headerLeft.appendChild(helpBtn);
 
     header.appendChild(headerLeft);
