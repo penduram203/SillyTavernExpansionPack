@@ -5883,7 +5883,7 @@ function _doAutoSave() {
                     width: auto;
                     min-width: calc(var(--exp-scale, 1) * 180px);
                     margin: 0;
-                    color: rgb(0, 0, 0) !important;
+                    color: rgb(255, 255, 255) !important;
                 }
                 #stj_export_modal #stj_top_header_bar #stj_test_toggle {
                     flex: 1 1 auto;
