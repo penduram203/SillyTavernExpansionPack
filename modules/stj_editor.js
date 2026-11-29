@@ -5698,6 +5698,7 @@ function renderWildcardPanel() {
     helpBtn.title = '使い方（ヘルプ）を表示';
     helpBtn.textContent = 'ヘルプ';
     helpBtn.className = 'menu_button';
+    helpBtn.style.cssText = 'width: 7vw;'; // ★ 追加
     headerLeft.appendChild(helpBtn);
     header.appendChild(headerLeft);
     container.appendChild(header);
@@ -5735,6 +5736,7 @@ function renderWildcardPanel() {
     saveBtn.type = 'button';
     saveBtn.className = 'menu_button';
     saveBtn.textContent = '💾 保存';
+    saveBtn.style.cssText = 'width: 7vw;'; 
     saveBtn.title = 'ワイルドカード定義を保存';
     saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold;';
     saveBtn.addEventListener('click', () => {
@@ -6357,10 +6359,7 @@ function renderLoraPanel() {
                     border-radius: 0px;
                     overflow-x: auto;
                     width: 50vw !important;
-                }
-                #stj_export_modal .menu_button　{
-                    width: 7vw !important;
-                }                
+                }               
                 #stj_export_modal .stj-horizontal-panel-body .stj-special-item,
                 #stj_export_modal .stj-horizontal-panel-body .stj-standalone-cell-item {
                     flex: 0 0 auto;
