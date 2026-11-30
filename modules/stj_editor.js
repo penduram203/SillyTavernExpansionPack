@@ -5747,24 +5747,37 @@ function _doAutoSave() {
         return lines.join('\n').trim();
     }
     
+    function sanitizeWildcardObject(obj) {
+        const clean = {};
+        if (!obj || typeof obj !== 'object') return clean;
+        for (const [k, v] of Object.entries(obj)) {
+            // "[object Object]" 分解による 0..14 などの数字キーを除外
+            if (/^\d+$/.test(String(k).trim())) continue;
+            if (String(k).trim() === BLANK_WILDCARD_KEY) continue;
+            if (String(k).trim() && v !== undefined && v !== null && String(v).trim() !== '') {
+                clean[String(k).trim()] = String(v).trim();
+            }
+        }
+        return clean;
+    }
+    
     async function saveWildcardFromTextarea(textarea, char) {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
         if (!latestChar) return;
     
         const rawText = typeof textarea?.value === 'string' ? textarea.value : '';
-        const parsed = parseWildcardLines(rawText);
-        delete parsed[BLANK_WILDCARD_KEY];
-    
+        const parsed = sanitizeWildcardObject(parseWildcardLines(rawText));
         const isEmpty = Object.keys(parsed).length === 0;
+    
         const nextWildcard = isEmpty
             ? { [BLANK_WILDCARD_KEY]: BLANK_WILDCARD_VAL }
-            : { ...parsed };
+            : parsed;
         const nextRawText = isEmpty ? '' : rawText;
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
-        latestChar.data.extensions.random_prompt_wildcard = nextWildcard;
+        latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
     
         const stjSettings = getExtensionSettings();
         if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
@@ -5784,6 +5797,9 @@ function _doAutoSave() {
         if (typeof window.CharStore?.flushAll === 'function') {
             await window.CharStore.flushAll();
         }
+    
+        // CharStore  flush 後にメモリ上の拡張オブジェクトを再確定
+        latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
     
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
