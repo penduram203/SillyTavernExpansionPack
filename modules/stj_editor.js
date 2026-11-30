@@ -5779,27 +5779,11 @@ function _doAutoSave() {
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
         latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
     
-        // extensionSettings 側のあらゆるキャッシュ・履歴も同期上書き（F5時の再注入を防止）
-        const extRoot = latestCtx?.extensionSettings || {};
-        const charKeys = [latestChar.name, latestChar.avatar].filter(Boolean);
-    
-        if (extRoot.random_prompt_wildcard && typeof extRoot.random_prompt_wildcard === 'object') {
-            for (const mapKey of ['wildcardsByChar', 'charWildcards', 'rawByChar', 'characters']) {
-                const subMap = extRoot.random_prompt_wildcard[mapKey];
-                if (subMap && typeof subMap === 'object') {
-                    for (const ck of charKeys) {
-                        if (ck in subMap) {
-                            subMap[ck] = mapKey.toLowerCase().includes('raw') ? nextRawText : { ...nextWildcard };
-                        }
-                    }
-                }
-            }
-        }
-    
         const stjSettings = getExtensionSettings();
         if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            for (const ck of charKeys) {
-                stjSettings._wildcardRawByChar[ck] = nextRawText;
+            stjSettings._wildcardRawByChar[latestChar.name] = nextRawText;
+            if (latestChar.avatar) {
+                stjSettings._wildcardRawByChar[latestChar.avatar] = nextRawText;
             }
         }
     
@@ -5819,31 +5803,42 @@ function _doAutoSave() {
     
         latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
     
-        // サーバー側のキャラクターファイル（.png / .json）へ即時書き込み
+        // キャラクター本体保存（/api/characters/edit 相当）でディスク上のファイルへ反映
         if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
             try {
-                await fetch('/api/characters/merge-attributes', {
+                const payload = {
+                    avatar: latestChar.avatar,
+                    name: latestChar.name,
+                    description: latestChar.description ?? '',
+                    personality: latestChar.personality ?? '',
+                    scenario: latestChar.scenario ?? '',
+                    first_mes: latestChar.first_mes ?? '',
+                    mes_example: latestChar.mes_example ?? '',
+                    creator_notes: latestChar.creator_notes ?? '',
+                    system_prompt: latestChar.system_prompt ?? '',
+                    post_history_instructions: latestChar.post_history_instructions ?? '',
+                    tags: Array.isArray(latestChar.tags) ? latestChar.tags : [],
+                    fav: Boolean(latestChar.fav),
+                    extensions: {
+                        ...(latestChar.extensions || {}),
+                        random_prompt_wildcard: { ...nextWildcard },
+                    },
+                    data: {
+                        ...(latestChar.data || {}),
+                        extensions: {
+                            ...(latestChar.data?.extensions || {}),
+                            random_prompt_wildcard: { ...nextWildcard },
+                        },
+                    },
+                };
+    
+                await fetch('/api/characters/edit', {
                     method: 'POST',
                     headers: latestCtx.getRequestHeaders(),
-                    body: JSON.stringify({
-                        avatar: latestChar.avatar,
-                        data: {
-                            extensions: {
-                                random_prompt_wildcard: { ...nextWildcard },
-                            },
-                        },
-                    }),
+                    body: JSON.stringify(payload),
                 });
             } catch (e) { /* ignore */ }
         }
-    
-        try {
-            if (typeof window.saveCharacterDebounced === 'function') {
-                await window.saveCharacterDebounced();
-            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
-                await latestCtx.saveCharacterDebounced();
-            }
-        } catch (e) { /* ignore */ }
     
         persistSettings();
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
