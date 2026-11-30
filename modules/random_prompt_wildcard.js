@@ -375,8 +375,8 @@ function injectStyle() {
             top: 50%;
             left: 50%;
             transform: translate(-50%, -50%);
-            width: 900px;
-            height: 900px;
+            width: 50vw;
+            height: 60vh;
             max-width: calc(100vw - 40px);
             max-height: calc(100vh - 40px);
             background-color: #1a202c;
