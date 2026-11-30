@@ -5790,23 +5790,43 @@ function _doAutoSave() {
         const parsed = sanitizeWildcardObject(parseWildcardLines(rawText));
         const isEmpty = Object.keys(parsed).length === 0;
     
-        const freshWildcard = isEmpty
+        const nextWildcard = isEmpty
             ? { [BLANK_WILDCARD_KEY]: BLANK_WILDCARD_VAL }
             : { ...parsed };
         const nextRawText = isEmpty ? '' : rawText;
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
-        latestChar.data.extensions.random_prompt_wildcard = { ...freshWildcard };
     
-        if (latestChar.extensions) {
-            latestChar.extensions.random_prompt_wildcard = { ...freshWildcard };
+        const targetExt = latestChar.data.extensions.random_prompt_wildcard;
+        if (targetExt && typeof targetExt === 'object') {
+            for (const existingKey of Object.keys(targetExt)) {
+                if (!(existingKey in nextWildcard)) {
+                    delete targetExt[existingKey];
+                }
+            }
+            Object.assign(targetExt, nextWildcard);
+            for (const k of Object.keys(targetExt)) {
+                if (!(k in nextWildcard)) {
+                    delete targetExt[k];
+                }
+            }
+        } else {
+            latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
         }
     
-        // 1. extensionSettings.lorebook_expansion 等の残存データを掃除
-        const charKeys = [latestChar.name, latestChar.avatar, latestChar.avatar?.replace(/\.[^.]+$/, '')].filter(Boolean);
+        if (latestChar.extensions && typeof latestChar.extensions === 'object') {
+            latestChar.extensions.random_prompt_wildcard = { ...nextWildcard };
+        }
+    
+        const charKeys = [
+            latestChar.name,
+            latestChar.avatar,
+            latestChar.avatar?.replace(/\.[^.]+$/, ''),
+        ].filter(Boolean);
+    
         if (latestCtx?.extensionSettings?.lorebook_expansion) {
-            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, freshWildcard);
+            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, nextWildcard);
         }
     
         const stjSettings = getExtensionSettings();
@@ -5816,15 +5836,15 @@ function _doAutoSave() {
             }
         }
     
-        // 2. CharStore 内部の生オブジェクトと拡張ストレージを上書き
         const rawExt = window.CharStore?.getCharacterExtensionRaw?.('random_prompt_wildcard');
         if (rawExt && typeof rawExt === 'object') {
-            rawExt.random_prompt_wildcard = { ...freshWildcard };
+            rawExt.random_prompt_wildcard = { ...nextWildcard };
         }
+    
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                { ...freshWildcard },
+                { ...nextWildcard },
                 { immediate: true, replace: true }
             );
         }
@@ -5835,9 +5855,8 @@ function _doAutoSave() {
             await window.CharStore.flushAll();
         }
     
-        latestChar.data.extensions.random_prompt_wildcard = { ...freshWildcard };
+        latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
     
-        // 3. サーバー上のキャラクターファイル（咲葉学園.png）と settings.json を保存
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
                 await window.saveCharacterDebounced();
