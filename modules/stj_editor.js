@@ -6051,13 +6051,6 @@ function _doAutoSave() {
             return;
         }
     
-        // パネル再描画・開閉前に現在の入力値を同期退避してから非同期保存をキック
-        const prevTextarea = document.getElementById('rpw-textarea');
-        if (prevTextarea && prevTextarea.dataset.stjAutoTyping !== '1') {
-            syncWildcardMemoryImmediate(char, prevTextarea.value);
-            saveWildcardFromTextarea(prevTextarea, char);
-        }
-    
         body.innerHTML = '';
     
         window.RandomPromptWildcard?.openModal?.();
@@ -6073,19 +6066,31 @@ function _doAutoSave() {
     
         const textarea = modal.querySelector('#rpw-textarea');
         if (textarea) {
-            const stjSettings = getExtensionSettings();
-            const latestText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
-            if (latestText && textarea.value.trim() === '') {
-                setNativeTextareaValue(textarea, latestText);
+            // 初期化中は保存リスナーが反応しないようロックする
+            textarea.dataset.stjInitializing = '1';
+            try {
+                const stjSettings = getExtensionSettings();
+                const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
+                if (existingText) {
+                    setNativeTextareaValue(textarea, existingText);
+                }
+            } finally {
+                setTimeout(() => {
+                    delete textarea.dataset.stjInitializing;
+                }, 0);
             }
     
             if (!textarea.dataset.stjCleanSaveBound) {
                 textarea.dataset.stjCleanSaveBound = '1';
                 let saveTimer = null;
     
+                const isLocked = () =>
+                    textarea.dataset.stjAutoTyping === '1' ||
+                    textarea.dataset.stjInitializing === '1';
+    
                 const onInput = () => {
-                    if (textarea.dataset.stjAutoTyping === '1') return;
-                    textarea.dataset.stjDirty = '1';
+                    if (isLocked()) return;
+                    textarea.dataset.stjUserEdited = '1';
                     syncWildcardMemoryImmediate(char, textarea.value);
                     clearTimeout(saveTimer);
     
@@ -6093,16 +6098,20 @@ function _doAutoSave() {
                     const delay = isBlank ? 400 : 250;
     
                     saveTimer = setTimeout(() => {
-                        if (textarea.dataset.stjAutoTyping === '1') return;
-                        textarea.dataset.stjDirty = '0';
+                        if (isLocked()) return;
+                        textarea.dataset.stjUserEdited = '0';
                         saveWildcardFromTextarea(textarea, char);
                     }, delay);
                 };
     
                 const onCommit = () => {
                     clearTimeout(saveTimer);
-                    if (textarea.dataset.stjAutoTyping === '1') return;
-                    textarea.dataset.stjDirty = '0';
+                    if (isLocked()) return;
+                    // パネルを閉じただけの未編集 blur では既存データを壊さない
+                    if (textarea.dataset.stjUserEdited !== '1' && textarea.value.trim().length === 0) {
+                        return;
+                    }
+                    textarea.dataset.stjUserEdited = '0';
                     syncWildcardMemoryImmediate(char, textarea.value);
                     saveWildcardFromTextarea(textarea, char);
                 };
