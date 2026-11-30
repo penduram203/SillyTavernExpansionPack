@@ -5844,6 +5844,23 @@ function _doAutoSave() {
         }
     }
     
+    function notifyPluginTextareaUpdated(textarea, value) {
+        if (!textarea || textarea.dataset.stjAutoTyping === '1') return;
+        textarea.dataset.stjAutoTyping = '1';
+        try {
+            setNativeTextareaValue(textarea, value);
+            textarea.dispatchEvent(new InputEvent('input', {
+                bubbles: true,
+                cancelable: true,
+                inputType: 'insertText',
+                data: value,
+            }));
+            textarea.dispatchEvent(new Event('change', { bubbles: true }));
+        } finally {
+            delete textarea.dataset.stjAutoTyping;
+        }
+    }
+    
     async function saveWildcardFromTextarea(textarea, char) {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
@@ -5851,7 +5868,6 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
-        // 空白の場合のみ「blank」を自動挿入して手動編集シーケンスで保存
         if (rawText.trim().length === 0) {
             rawText = 'blank';
             if (textarea) {
@@ -5861,6 +5877,9 @@ function _doAutoSave() {
                     ? textarea.value
                     : 'blank';
             }
+        } else if (textarea) {
+            // 通常入力時も本体側リスナーへ変更を確実に通知する
+            notifyPluginTextareaUpdated(textarea, rawText);
         }
     
         await invokeWildcardPluginSave(textarea, latestChar, rawText);
@@ -5905,6 +5924,24 @@ function _doAutoSave() {
         }
         if (typeof window.CharStore?.flushAll === 'function') {
             await window.CharStore.flushAll();
+        }
+    
+        // サーバー上のキャラクターデータ（PNG / JSON）へ即時反映
+        if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
+            try {
+                await fetch('/api/characters/merge-attributes', {
+                    method: 'POST',
+                    headers: latestCtx.getRequestHeaders(),
+                    body: JSON.stringify({
+                        avatar: latestChar.avatar,
+                        data: {
+                            extensions: {
+                                random_prompt_wildcard: { ...parsed },
+                            },
+                        },
+                    }),
+                });
+            } catch (e) { /* ignore */ }
         }
     
         try {
