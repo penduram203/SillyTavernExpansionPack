@@ -5861,6 +5861,36 @@ function _doAutoSave() {
         }
     }
     
+    function parseWildcardLinesSafe(rawText) {
+        let parsed = {};
+        try {
+            if (typeof parseWildcardLines === 'function') {
+                const res = parseWildcardLines(rawText);
+                if (res && typeof res === 'object' && !Array.isArray(res)) {
+                    parsed = sanitizeWildcardObject(res);
+                }
+            }
+        } catch (e) { /* ignore */ }
+    
+        if (Object.keys(parsed).length === 0 && typeof rawText === 'string') {
+            const fallback = {};
+            for (const line of rawText.split(/\r?\n/)) {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
+                const eqIdx = trimmed.indexOf('=');
+                if (eqIdx > 0) {
+                    const key = trimmed.slice(0, eqIdx).trim();
+                    const val = trimmed.slice(eqIdx + 1).trim();
+                    if (key && !/^\d+$/.test(key) && key !== 'rawText' && key !== 'wildcards') {
+                        fallback[key] = val;
+                    }
+                }
+            }
+            parsed = fallback;
+        }
+        return parsed;
+    }
+    
     async function saveWildcardFromTextarea(textarea, char) {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
@@ -5868,24 +5898,21 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
+        // 完全に空のときだけ 'blank' を挿入する（すでに何か入力されていれば絶対に 'blank' にしない）
         if (rawText.trim().length === 0) {
             rawText = 'blank';
             if (textarea) {
                 triggerManualEditSaveSequence(textarea, 'blank');
                 await new Promise((resolve) => setTimeout(resolve, 200));
-                rawText = typeof textarea.value === 'string' && textarea.value.trim().length > 0
-                    ? textarea.value
-                    : 'blank';
+                const afterVal = typeof textarea.value === 'string' ? textarea.value : '';
+                if (afterVal.trim().length > 0) {
+                    rawText = afterVal;
+                }
             }
-        } else if (textarea) {
-            // 通常入力時も本体側リスナーへ変更を確実に通知する
-            notifyPluginTextareaUpdated(textarea, rawText);
         }
     
-        await invokeWildcardPluginSave(textarea, latestChar, rawText);
-    
         const isPlainBlank = rawText.trim() === 'blank';
-        const parsed = isPlainBlank ? {} : sanitizeWildcardObject(parseWildcardLines(rawText));
+        const parsed = isPlainBlank ? {} : parseWildcardLinesSafe(rawText);
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
@@ -5912,6 +5939,16 @@ function _doAutoSave() {
             }
         }
     
+        await invokeWildcardPluginSave(textarea, latestChar, rawText);
+    
+        // プラグイン側の保存処理が古い値で上書きした場合に備えて再確定
+        latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
+        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
+            for (const ck of charKeys) {
+                stjSettings._wildcardRawByChar[ck] = rawText;
+            }
+        }
+    
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
@@ -5926,7 +5963,6 @@ function _doAutoSave() {
             await window.CharStore.flushAll();
         }
     
-        // サーバー上のキャラクターデータ（PNG / JSON）へ即時反映
         if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
             try {
                 await fetch('/api/characters/merge-attributes', {
