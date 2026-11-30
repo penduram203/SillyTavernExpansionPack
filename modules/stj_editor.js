@@ -5790,7 +5790,7 @@ function _doAutoSave() {
     
         // 空白の場合は自動的にダミー定義「blank? = blank」をテキストエリアへ挿入する
         if (rawText.trim().length === 0) {
-            rawText = 'blank';
+            rawText = '0';
             if (textarea) {
                 textarea.value = rawText;
             }
