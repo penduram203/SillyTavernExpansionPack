@@ -5919,6 +5919,59 @@ function _doAutoSave() {
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
     }
     
+    function serializeWildcardForTextarea(char, rawCache) {
+        const charKeys = [
+            char?.name,
+            char?.avatar,
+            char?.avatar?.replace(/\.[^.]+$/, ''),
+        ].filter(Boolean);
+    
+        if (rawCache && typeof rawCache === 'object') {
+            for (const ck of charKeys) {
+                if (typeof rawCache[ck] === 'string' && rawCache[ck].length > 0) {
+                    return rawCache[ck];
+                }
+            }
+        }
+    
+        const ext = char?.data?.extensions?.random_prompt_wildcard;
+        if (!ext || typeof ext !== 'object') return '';
+    
+        const lines = [];
+        for (const [k, v] of Object.entries(ext)) {
+            if (k === 'rawText' || k === 'wildcards' || /^\d+$/.test(String(k).trim())) continue;
+            if (v !== undefined && v !== null) {
+                lines.push(`${k} = ${v}`);
+            }
+        }
+        return lines.join('\n');
+    }
+    
+    function syncWildcardMemoryImmediate(char, rawText) {
+        if (!char) return;
+        const trimmed = typeof rawText === 'string' ? rawText : '';
+        const effectiveText = trimmed.trim().length === 0 ? 'blank' : trimmed;
+        const isPlainBlank = effectiveText.trim() === 'blank';
+        const parsed = isPlainBlank ? {} : sanitizeWildcardObject(parseWildcardLines(effectiveText));
+    
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions.random_prompt_wildcard = { ...parsed };
+    
+        if (char.extensions && typeof char.extensions === 'object') {
+            char.extensions.random_prompt_wildcard = { ...parsed };
+        }
+    
+        const stjSettings = getExtensionSettings();
+        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
+            const charKeys = [char.name, char.avatar, char.avatar?.replace(/\.[^.]+$/, '')].filter(Boolean);
+            for (const ck of charKeys) {
+                stjSettings._wildcardRawByChar[ck] = effectiveText;
+            }
+        }
+        return effectiveText;
+    }
+    
     function renderWildcardPanel() {
         const body = document.getElementById('stj_wildcard_body');
         if (!body) return;
@@ -5930,10 +5983,10 @@ function _doAutoSave() {
             return;
         }
     
-        // 再描画前に既存の #rpw-textarea に編集中のテキストがあれば先に確定保存する
+        // パネル再描画・開閉前に現在の入力値を同期退避してから非同期保存をキック
         const prevTextarea = document.getElementById('rpw-textarea');
-        if (prevTextarea && prevTextarea.dataset.stjDirty === '1') {
-            prevTextarea.dataset.stjDirty = '0';
+        if (prevTextarea && prevTextarea.dataset.stjAutoTyping !== '1') {
+            syncWildcardMemoryImmediate(char, prevTextarea.value);
             saveWildcardFromTextarea(prevTextarea, char);
         }
     
@@ -5951,35 +6004,45 @@ function _doAutoSave() {
         }
     
         const textarea = modal.querySelector('#rpw-textarea');
-        if (textarea && !textarea.dataset.stjCleanSaveBound) {
-            textarea.dataset.stjCleanSaveBound = '1';
-            let saveTimer = null;
+        if (textarea) {
+            const stjSettings = getExtensionSettings();
+            const latestText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
+            if (latestText && textarea.value.trim() === '') {
+                setNativeTextareaValue(textarea, latestText);
+            }
     
-            const onInput = () => {
-                if (textarea.dataset.stjAutoTyping === '1') return;
-                textarea.dataset.stjDirty = '1';
-                clearTimeout(saveTimer);
+            if (!textarea.dataset.stjCleanSaveBound) {
+                textarea.dataset.stjCleanSaveBound = '1';
+                let saveTimer = null;
     
-                const isBlank = textarea.value.trim().length === 0;
-                const delay = isBlank ? 400 : 250;
+                const onInput = () => {
+                    if (textarea.dataset.stjAutoTyping === '1') return;
+                    textarea.dataset.stjDirty = '1';
+                    syncWildcardMemoryImmediate(char, textarea.value);
+                    clearTimeout(saveTimer);
     
-                saveTimer = setTimeout(() => {
+                    const isBlank = textarea.value.trim().length === 0;
+                    const delay = isBlank ? 400 : 250;
+    
+                    saveTimer = setTimeout(() => {
+                        if (textarea.dataset.stjAutoTyping === '1') return;
+                        textarea.dataset.stjDirty = '0';
+                        saveWildcardFromTextarea(textarea, char);
+                    }, delay);
+                };
+    
+                const onCommit = () => {
+                    clearTimeout(saveTimer);
                     if (textarea.dataset.stjAutoTyping === '1') return;
                     textarea.dataset.stjDirty = '0';
+                    syncWildcardMemoryImmediate(char, textarea.value);
                     saveWildcardFromTextarea(textarea, char);
-                }, delay);
-            };
+                };
     
-            const onCommit = () => {
-                clearTimeout(saveTimer);
-                if (textarea.dataset.stjAutoTyping === '1') return;
-                textarea.dataset.stjDirty = '0';
-                saveWildcardFromTextarea(textarea, char);
-            };
-    
-            textarea.addEventListener('input', onInput);
-            textarea.addEventListener('change', onCommit);
-            textarea.addEventListener('blur', onCommit);
+                textarea.addEventListener('input', onInput);
+                textarea.addEventListener('change', onCommit);
+                textarea.addEventListener('blur', onCommit);
+            }
         }
     }
     
