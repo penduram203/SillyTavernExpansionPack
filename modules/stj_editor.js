@@ -5779,9 +5779,28 @@ function _doAutoSave() {
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
         latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
     
+        // extensionSettings 側のあらゆるキャッシュ・履歴も同期上書き（F5時の再注入を防止）
+        const extRoot = latestCtx?.extensionSettings || {};
+        const charKeys = [latestChar.name, latestChar.avatar].filter(Boolean);
+    
+        if (extRoot.random_prompt_wildcard && typeof extRoot.random_prompt_wildcard === 'object') {
+            for (const mapKey of ['wildcardsByChar', 'charWildcards', 'rawByChar', 'characters']) {
+                const subMap = extRoot.random_prompt_wildcard[mapKey];
+                if (subMap && typeof subMap === 'object') {
+                    for (const ck of charKeys) {
+                        if (ck in subMap) {
+                            subMap[ck] = mapKey.toLowerCase().includes('raw') ? nextRawText : { ...nextWildcard };
+                        }
+                    }
+                }
+            }
+        }
+    
         const stjSettings = getExtensionSettings();
         if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            stjSettings._wildcardRawByChar[latestChar.name] = nextRawText;
+            for (const ck of charKeys) {
+                stjSettings._wildcardRawByChar[ck] = nextRawText;
+            }
         }
     
         if (window.CharStore?.saveCharacterExtension) {
@@ -5798,8 +5817,25 @@ function _doAutoSave() {
             await window.CharStore.flushAll();
         }
     
-        // CharStore  flush 後にメモリ上の拡張オブジェクトを再確定
         latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
+    
+        // サーバー側のキャラクターファイル（.png / .json）へ即時書き込み
+        if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
+            try {
+                await fetch('/api/characters/merge-attributes', {
+                    method: 'POST',
+                    headers: latestCtx.getRequestHeaders(),
+                    body: JSON.stringify({
+                        avatar: latestChar.avatar,
+                        data: {
+                            extensions: {
+                                random_prompt_wildcard: { ...nextWildcard },
+                            },
+                        },
+                    }),
+                });
+            } catch (e) { /* ignore */ }
+        }
     
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
