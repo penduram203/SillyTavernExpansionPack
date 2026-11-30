@@ -5831,6 +5831,19 @@ function _doAutoSave() {
         }
     }
     
+    async function invokeWildcardPluginSave(textarea, latestChar, rawText) {
+        const rpw = window.RandomPromptWildcard;
+        if (rpw && typeof rpw === 'object') {
+            for (const fnName of ['saveWildcards', 'saveWildcardsForCurrentChar', 'save', 'persist']) {
+                if (typeof rpw[fnName] === 'function') {
+                    try {
+                        await rpw[fnName](rawText, latestChar);
+                    } catch (e) { /* ignore */ }
+                }
+            }
+        }
+    }
+    
     async function saveWildcardFromTextarea(textarea, char) {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
@@ -5838,18 +5851,18 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
-        // 空白の場合は「blank」を挿入し、手動の1文字追加→削除と同じイベント列で保存を起動する
         if (rawText.trim().length === 0) {
             rawText = 'blank';
             if (textarea) {
                 triggerManualEditSaveSequence(textarea, 'blank');
-                // 本体の自動保存タイマーが走るのを少し待ってから後続保存を同期
                 await new Promise((resolve) => setTimeout(resolve, 250));
                 rawText = typeof textarea.value === 'string' && textarea.value.trim().length > 0
                     ? textarea.value
                     : 'blank';
             }
         }
+    
+        await invokeWildcardPluginSave(textarea, latestChar, rawText);
     
         const isPlainBlank = rawText.trim() === 'blank';
         const parsed = isPlainBlank ? {} : sanitizeWildcardObject(parseWildcardLines(rawText));
@@ -5904,7 +5917,7 @@ function _doAutoSave() {
         persistSettings();
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
     }
-    
+
     function renderWildcardPanel() {
         const body = document.getElementById('stj_wildcard_body');
         if (!body) return;
@@ -5931,15 +5944,32 @@ function _doAutoSave() {
         const textarea = modal.querySelector('#rpw-textarea');
         if (textarea && !textarea.dataset.stjCleanSaveBound) {
             textarea.dataset.stjCleanSaveBound = '1';
-            const handleCommit = () => {
+            let blankTimer = null;
+    
+            const onInput = () => {
+                if (textarea.dataset.stjAutoTyping === '1') return;
+                clearTimeout(blankTimer);
+                if (textarea.value.trim().length === 0) {
+                    blankTimer = setTimeout(() => {
+                        if (textarea.value.trim().length === 0 && textarea.dataset.stjAutoTyping !== '1') {
+                            saveWildcardFromTextarea(textarea, char);
+                        }
+                    }, 300);
+                }
+            };
+    
+            const onCommit = () => {
+                clearTimeout(blankTimer);
                 if (textarea.dataset.stjAutoTyping === '1') return;
                 saveWildcardFromTextarea(textarea, char);
             };
-            textarea.addEventListener('change', handleCommit);
-            textarea.addEventListener('blur', handleCommit);
+    
+            textarea.addEventListener('input', onInput);
+            textarea.addEventListener('change', onCommit);
+            textarea.addEventListener('blur', onCommit);
         }
     }
-
+    
     async function enforceCleanEmptyWildcard(textarea, char) {
         const ctx = getSTContext();
         const targetChar = ctx?.characters?.[ctx?.characterId] || ctx?.character || char;
