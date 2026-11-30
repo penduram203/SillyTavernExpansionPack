@@ -5851,11 +5851,12 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
+        // 空白の場合のみ「blank」を自動挿入して手動編集シーケンスで保存
         if (rawText.trim().length === 0) {
             rawText = 'blank';
             if (textarea) {
                 triggerManualEditSaveSequence(textarea, 'blank');
-                await new Promise((resolve) => setTimeout(resolve, 250));
+                await new Promise((resolve) => setTimeout(resolve, 200));
                 rawText = typeof textarea.value === 'string' && textarea.value.trim().length > 0
                     ? textarea.value
                     : 'blank';
@@ -5917,11 +5918,10 @@ function _doAutoSave() {
         persistSettings();
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
     }
-
+    
     function renderWildcardPanel() {
         const body = document.getElementById('stj_wildcard_body');
         if (!body) return;
-        body.innerHTML = '';
     
         const ctx = getSTContext();
         const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
@@ -5929,6 +5929,15 @@ function _doAutoSave() {
             body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
             return;
         }
+    
+        // 再描画前に既存の #rpw-textarea に編集中のテキストがあれば先に確定保存する
+        const prevTextarea = document.getElementById('rpw-textarea');
+        if (prevTextarea && prevTextarea.dataset.stjDirty === '1') {
+            prevTextarea.dataset.stjDirty = '0';
+            saveWildcardFromTextarea(prevTextarea, char);
+        }
+    
+        body.innerHTML = '';
     
         window.RandomPromptWildcard?.openModal?.();
         const modal = dockModalIntoContainer('rpw-modal', body, {
@@ -5944,23 +5953,27 @@ function _doAutoSave() {
         const textarea = modal.querySelector('#rpw-textarea');
         if (textarea && !textarea.dataset.stjCleanSaveBound) {
             textarea.dataset.stjCleanSaveBound = '1';
-            let blankTimer = null;
+            let saveTimer = null;
     
             const onInput = () => {
                 if (textarea.dataset.stjAutoTyping === '1') return;
-                clearTimeout(blankTimer);
-                if (textarea.value.trim().length === 0) {
-                    blankTimer = setTimeout(() => {
-                        if (textarea.value.trim().length === 0 && textarea.dataset.stjAutoTyping !== '1') {
-                            saveWildcardFromTextarea(textarea, char);
-                        }
-                    }, 300);
-                }
+                textarea.dataset.stjDirty = '1';
+                clearTimeout(saveTimer);
+    
+                const isBlank = textarea.value.trim().length === 0;
+                const delay = isBlank ? 400 : 250;
+    
+                saveTimer = setTimeout(() => {
+                    if (textarea.dataset.stjAutoTyping === '1') return;
+                    textarea.dataset.stjDirty = '0';
+                    saveWildcardFromTextarea(textarea, char);
+                }, delay);
             };
     
             const onCommit = () => {
-                clearTimeout(blankTimer);
+                clearTimeout(saveTimer);
                 if (textarea.dataset.stjAutoTyping === '1') return;
+                textarea.dataset.stjDirty = '0';
                 saveWildcardFromTextarea(textarea, char);
             };
     
