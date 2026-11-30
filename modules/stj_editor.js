@@ -5898,7 +5898,7 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
-        // 完全に空のときだけ 'blank' を挿入する（すでに何か入力されていれば絶対に 'blank' にしない）
+        // テキストエリアが空のときだけ 'blank' を挿入する
         if (rawText.trim().length === 0) {
             rawText = 'blank';
             if (textarea) {
@@ -5941,12 +5941,10 @@ function _doAutoSave() {
     
         await invokeWildcardPluginSave(textarea, latestChar, rawText);
     
-        // プラグイン側の保存処理が古い値で上書きした場合に備えて再確定
+        // プラグイン側の保存後にメモリ上の値を再確定
         latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
-        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            for (const ck of charKeys) {
-                stjSettings._wildcardRawByChar[ck] = rawText;
-            }
+        if (latestChar.extensions && typeof latestChar.extensions === 'object') {
+            latestChar.extensions.random_prompt_wildcard = { ...parsed };
         }
     
         if (window.CharStore?.saveCharacterExtension) {
@@ -5963,19 +5961,39 @@ function _doAutoSave() {
             await window.CharStore.flushAll();
         }
     
+        // /api/characters/edit でサーバー上のキャラクターファイル（咲葉学園.png）へ直接反映
         if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
             try {
-                await fetch('/api/characters/merge-attributes', {
+                const payload = {
+                    avatar: latestChar.avatar,
+                    name: latestChar.name,
+                    description: latestChar.description ?? '',
+                    personality: latestChar.personality ?? '',
+                    scenario: latestChar.scenario ?? '',
+                    first_mes: latestChar.first_mes ?? '',
+                    mes_example: latestChar.mes_example ?? '',
+                    creator_notes: latestChar.creator_notes ?? '',
+                    system_prompt: latestChar.system_prompt ?? '',
+                    post_history_instructions: latestChar.post_history_instructions ?? '',
+                    tags: Array.isArray(latestChar.tags) ? latestChar.tags : [],
+                    fav: Boolean(latestChar.fav),
+                    extensions: {
+                        ...(latestChar.extensions || {}),
+                        random_prompt_wildcard: { ...parsed },
+                    },
+                    data: {
+                        ...(latestChar.data || {}),
+                        extensions: {
+                            ...(latestChar.data?.extensions || {}),
+                            random_prompt_wildcard: { ...parsed },
+                        },
+                    },
+                };
+    
+                await fetch('/api/characters/edit', {
                     method: 'POST',
                     headers: latestCtx.getRequestHeaders(),
-                    body: JSON.stringify({
-                        avatar: latestChar.avatar,
-                        data: {
-                            extensions: {
-                                random_prompt_wildcard: { ...parsed },
-                            },
-                        },
-                    }),
+                    body: JSON.stringify(payload),
                 });
             } catch (e) { /* ignore */ }
         }
