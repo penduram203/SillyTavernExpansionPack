@@ -5821,17 +5821,21 @@ function _doAutoSave() {
         }
     
         const textarea = modal.querySelector('#rpw-textarea');
-        if (textarea && !textarea.dataset.stjCleanSaveBound) {
-            textarea.dataset.stjCleanSaveBound = '1';
-            let saveTimer = null;
-            const scheduleCleanSave = () => {
-                clearTimeout(saveTimer);
-                saveTimer = setTimeout(() => {
-                    saveWildcardFromTextarea(textarea, char);
-                }, 150);
-            };
-            textarea.addEventListener('input', scheduleCleanSave);
-            textarea.addEventListener('change', () => saveWildcardFromTextarea(textarea, char));
+        if (textarea) {
+            textarea.value = stripBlankWildcardDisplay(textarea.value);
+    
+            if (!textarea.dataset.stjCleanSaveBound) {
+                textarea.dataset.stjCleanSaveBound = '1';
+                let saveTimer = null;
+                const scheduleCleanSave = () => {
+                    clearTimeout(saveTimer);
+                    saveTimer = setTimeout(() => {
+                        saveWildcardFromTextarea(textarea, char);
+                    }, 150);
+                };
+                textarea.addEventListener('input', scheduleCleanSave);
+                textarea.addEventListener('change', () => saveWildcardFromTextarea(textarea, char));
+            }
         }
     }
 
