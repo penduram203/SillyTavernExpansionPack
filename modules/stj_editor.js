@@ -5786,35 +5786,26 @@ function _doAutoSave() {
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
         if (!latestChar) return;
     
-        const rawText = typeof textarea?.value === 'string' ? textarea.value : '';
-        const parsed = sanitizeWildcardObject(parseWildcardLines(rawText));
-        const isEmpty = Object.keys(parsed).length === 0;
+        let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
-        const nextWildcard = isEmpty
-            ? { [BLANK_WILDCARD_KEY]: BLANK_WILDCARD_VAL }
-            : { ...parsed };
-        const nextRawText = isEmpty ? '' : rawText;
+        // 空白の場合は自動的にダミー定義「blank? = blank」をテキストエリアへ挿入する
+        if (rawText.trim().length === 0) {
+            rawText = 'blank? = blank';
+            if (textarea) {
+                textarea.value = rawText;
+            }
+        }
+    
+        const parsed = sanitizeWildcardObject(parseWildcardLines(rawText));
+        const nextWildcard = Object.keys(parsed).length > 0
+            ? parsed
+            : { 'blank?': 'blank' };
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
     
-        const targetExt = latestChar.data.extensions.random_prompt_wildcard;
-        if (targetExt && typeof targetExt === 'object') {
-            for (const existingKey of Object.keys(targetExt)) {
-                if (!(existingKey in nextWildcard)) {
-                    delete targetExt[existingKey];
-                }
-            }
-            Object.assign(targetExt, nextWildcard);
-            for (const k of Object.keys(targetExt)) {
-                if (!(k in nextWildcard)) {
-                    delete targetExt[k];
-                }
-            }
-        } else {
-            latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
-        }
-    
+        // 既存の古いキー・rawText・wildcards を完全に置き換える
+        latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
         if (latestChar.extensions && typeof latestChar.extensions === 'object') {
             latestChar.extensions.random_prompt_wildcard = { ...nextWildcard };
         }
@@ -5832,7 +5823,7 @@ function _doAutoSave() {
         const stjSettings = getExtensionSettings();
         if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
             for (const ck of charKeys) {
-                stjSettings._wildcardRawByChar[ck] = nextRawText;
+                stjSettings._wildcardRawByChar[ck] = rawText;
             }
         }
     
@@ -5856,6 +5847,24 @@ function _doAutoSave() {
         }
     
         latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
+    
+        // サーバー側のキャラクターファイル（PNGメタデータ）へ即時上書き保存
+        if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
+            try {
+                await fetch('/api/characters/merge-attributes', {
+                    method: 'POST',
+                    headers: latestCtx.getRequestHeaders(),
+                    body: JSON.stringify({
+                        avatar: latestChar.avatar,
+                        data: {
+                            extensions: {
+                                random_prompt_wildcard: { ...nextWildcard },
+                            },
+                        },
+                    }),
+                });
+            } catch (e) { /* ignore */ }
+        }
     
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
