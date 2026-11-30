@@ -5800,6 +5800,21 @@ function _doAutoSave() {
     
         if (!modal) {
             body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">Wildcard モーダルが見つかりません</div>';
+            return;
+        }
+    
+        const textarea = modal.querySelector('#rpw-textarea');
+        if (textarea && !textarea.dataset.stjCleanSaveBound) {
+            textarea.dataset.stjCleanSaveBound = '1';
+            let saveTimer = null;
+            const scheduleCleanSave = () => {
+                clearTimeout(saveTimer);
+                saveTimer = setTimeout(() => {
+                    saveWildcardFromTextarea(textarea, char);
+                }, 150);
+            };
+            textarea.addEventListener('input', scheduleCleanSave);
+            textarea.addEventListener('change', () => saveWildcardFromTextarea(textarea, char));
         }
     }
 
@@ -5881,6 +5896,8 @@ function _doAutoSave() {
             body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">推奨 LoRA モーダルが見つかりません</div>';
             return;
         }
+    
+        attachLoraHelpButton(modal);
     
         // 既存の JSON 側ヘルプ領域がある場合は中身を同期（表示/非表示は JSON 側ボタンで制御）
         const jsonHelpEl = document.getElementById(helpContainerId);
