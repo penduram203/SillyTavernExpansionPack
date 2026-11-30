@@ -5761,6 +5761,26 @@ function _doAutoSave() {
         return clean;
     }
     
+    function purgeWildcardFromObjectTree(node, charKeys, nextWildcard) {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) {
+            node.forEach(item => purgeWildcardFromObjectTree(item, charKeys, nextWildcard));
+            return;
+        }
+        for (const [k, v] of Object.entries(node)) {
+            if (k === 'random_prompt_wildcard' && v && typeof v === 'object') {
+                node[k] = { ...nextWildcard };
+            } else if (charKeys.includes(k) && v && typeof v === 'object') {
+                if ('random_prompt_wildcard' in v) {
+                    v.random_prompt_wildcard = { ...nextWildcard };
+                }
+                purgeWildcardFromObjectTree(v, charKeys, nextWildcard);
+            } else if (v && typeof v === 'object') {
+                purgeWildcardFromObjectTree(v, charKeys, nextWildcard);
+            }
+        }
+    }
+    
     async function saveWildcardFromTextarea(textarea, char) {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
@@ -5770,38 +5790,37 @@ function _doAutoSave() {
         const parsed = sanitizeWildcardObject(parseWildcardLines(rawText));
         const isEmpty = Object.keys(parsed).length === 0;
     
-        const nextWildcard = isEmpty
+        const freshWildcard = isEmpty
             ? { [BLANK_WILDCARD_KEY]: BLANK_WILDCARD_VAL }
-            : parsed;
+            : { ...parsed };
         const nextRawText = isEmpty ? '' : rawText;
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
+        latestChar.data.extensions.random_prompt_wildcard = { ...freshWildcard };
     
-        // 既存の rawText / wildcards / 古いキーを完全消去して差し替える
-        const freshWildcard = {};
-        for (const [k, v] of Object.entries(nextWildcard)) {
-            if (!/^\d+$/.test(String(k).trim()) && k !== 'rawText' && k !== 'wildcards') {
-                freshWildcard[k] = v;
-            }
-        }
-        if (Object.keys(freshWildcard).length === 0) {
-            freshWildcard[BLANK_WILDCARD_KEY] = BLANK_WILDCARD_VAL;
-        }
-    
-        latestChar.data.extensions.random_prompt_wildcard = freshWildcard;
         if (latestChar.extensions) {
             latestChar.extensions.random_prompt_wildcard = { ...freshWildcard };
         }
     
+        // 1. extensionSettings.lorebook_expansion 等の残存データを掃除
+        const charKeys = [latestChar.name, latestChar.avatar, latestChar.avatar?.replace(/\.[^.]+$/, '')].filter(Boolean);
+        if (latestCtx?.extensionSettings?.lorebook_expansion) {
+            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, freshWildcard);
+        }
+    
         const stjSettings = getExtensionSettings();
         if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            stjSettings._wildcardRawByChar[latestChar.name] = nextRawText;
-            if (latestChar.avatar) {
-                stjSettings._wildcardRawByChar[latestChar.avatar] = nextRawText;
+            for (const ck of charKeys) {
+                stjSettings._wildcardRawByChar[ck] = nextRawText;
             }
         }
     
+        // 2. CharStore 内部の生オブジェクトと拡張ストレージを上書き
+        const rawExt = window.CharStore?.getCharacterExtensionRaw?.('random_prompt_wildcard');
+        if (rawExt && typeof rawExt === 'object') {
+            rawExt.random_prompt_wildcard = { ...freshWildcard };
+        }
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
@@ -5816,9 +5835,9 @@ function _doAutoSave() {
             await window.CharStore.flushAll();
         }
     
-        // flush 後にメモリ上のオブジェクトを再度 freshWildcard に固定
-        latestChar.data.extensions.random_prompt_wildcard = freshWildcard;
+        latestChar.data.extensions.random_prompt_wildcard = { ...freshWildcard };
     
+        // 3. サーバー上のキャラクターファイル（咲葉学園.png）と settings.json を保存
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
                 await window.saveCharacterDebounced();
