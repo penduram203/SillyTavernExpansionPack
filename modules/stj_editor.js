@@ -5717,6 +5717,68 @@ function _doAutoSave() {
             document.body.appendChild(modal);
         });
     }
+
+    function parseWildcardLines(text) {
+        const parsed = {};
+        if (typeof text !== 'string' || !text.trim()) return parsed;
+    
+        text.split(/\r?\n/).forEach(line => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) return;
+            const match = trimmed.match(/^\s*([^=]+?)\s*=\s*(.*)\s*$/);
+            if (match) {
+                const key = match[1].trim();
+                const val = match[2].trim();
+                if (key && val) parsed[key] = val;
+            }
+        });
+        return parsed;
+    }
+    
+    async function saveWildcardFromTextarea(textarea, char) {
+        const latestCtx = getSTContext();
+        const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
+        if (!latestChar) return;
+    
+        const rawText = typeof textarea.value === 'string' ? textarea.value : '';
+        const isEmpty = rawText.trim().length === 0;
+        const cleanWildcard = isEmpty ? {} : { ...parseWildcardLines(rawText) };
+        const cleanRawText = isEmpty ? '' : rawText;
+    
+        if (!latestChar.data) latestChar.data = {};
+        if (!latestChar.data.extensions) latestChar.data.extensions = {};
+        latestChar.data.extensions.random_prompt_wildcard = cleanWildcard;
+    
+        const stjSettings = getExtensionSettings();
+        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
+            stjSettings._wildcardRawByChar[latestChar.name] = cleanRawText;
+        }
+    
+        if (window.CharStore?.saveCharacterExtension) {
+            await window.CharStore.saveCharacterExtension(
+                'random_prompt_wildcard',
+                cleanWildcard,
+                { immediate: true, replace: true }
+            );
+        }
+        if (typeof window.CharStore?.flushCharacterExtension === 'function') {
+            await window.CharStore.flushCharacterExtension('random_prompt_wildcard');
+        }
+        if (typeof window.CharStore?.flushAll === 'function') {
+            await window.CharStore.flushAll();
+        }
+    
+        try {
+            if (typeof window.saveCharacterDebounced === 'function') {
+                await window.saveCharacterDebounced();
+            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+                await latestCtx.saveCharacterDebounced();
+            }
+        } catch (e) { /* ignore */ }
+    
+        persistSettings();
+        try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+    }
     
     function renderWildcardPanel() {
         const body = document.getElementById('stj_wildcard_body');
@@ -5739,6 +5801,61 @@ function _doAutoSave() {
         if (!modal) {
             body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">Wildcard モーダルが見つかりません</div>';
         }
+    }
+
+    function openLoraHelpWindow(loraModal) {
+        const helpSource = loraModal?.querySelector('.crl-help-section');
+        const helpHtml = helpSource ? helpSource.innerHTML : '<p>LoRA ヘルプ情報</p>';
+    
+        const win = window.open('', 'stj_lora_help_window', 'width=760,height=720,scrollbars=yes,resizable=yes');
+        if (win && !win.closed) {
+            win.document.open();
+            win.document.write(`<!DOCTYPE html>
+    <html lang="ja">
+    <head>
+    <meta charset="UTF-8">
+    <title>推奨 LoRA ヘルプ</title>
+    <style>
+      body { margin: 0; padding: 20px; background: #1a202c; color: #e2e8f0; font-family: sans-serif; line-height: 1.7; }
+      .crl-help-block { margin-bottom: 14px; padding: 12px 16px; background: #2d3748; border-left: 4px solid #9f7aea; border-radius: 4px; }
+      .crl-help-block h4 { margin: 0 0 8px; color: #d6bcfa; border-bottom: 1px solid #4a5568; padding-bottom: 4px; }
+      .crl-code-block { padding: 8px 12px; background: #0d1117; color: #aed581; border-radius: 4px; overflow-x: auto; }
+      .crl-warn { margin-top: 8px; padding: 6px 10px; background: #1a202c; border-left: 3px solid #fbd38d; color: #fbd38d; }
+      code { background: #0d1117; color: #fbd38d; padding: 1px 6px; border-radius: 3px; }
+    </style>
+    </head>
+    <body>${helpHtml}</body>
+    </html>`);
+            win.document.close();
+            win.focus();
+            return;
+        }
+    
+        // ポップアップブロック時のフォールバック: モーダル内ヘルプを表示
+        if (helpSource) {
+            helpSource.style.display = '';
+        }
+    }
+    
+    function attachLoraHelpButton(loraModal) {
+        if (!loraModal) return;
+        const headerLeft = loraModal.querySelector('.rpw-header-left');
+        if (!headerLeft || headerLeft.querySelector('#stj_crl_help_button')) return;
+    
+        const helpBtn = document.createElement('button');
+        helpBtn.type = 'button';
+        helpBtn.id = 'stj_crl_help_button';
+        helpBtn.textContent = 'ヘルプ';
+        helpBtn.title = '使い方（ヘルプ）を別ウインドウで表示';
+        helpBtn.className = 'menu_button';
+        helpBtn.style.cssText = 'width: 7vw;';
+        helpBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openLoraHelpWindow(loraModal);
+        });
+    
+        headerLeft.appendChild(helpBtn);
     }
     
     function renderLoraPanel(containerId = 'stj_lora_body', helpContainerId = 'stj_lora_help_body') {
