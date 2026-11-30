@@ -5746,30 +5746,36 @@ function _doAutoSave() {
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
     
-        let cleanWildcard = {};
-        let cleanRawText = '';
-    
-        if (!isEmpty) {
-            cleanWildcard = { ...parseWildcardLines(rawText) };
-            cleanRawText = rawText;
+        const existingWildcard = latestChar.data.extensions.random_prompt_wildcard;
+        if (existingWildcard && typeof existingWildcard === 'object') {
+            for (const k of Object.keys(existingWildcard)) {
+                delete existingWildcard[k];
+            }
         }
     
-        // 既存キーや残骸を完全に消去してから新しい値だけをセット
-        delete latestChar.data.extensions.random_prompt_wildcard;
-        latestChar.data.extensions.random_prompt_wildcard = cleanWildcard;
+        const nextWildcard = isEmpty ? {} : { ...parseWildcardLines(rawText) };
+        const nextRawText = isEmpty ? '' : rawText;
+    
+        latestChar.data.extensions.random_prompt_wildcard = nextWildcard;
     
         const stjSettings = getExtensionSettings();
         if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            stjSettings._wildcardRawByChar[latestChar.name] = cleanRawText;
+            stjSettings._wildcardRawByChar[latestChar.name] = nextRawText;
         }
     
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                cleanWildcard,
+                nextWildcard,
                 { immediate: true, replace: true }
             );
         }
+    
+        // CharStore 側で {} がマージ無視される場合に備え、メモリ上の拡張データも再確定
+        if (latestChar.data?.extensions) {
+            latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
+        }
+    
         if (typeof window.CharStore?.flushCharacterExtension === 'function') {
             await window.CharStore.flushCharacterExtension('random_prompt_wildcard');
         }
