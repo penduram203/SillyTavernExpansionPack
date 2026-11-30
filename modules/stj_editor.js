@@ -5818,38 +5818,92 @@ function _doAutoSave() {
         }
     }
 
-    function openLoraHelpWindow(loraModal) {
-        const helpSource = loraModal?.querySelector('.crl-help-section');
-        const helpHtml = helpSource ? helpSource.innerHTML : '<p>LoRA ヘルプ情報</p>';
+    async function enforceCleanEmptyWildcard(textarea, char) {
+        const ctx = getSTContext();
+        const targetChar = ctx?.characters?.[ctx?.characterId] || ctx?.character || char;
+        if (!targetChar) return;
     
-        const win = window.open('', 'stj_lora_help_window', 'width=760,height=720,scrollbars=yes,resizable=yes');
-        if (win && !win.closed) {
-            win.document.open();
-            win.document.write(`<!DOCTYPE html>
-    <html lang="ja">
-    <head>
-    <meta charset="UTF-8">
-    <title>推奨 LoRA ヘルプ</title>
-    <style>
-      body { margin: 0; padding: 20px; background: #1a202c; color: #e2e8f0; font-family: sans-serif; line-height: 1.7; }
-      .crl-help-block { margin-bottom: 14px; padding: 12px 16px; background: #2d3748; border-left: 4px solid #9f7aea; border-radius: 4px; }
-      .crl-help-block h4 { margin: 0 0 8px; color: #d6bcfa; border-bottom: 1px solid #4a5568; padding-bottom: 4px; }
-      .crl-code-block { padding: 8px 12px; background: #0d1117; color: #aed581; border-radius: 4px; overflow-x: auto; }
-      .crl-warn { margin-top: 8px; padding: 6px 10px; background: #1a202c; border-left: 3px solid #fbd38d; color: #fbd38d; }
-      code { background: #0d1117; color: #fbd38d; padding: 1px 6px; border-radius: 3px; }
-    </style>
-    </head>
-    <body>${helpHtml}</body>
-    </html>`);
-            win.document.close();
-            win.focus();
-            return;
+        const rawText = textarea?.value ?? '';
+        if (rawText.trim().length > 0) return;
+    
+        if (!targetChar.data) targetChar.data = {};
+        if (!targetChar.data.extensions) targetChar.data.extensions = {};
+        targetChar.data.extensions.random_prompt_wildcard = {};
+    
+        const stjSettings = getExtensionSettings();
+        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
+            stjSettings._wildcardRawByChar[targetChar.name] = '';
         }
     
-        // ポップアップブロック時のフォールバック: モーダル内ヘルプを表示
-        if (helpSource) {
-            helpSource.style.display = '';
+        if (window.CharStore?.saveCharacterExtension) {
+            await window.CharStore.saveCharacterExtension(
+                'random_prompt_wildcard',
+                {},
+                { immediate: true, replace: true }
+            );
         }
+        if (typeof window.CharStore?.flushCharacterExtension === 'function') {
+            await window.CharStore.flushCharacterExtension('random_prompt_wildcard');
+        }
+        if (typeof window.CharStore?.flushAll === 'function') {
+            await window.CharStore.flushAll();
+        }
+    }
+    
+    function applyLoraModalHeightLimit(modal) {
+        if (!modal) return;
+        modal.dataset.stjDocked = '1';
+        modal.style.position = 'static';
+        modal.style.top = 'auto';
+        modal.style.left = 'auto';
+        modal.style.transform = 'none';
+        modal.style.width = '100%';
+        modal.style.height = 'auto';
+        modal.style.minHeight = '320px';
+        modal.style.maxWidth = '100%';
+        modal.style.maxHeight = '80vh';
+        modal.style.boxShadow = 'none';
+        modal.style.overflow = 'hidden';
+    
+        const listEl = modal.querySelector('#crl-lora-list');
+        if (listEl) {
+            listEl.style.maxHeight = '45vh';
+            listEl.style.overflowY = 'auto';
+        }
+    }
+    
+    function openSimpleLoraHelpModal() {
+        let miniModal = document.getElementById('stj_crl_mini_help_modal');
+        if (!miniModal) {
+            miniModal = document.createElement('div');
+            miniModal.id = 'stj_crl_mini_help_modal';
+            miniModal.style.cssText = [
+                'position:fixed', 'top:50%', 'left:50%', 'transform:translate(-50%,-50%)',
+                'width:480px', 'max-width:calc(100vw - 32px)', 'max-height:70vh',
+                'background:#1a202c', 'color:#e2e8f0', 'border:2px solid #9f7aea',
+                'border-radius:8px', 'z-index:26000', 'display:none',
+                'flex-direction:column', 'overflow:hidden', 'box-shadow:0 12px 32px rgba(0,0,0,0.75)'
+            ].join(';');
+    
+            miniModal.innerHTML = `
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#2d3748;border-bottom:1px solid #4a5568;">
+                    <span style="font-weight:bold;color:#d6bcfa;">推奨 LoRA 簡易ヘルプ</span>
+                    <button type="button" id="stj_crl_mini_help_close" style="background:#e53e3e;color:#fff;border:none;border-radius:4px;width:28px;height:28px;cursor:pointer;font-weight:bold;">✕</button>
+                </div>
+                <div style="padding:14px 16px;overflow-y:auto;font-size:13px;line-height:1.65;">
+                    <p style="margin:0 0 8px;"><strong>書き方:</strong> <code>&lt;lora:ファイル名:強度&gt;</code>（例: <code>&lt;lora:myLora.safetensors:0.8&gt;</code>）</p>
+                    <p style="margin:0 0 8px;"><strong>配置先:</strong> ComfyUI の <code>models/loras/</code> または SD 拡張の <code>models/lora/</code></p>
+                    <p style="margin:0;"><strong>強度の目安:</strong> 0.6〜0.8 が標準。1.0 超や複数併用時の合計 1.5 超は画質劣化に注意してください。</p>
+                </div>
+            `;
+            document.body.appendChild(miniModal);
+    
+            miniModal.querySelector('#stj_crl_mini_help_close')?.addEventListener('click', () => {
+                miniModal.style.display = 'none';
+            });
+        }
+    
+        miniModal.style.display = 'flex';
     }
     
     function attachLoraHelpButton(loraModal) {
@@ -5861,13 +5915,13 @@ function _doAutoSave() {
         helpBtn.type = 'button';
         helpBtn.id = 'stj_crl_help_button';
         helpBtn.textContent = 'ヘルプ';
-        helpBtn.title = '使い方（ヘルプ）を別ウインドウで表示';
+        helpBtn.title = '簡易ヘルプを表示';
         helpBtn.className = 'menu_button';
         helpBtn.style.cssText = 'width: 7vw;';
         helpBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            openLoraHelpWindow(loraModal);
+            openSimpleLoraHelpModal();
         });
     
         headerLeft.appendChild(helpBtn);
