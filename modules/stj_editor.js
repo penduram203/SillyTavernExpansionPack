@@ -5788,26 +5788,24 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
-        // 空白の場合は自動的にダミー定義「blank? = blank」をテキストエリアへ挿入する
+        // 空白の場合は単なる「blank」を自動挿入する
         if (rawText.trim().length === 0) {
-            rawText = 'blank? = blank';
+            rawText = 'blank';
             if (textarea) {
                 textarea.value = rawText;
             }
         }
     
-        const parsed = sanitizeWildcardObject(parseWildcardLines(rawText));
-        const nextWildcard = Object.keys(parsed).length > 0
-            ? parsed
-            : { 'blank?': 'blank' };
+        const isPlainBlank = rawText.trim() === 'blank';
+        const parsed = isPlainBlank ? {} : sanitizeWildcardObject(parseWildcardLines(rawText));
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
     
-        // 既存の古いキー・rawText・wildcards を完全に置き換える
-        latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
+        // 単なる「blank」時は余計なオブジェクトキーを作らず空オブジェクトまたは生テキスト同期のみ行う
+        latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
         if (latestChar.extensions && typeof latestChar.extensions === 'object') {
-            latestChar.extensions.random_prompt_wildcard = { ...nextWildcard };
+            latestChar.extensions.random_prompt_wildcard = { ...parsed };
         }
     
         const charKeys = [
@@ -5817,7 +5815,7 @@ function _doAutoSave() {
         ].filter(Boolean);
     
         if (latestCtx?.extensionSettings?.lorebook_expansion) {
-            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, nextWildcard);
+            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, parsed);
         }
     
         const stjSettings = getExtensionSettings();
@@ -5827,15 +5825,20 @@ function _doAutoSave() {
             }
         }
     
-        const rawExt = window.CharStore?.getCharacterExtensionRaw?.('random_prompt_wildcard');
-        if (rawExt && typeof rawExt === 'object') {
-            rawExt.random_prompt_wildcard = { ...nextWildcard };
+        // random_prompt_wildcard.js 本体の input / change イベントを発火させて本体側の生テキスト保存と同期させる
+        if (textarea && textarea.dataset.stjSyncing !== '1') {
+            textarea.dataset.stjSyncing = '1';
+            try {
+                textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            } finally {
+                delete textarea.dataset.stjSyncing;
+            }
         }
     
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                { ...nextWildcard },
+                { ...parsed },
                 { immediate: true, replace: true }
             );
         }
@@ -5844,26 +5847,6 @@ function _doAutoSave() {
         }
         if (typeof window.CharStore?.flushAll === 'function') {
             await window.CharStore.flushAll();
-        }
-    
-        latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
-    
-        // サーバー側のキャラクターファイル（PNGメタデータ）へ即時上書き保存
-        if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
-            try {
-                await fetch('/api/characters/merge-attributes', {
-                    method: 'POST',
-                    headers: latestCtx.getRequestHeaders(),
-                    body: JSON.stringify({
-                        avatar: latestChar.avatar,
-                        data: {
-                            extensions: {
-                                random_prompt_wildcard: { ...nextWildcard },
-                            },
-                        },
-                    }),
-                });
-            } catch (e) { /* ignore */ }
         }
     
         try {
@@ -5902,21 +5885,14 @@ function _doAutoSave() {
         }
     
         const textarea = modal.querySelector('#rpw-textarea');
-        if (textarea) {
-            textarea.value = stripBlankWildcardDisplay(textarea.value);
-    
-            if (!textarea.dataset.stjCleanSaveBound) {
-                textarea.dataset.stjCleanSaveBound = '1';
-                let saveTimer = null;
-                const scheduleCleanSave = () => {
-                    clearTimeout(saveTimer);
-                    saveTimer = setTimeout(() => {
-                        saveWildcardFromTextarea(textarea, char);
-                    }, 150);
-                };
-                textarea.addEventListener('input', scheduleCleanSave);
-                textarea.addEventListener('change', () => saveWildcardFromTextarea(textarea, char));
-            }
+        if (textarea && !textarea.dataset.stjCleanSaveBound) {
+            textarea.dataset.stjCleanSaveBound = '1';
+            const handleCommit = () => {
+                if (textarea.dataset.stjSyncing === '1') return;
+                saveWildcardFromTextarea(textarea, char);
+            };
+            textarea.addEventListener('change', handleCommit);
+            textarea.addEventListener('blur', handleCommit);
         }
     }
 
