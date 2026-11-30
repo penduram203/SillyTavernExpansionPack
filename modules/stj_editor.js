@@ -5898,7 +5898,7 @@ function _doAutoSave() {
     
         let rawText = typeof textarea?.value === 'string' ? textarea.value : '';
     
-        // テキストエリアが空のときだけ 'blank' を挿入する
+        // 1. 空欄のときだけ 'blank' を自動挿入し、手動操作シーケンスで本体保存を起動
         if (rawText.trim().length === 0) {
             rawText = 'blank';
             if (textarea) {
@@ -5909,17 +5909,30 @@ function _doAutoSave() {
                     rawText = afterVal;
                 }
             }
+        } else if (textarea) {
+            // 2. 通常入力の確定時も、本体側リスナーへ最新のテキストを通知して本体の保存タイマーを起動
+            notifyPluginTextareaUpdated(textarea, rawText);
+            await new Promise((resolve) => setTimeout(resolve, 150));
         }
     
         const isPlainBlank = rawText.trim() === 'blank';
         const parsed = isPlainBlank ? {} : parseWildcardLinesSafe(rawText);
     
+        // random_prompt_wildcard.js 本体が再起動時に復元する構造と一致させる
+        const extensionPayload = isPlainBlank
+            ? { rawText: 'blank', wildcards: {} }
+            : {
+                rawText,
+                wildcards: { ...parsed },
+                ...parsed,
+            };
+    
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
-        latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
+        latestChar.data.extensions.random_prompt_wildcard = { ...extensionPayload };
     
         if (latestChar.extensions && typeof latestChar.extensions === 'object') {
-            latestChar.extensions.random_prompt_wildcard = { ...parsed };
+            latestChar.extensions.random_prompt_wildcard = { ...extensionPayload };
         }
     
         const charKeys = [
@@ -5929,28 +5942,29 @@ function _doAutoSave() {
         ].filter(Boolean);
     
         if (latestCtx?.extensionSettings?.lorebook_expansion) {
-            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, parsed);
+            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, extensionPayload);
         }
     
         const stjSettings = getExtensionSettings();
-        if (stjSettings._wildcardRawByChar && typeof stjSettings._wildcardRawByChar === 'object') {
-            for (const ck of charKeys) {
-                stjSettings._wildcardRawByChar[ck] = rawText;
-            }
+        if (!stjSettings._wildcardRawByChar || typeof stjSettings._wildcardRawByChar !== 'object') {
+            stjSettings._wildcardRawByChar = {};
+        }
+        for (const ck of charKeys) {
+            stjSettings._wildcardRawByChar[ck] = rawText;
         }
     
         await invokeWildcardPluginSave(textarea, latestChar, rawText);
     
-        // プラグイン側の保存後にメモリ上の値を再確定
-        latestChar.data.extensions.random_prompt_wildcard = { ...parsed };
+        // プラグイン側処理のあと、メモリと CharStore の両方を最新ペイロードで確定
+        latestChar.data.extensions.random_prompt_wildcard = { ...extensionPayload };
         if (latestChar.extensions && typeof latestChar.extensions === 'object') {
-            latestChar.extensions.random_prompt_wildcard = { ...parsed };
+            latestChar.extensions.random_prompt_wildcard = { ...extensionPayload };
         }
     
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                { ...parsed },
+                { ...extensionPayload },
                 { immediate: true, replace: true }
             );
         }
