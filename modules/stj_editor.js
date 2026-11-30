@@ -5659,30 +5659,11 @@ function _doAutoSave() {
         dialog.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); });
     }
 
-    function renderWildcardPanel() {
-        const body = document.getElementById('stj_wildcard_body');
-        if (!body) return;
-        body.innerHTML = '';
+    function dockModalIntoContainer(modalId, container, options = {}) {
+        const { hideCloseButton = false, hideInternalHelp = false, minHeight = '280px' } = options;
+        const modal = document.getElementById(modalId);
+        if (!modal || !container) return null;
 
-        const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (!char) {
-            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
-            return;
-        }
-    
-        // 既存の openModal() でキャラクター読み込みと #rpw-modal 生成を初期化
-        if (window.RandomPromptWildcard?.openModal) {
-            window.RandomPromptWildcard.openModal();
-        }
-
-        const modal = document.getElementById('rpw-modal');
-        if (!modal) {
-            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">Wildcard モーダルが見つかりません</div>';
-            return;
-        }
-
-        // クローンではなく要素自体を JSON 画面のコンテナへ移動
         modal.dataset.stjDocked = '1';
         modal.style.position = 'static';
         modal.style.top = 'auto';
@@ -5690,269 +5671,107 @@ function _doAutoSave() {
         modal.style.transform = 'none';
         modal.style.width = '100%';
         modal.style.height = 'auto';
-        modal.style.minHeight = '280px';
+        modal.style.minHeight = minHeight;
         modal.style.maxWidth = '100%';
         modal.style.maxHeight = 'none';
         modal.style.boxShadow = 'none';
         modal.classList.add('visible');
 
-        body.appendChild(modal);
+        if (hideCloseButton) {
+            const closeBtn = modal.querySelector('#rpw-close-button, #crl-close-button');
+            if (closeBtn) closeBtn.style.display = 'none';
+        }
+
+        if (hideInternalHelp) {
+            const internalHelp = modal.querySelector('.crl-help-section');
+            if (internalHelp) internalHelp.style.display = 'none';
+        }
+
+        container.appendChild(modal);
+        return modal;
     }
 
-// ============================================================
-// ★ 推奨LoRA パネルの完全移植
-// ============================================================
-function renderLoraPanel() {
-    const body = document.getElementById('stj_lora_body');
-    if (!body) return;
-    body.innerHTML = '';
-
-    const ctx = getSTContext();
-    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-    if (!char) {
-        body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
-        return;
+    function undockAllWildcardModals() {
+        ['rpw-modal', 'crl-modal'].forEach((id) => {
+            const modal = document.getElementById(id);
+            if (!modal || modal.dataset.stjDocked !== '1') return;
+    
+            delete modal.dataset.stjDocked;
+            modal.style.position = '';
+            modal.style.top = '';
+            modal.style.left = '';
+            modal.style.transform = '';
+            modal.style.width = '';
+            modal.style.height = '';
+            modal.style.minHeight = '';
+            modal.style.maxWidth = '';
+            modal.style.maxHeight = '';
+            modal.style.boxShadow = '';
+    
+            const closeBtn = modal.querySelector('#rpw-close-button, #crl-close-button');
+            if (closeBtn) closeBtn.style.display = '';
+    
+            const internalHelp = modal.querySelector('.crl-help-section');
+            if (internalHelp) internalHelp.style.display = '';
+    
+            document.body.appendChild(modal);
+        });
     }
-
-    const container = document.createElement('div');
-    container.id = 'stj_crl_container';
-    container.style.cssText = 'width: 100%; display: flex; flex-direction: column; gap: 8px; padding: 8px;';
-
-    // ── ヘッダー ──
-    const header = document.createElement('div');
-    header.className = 'rpw-header';
-    header.style.cssText = 'display:flex; align-items:center; justify-content:space-between; padding:4px 0;';
-
-    const headerLeft = document.createElement('div');
-    headerLeft.className = 'rpw-header-left';
-    headerLeft.style.cssText = 'display:flex; align-items:center; gap:8px;';
-
-    const title = document.createElement('div');
-    title.className = 'rpw-title';
-    title.textContent = `${char.name} 推奨 LoRA 設定`;
-    title.style.cssText = 'font-weight:bold; font-size:15px;';
-    headerLeft.appendChild(title);
-
-    const helpBtn = document.createElement('button');
-    helpBtn.type = 'button';
-    helpBtn.id = 'stj-crl-help-button';
-    helpBtn.className = 'menu_button';
-    helpBtn.textContent = 'ヘルプ';
-    helpBtn.title = 'LoRAの使い方を表示 / 非表示';
-    helpBtn.style.cssText = 'padding:2px 10px; width:auto; min-width:7vw;';
-    headerLeft.appendChild(helpBtn);
-
-    header.appendChild(headerLeft);
-    container.appendChild(header);
-
-    // ── 本体 (crl-body) ──
-    const crlBody = document.createElement('div');
-    crlBody.className = 'crl-body';
-    crlBody.style.cssText = 'display:flex; flex-direction:column; gap:10px;';
-
-    // ── 入力エリア ──
-    const topSection = document.createElement('div');
-    topSection.className = 'crl-top-section';
-    topSection.style.cssText = 'display:flex; flex-direction:column; gap:8px;';
-
-    const topHeader = document.createElement('div');
-    topHeader.className = 'crl-top-header';
-    topHeader.style.cssText = 'font-weight:bold; font-size:14px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.15);';
-    topSection.appendChild(topHeader);
-
-    // ── LoRAリスト ──
-    const loraList = document.createElement('div');
-    loraList.className = 'crl-list';
-    loraList.id = 'stj_crl_lora_list';
-    loraList.style.cssText = 'display:flex; flex-direction:column; gap:8px;';
-    topSection.appendChild(loraList);
-
-    // ── データ読み込み ──
-    let loras = char.data?.extensions?.character_recommended_lora;
-    if (!Array.isArray(loras)) loras = [];
-
-    const renderLoraRows = () => {
-        loraList.innerHTML = '';
-        if (loras.length === 0) {
-            const empty = document.createElement('div');
-            empty.style.cssText = 'color:#a0aec0; text-align:center; padding:20px; font-size:13px;';
-            empty.textContent = 'まだ LoRA が登録されていません。「＋ LoRAを追加」を押してください。';
-            loraList.appendChild(empty);
+    
+    function renderWildcardPanel() {
+        const body = document.getElementById('stj_wildcard_body');
+        if (!body) return;
+        body.innerHTML = '';
+    
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        if (!char) {
+            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
             return;
         }
-        loras.forEach((lora, index) => {
-            const row = document.createElement('div');
-            row.className = 'crl-lora-row';
-            row.style.cssText = 'display:flex; flex-direction:column; gap:4px; padding:10px; background:rgba(0,0,0,0.2); border:1px solid rgba(255,255,255,0.1); border-radius:6px;';
-
-            const fields = [
-                { key: 'name', label: 'LoRA名 (ファイル名)', placeholder: '例: my_lora.safetensors' },
-                { key: 'url', label: 'DL URL', placeholder: 'https://civitai.com/...' },
-                { key: 'trigger', label: 'トリガーワード', placeholder: '例: 1girl, solo, myCharacter' },
-                { key: 'description', label: '説明', placeholder: 'LoRAの説明や使い方' }
-            ];
-
-            fields.forEach(f => {
-                const fieldRow = document.createElement('div');
-                fieldRow.style.cssText = 'display:flex; align-items:center; gap:8px;';
-
-                const lbl = document.createElement('label');
-                lbl.textContent = f.label;
-                lbl.style.cssText = 'color:#ccc; font-size:12px; min-width:130px; flex-shrink:0;';
-                fieldRow.appendChild(lbl);
-
-                const input = document.createElement('input');
-                input.type = 'text';
-                input.className = 'text_pole';
-                input.value = lora[f.key] || '';
-                input.placeholder = f.placeholder;
-                input.style.cssText = 'flex:1; font-size:13px; min-width:0;';
-                input.addEventListener('input', () => {
-                    loras[index][f.key] = input.value;
-                });
-                fieldRow.appendChild(input);
-                row.appendChild(fieldRow);
-            });
-
-            const delBtn = document.createElement('button');
-            delBtn.type = 'button';
-            delBtn.className = 'menu_button';
-            delBtn.textContent = '🗑️ このLoRAを削除';
-            delBtn.style.cssText = 'align-self:flex-end; padding:2px 10px; font-size:12px; color:#ff6b6b; margin-top:4px; width: 7vw;';
-            delBtn.addEventListener('click', () => {
-                if (!confirm(`LoRA「${loras[index].name || '(無名)'}」を削除しますか？`)) return;
-                loras.splice(index, 1);
-                renderLoraRows();
-            });
-            row.appendChild(delBtn);
-
-            loraList.appendChild(row);
-        });
-    };
-    renderLoraRows();
-
-    // ── 追加ボタン行 ──
-    const addRow = document.createElement('div');
-    addRow.className = 'crl-add-row';
-    addRow.style.cssText = 'display:flex; gap:8px; align-items:center;';
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button';
-    addBtn.id = 'stj_crl_add_button';
-    addBtn.textContent = '＋ LoRAを追加';
-    addBtn.className = 'menu_button';
-    addBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width: 7vw;';
-    addBtn.addEventListener('click', () => {
-        loras.push({ name: '', url: '', trigger: '', description: '' });
-        renderLoraRows();
-    });
-    addRow.appendChild(addBtn);
-
-    const saveBtn = document.createElement('button');
-    saveBtn.type = 'button';
-    saveBtn.className = 'menu_button';
-    saveBtn.textContent = '💾 保存';
-    saveBtn.style.cssText = 'padding:4px 12px; font-weight:bold; width: 7vw;';
-    saveBtn.addEventListener('click', () => {
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
-        char.data.extensions.character_recommended_lora = loras;
-
-        if (window.CharStore?.saveCharacterExtension) {
-            window.CharStore.saveCharacterExtension('character_recommended_lora', loras, { immediate: true });
-        }
-        if (window.toastr?.success) window.toastr.success('推奨LoRAリストを保存しました');
-        console.log('[STJ Editor] ✅ LoRA 保存完了:', loras);
-    });
-    addRow.appendChild(saveBtn);
-
-    const reloadBtn = document.createElement('button');
-    reloadBtn.type = 'button';
-    reloadBtn.className = 'menu_button';
-    reloadBtn.textContent = '🔄 再読み込み';
-    reloadBtn.style.cssText = 'padding:4px 12px; width: 7vw;';
-    reloadBtn.addEventListener('click', () => renderLoraPanel());
-    addRow.appendChild(reloadBtn);
-
-    topSection.appendChild(addRow);
-    crlBody.appendChild(topSection);
-
-    // ── ヘルプセクション ──
-    const helpSection = document.createElement('div');
-    helpSection.className = 'crl-help-section';
-    helpSection.id = 'stj-crl-help-section';
-    helpSection.style.cssText = 'display:none; margin-top:8px; padding:12px; background:rgba(0,0,0,0.2); border-radius:6px; max-height:40vh; overflow-y:auto;';
-    helpSection.innerHTML = `
-        <div class="crl-help-block">
-            <h4>📖 LoRAとは</h4>
-            <p>LoRA（Low-Rank Adaptation）は、ベースモデルの画風やキャラクターを<strong>追加学習</strong>するための軽量な追加ファイルです。ベースモデルを変えずに、特定のスタイル・キャラクター・構図を再現できます。</p>
-        </div>
-        <div class="crl-help-block">
-            <h4>📦 LoRAファイルの配置</h4>
-            <p>ダウンロードした <code>.safetensors</code> ファイルを以下に配置してください。</p>
-            <ul>
-                <li><strong>ComfyUI ローカル:</strong> <code>ComfyUI/models/loras/</code></li>
-                <li><strong>Colab + Google Drive:</strong> <code>MyDrive/ComfyUI/models/loras/</code></li>
-                <li><strong>SillyTavern SD拡張:</strong> <code>data/default-user/extensions/sd/models/lora/</code></li>
-            </ul>
-            <p class="crl-warn">⚠️ ファイル名は<strong>完全一致</strong>が必要です（大文字小文字・拡張子まで）。</p>
-        </div>
-        <div class="crl-help-block">
-            <h4>✍️ プロンプトへの記述</h4>
-            <p>Img_prompt に以下のタグを書くと、LoRAが適用されます。</p>
-            <pre class="crl-code-block">&lt;lora:ファイル名:強度&gt;</pre>
-            <p>例:</p>
-            <pre class="crl-code-block">&lt;lora:myCharacterLora.safetensors:0.8&gt; 1girl, school uniform</pre>
-            <p><strong>強度</strong>は <code>0.0</code> 〜 <code>1.0</code> の範囲で指定します。<code>0.6</code> 〜 <code>0.8</code> が一般的です。</p>
-        </div>
-        <div class="crl-help-block">
-            <h4>🔑 トリガーワード</h4>
-            <p>LoRAによっては、効果を発動させるために<strong>特定のキーワード</strong>（トリガーワード）をプロンプトに含める必要があります。Civitai のLoRAページの説明欄に記載されています。</p>
-            <pre class="crl-code-block">&lt;lora:myLora:0.8&gt;, myStyle, 1girl</pre>
-        </div>
-        <div class="crl-help-block">
-            <h4>💡 強度の目安</h4>
-            <ul>
-                <li><strong>0.3〜0.5:</strong> 控えめ。ベースモデルの画風を残す</li>
-                <li><strong>0.6〜0.8:</strong> 標準。バランスが良い</li>
-                <li><strong>0.9〜1.0:</strong> 強め。LoRAの特徴を強く出す</li>
-                <li><strong>1.0超:</strong> 過飽和・アーティファクトの原因になる</li>
-            </ul>
-        </div>
-        <div class="crl-help-block">
-            <h4>⚠️ SDXL / SD1.5 の互換性</h4>
-            <p>LoRAは<strong>ベースモデルと同じ系統</strong>でなければ動作しません。NovaAnimeXL は <strong>SDXL</strong> ベースなので、<strong>SDXL用LoRA</strong>（Civitaiで「SDXL 1.0」「Pony」「Illustrious」等）を使ってください。</p>
-            <p class="crl-warn">⚠️ SD1.5用LoRAはSDXLモデルでは効果がほとんど出ません。</p>
-        </div>
-        <div class="crl-help-block">
-            <h4>🔄 複数LoRAの併用</h4>
-            <p>1つのプロンプトに複数のLoRAタグを書けます。</p>
-            <pre class="crl-code-block">&lt;lora:styleA:0.7&gt; &lt;lora:styleB:0.5&gt; 1girl, ...</pre>
-            <p>合計強度が <code>1.5</code> を超えると画質劣化の原因になるため注意してください。</p>
-        </div>
-        <div class="crl-help-block">
-            <h4>🧪 動作確認のポイント</h4>
-            <ul>
-                <li>ComfyUIのサーバーログに <code>detected lora tag: (...)</code> が出れば認識成功</li>
-                <li><code>patches attached: N</code> の N が 0 より大きければ適用成功</li>
-                <li>LoRAを外して同じプロンプトで生成し、見た目を比較する</li>
-                <li>強度を <code>1.5</code> まで上げて変化が強調されるか確認する</li>
-            </ul>
-        </div>
-    `;
-    crlBody.appendChild(helpSection);
-
-    helpBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-
-        const isVisible = helpSection.style.display === 'block';
-        helpSection.style.display = isVisible ? 'none' : 'block';
-
-        helpBtn.textContent = isVisible ? 'ヘルプ' : '閉じる';
-    });
     
-    container.appendChild(crlBody);
-    body.appendChild(container);
-}
+        window.RandomPromptWildcard?.openModal?.();
+        const modal = dockModalIntoContainer('rpw-modal', body, {
+            hideCloseButton: true,
+            minHeight: '280px',
+        });
+    
+        if (!modal) {
+            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">Wildcard モーダルが見つかりません</div>';
+        }
+    }
+    
+    function renderLoraPanel(containerId = 'stj_lora_body', helpContainerId = 'stj_lora_help_body') {
+        const body = document.getElementById(containerId);
+        if (!body) return;
+        body.innerHTML = '';
+    
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        if (!char) {
+            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
+            return;
+        }
+    
+        window.CharacterRecommendedLora?.openModal?.();
+        const modal = dockModalIntoContainer('crl-modal', body, {
+            hideCloseButton: true,
+            hideInternalHelp: true,
+            minHeight: '320px',
+        });
+    
+        if (!modal) {
+            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">推奨 LoRA モーダルが見つかりません</div>';
+            return;
+        }
+    
+        // 既存の JSON 側ヘルプ領域がある場合は中身を同期（表示/非表示は JSON 側ボタンで制御）
+        const jsonHelpEl = document.getElementById(helpContainerId);
+        const internalHelp = modal.querySelector('.crl-help-section');
+        if (jsonHelpEl && internalHelp && !jsonHelpEl.innerHTML.trim()) {
+            jsonHelpEl.innerHTML = internalHelp.innerHTML;
+        }
+    }
     
     function createExportModal() {
         const existingModal = document.getElementById('stj_export_modal');
