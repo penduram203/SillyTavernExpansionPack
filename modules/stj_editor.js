@@ -5888,7 +5888,7 @@ function _doAutoSave() {
             miniModal.id = 'stj_crl_mini_help_modal';
             miniModal.style.cssText = [
                 'position:fixed', 'top:50%', 'left:50%', 'transform:translate(-50%,-50%)',
-                'width:720px', 'height:680px',
+                'width:50vh', 'height:80vh',
                 'max-width:calc(100vw - 32px)', 'max-height:90vh',
                 'background:#1a202c', 'color:#e2e8f0', 'border:2px solid #9f7aea',
                 'border-radius:8px', 'z-index:26000', 'display:none',
