@@ -5740,13 +5740,22 @@ function _doAutoSave() {
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
         if (!latestChar) return;
     
-        const rawText = typeof textarea.value === 'string' ? textarea.value : '';
+        const rawText = typeof textarea?.value === 'string' ? textarea.value : '';
         const isEmpty = rawText.trim().length === 0;
-        const cleanWildcard = isEmpty ? {} : { ...parseWildcardLines(rawText) };
-        const cleanRawText = isEmpty ? '' : rawText;
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
+    
+        let cleanWildcard = {};
+        let cleanRawText = '';
+    
+        if (!isEmpty) {
+            cleanWildcard = { ...parseWildcardLines(rawText) };
+            cleanRawText = rawText;
+        }
+    
+        // 既存キーや残骸を完全に消去してから新しい値だけをセット
+        delete latestChar.data.extensions.random_prompt_wildcard;
         latestChar.data.extensions.random_prompt_wildcard = cleanWildcard;
     
         const stjSettings = getExtensionSettings();
@@ -5879,21 +5888,53 @@ function _doAutoSave() {
             miniModal.id = 'stj_crl_mini_help_modal';
             miniModal.style.cssText = [
                 'position:fixed', 'top:50%', 'left:50%', 'transform:translate(-50%,-50%)',
-                'width:480px', 'max-width:calc(100vw - 32px)', 'max-height:70vh',
+                'width:720px', 'height:680px',
+                'max-width:calc(100vw - 32px)', 'max-height:90vh',
                 'background:#1a202c', 'color:#e2e8f0', 'border:2px solid #9f7aea',
                 'border-radius:8px', 'z-index:26000', 'display:none',
-                'flex-direction:column', 'overflow:hidden', 'box-shadow:0 12px 32px rgba(0,0,0,0.75)'
+                'flex-direction:column', 'overflow:hidden', 'box-shadow:0 12px 32px rgba(0,0,0,0.8)'
             ].join(';');
     
             miniModal.innerHTML = `
-                <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#2d3748;border-bottom:1px solid #4a5568;">
-                    <span style="font-weight:bold;color:#d6bcfa;">推奨 LoRA 簡易ヘルプ</span>
-                    <button type="button" id="stj_crl_mini_help_close" style="background:#e53e3e;color:#fff;border:none;border-radius:4px;width:28px;height:28px;cursor:pointer;font-weight:bold;">✕</button>
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#2d3748;border-bottom:1px solid #4a5568;flex:0 0 auto;">
+                    <span style="font-weight:bold;font-size:15px;color:#d6bcfa;">推奨 LoRA ヘルプ（詳細）</span>
+                    <button type="button" id="stj_crl_mini_help_close" style="background:#e53e3e;color:#fff;border:none;border-radius:4px;width:30px;height:30px;cursor:pointer;font-weight:bold;">✕</button>
                 </div>
-                <div style="padding:14px 16px;overflow-y:auto;font-size:13px;line-height:1.65;">
-                    <p style="margin:0 0 8px;"><strong>書き方:</strong> <code>&lt;lora:ファイル名:強度&gt;</code>（例: <code>&lt;lora:myLora.safetensors:0.8&gt;</code>）</p>
-                    <p style="margin:0 0 8px;"><strong>配置先:</strong> ComfyUI の <code>models/loras/</code> または SD 拡張の <code>models/lora/</code></p>
-                    <p style="margin:0;"><strong>強度の目安:</strong> 0.6〜0.8 が標準。1.0 超や複数併用時の合計 1.5 超は画質劣化に注意してください。</p>
+                <div style="padding:16px 20px;overflow-y:auto;flex:1 1 auto;font-size:13px;line-height:1.7;">
+                    <div style="margin-bottom:14px;padding:10px 14px;background:#2d3748;border-left:4px solid #9f7aea;border-radius:4px;">
+                        <h4 style="margin:0 0 6px;color:#d6bcfa;">📖 LoRAとは</h4>
+                        <p style="margin:0;">ベースモデルの画風やキャラクターを追加学習するための軽量ファイルです。モデル本体を変えずに特定のスタイルやキャラ特徴を再現できます。</p>
+                    </div>
+                    <div style="margin-bottom:14px;padding:10px 14px;background:#2d3748;border-left:4px solid #9f7aea;border-radius:4px;">
+                        <h4 style="margin:0 0 6px;color:#d6bcfa;">📦 LoRAファイルの配置先</h4>
+                        <ul style="margin:4px 0 8px;padding-left:20px;">
+                            <li><strong>ComfyUI ローカル:</strong> <code>ComfyUI/models/loras/</code></li>
+                            <li><strong>Colab + Google Drive:</strong> <code>MyDrive/ComfyUI/models/loras/</code></li>
+                            <li><strong>SillyTavern SD拡張:</strong> <code>data/default-user/extensions/sd/models/lora/</code></li>
+                        </ul>
+                        <p style="margin:0;color:#fbd38d;">⚠️ ファイル名は拡張子を含め完全一致が必要です。</p>
+                    </div>
+                    <div style="margin-bottom:14px;padding:10px 14px;background:#2d3748;border-left:4px solid #9f7aea;border-radius:4px;">
+                        <h4 style="margin:0 0 6px;color:#d6bcfa;">✍️ プロンプト記述とトリガーワード</h4>
+                        <pre style="margin:6px 0;padding:8px 12px;background:#0d1117;color:#aed581;border-radius:4px;overflow-x:auto;">&lt;lora:ファイル名:強度&gt;, トリガーワード, 1girl</pre>
+                        <p style="margin:0;">例: <code>&lt;lora:myCharacterLora.safetensors:0.8&gt;, myStyle, 1girl</code></p>
+                    </div>
+                    <div style="margin-bottom:14px;padding:10px 14px;background:#2d3748;border-left:4px solid #9f7aea;border-radius:4px;">
+                        <h4 style="margin:0 0 6px;color:#d6bcfa;">💡 強度の目安・互換性・複数併用</h4>
+                        <ul style="margin:4px 0 0;padding-left:20px;">
+                            <li><strong>0.3〜0.5:</strong> 控えめ（ベースモデルの画風を優先）</li>
+                            <li><strong>0.6〜0.8:</strong> 標準（バランス重視）</li>
+                            <li><strong>0.9〜1.0:</strong> 強め（LoRAの特徴を強調）</li>
+                            <li><strong>注意点:</strong> 1.0 超や複数併用時の合計 1.5 超は画質劣化の原因になります。SDXL ベースには SDXL/Pony/Illustrious 系 LoRA を使用してください。</li>
+                        </ul>
+                    </div>
+                    <div style="padding:10px 14px;background:#2d3748;border-left:4px solid #9f7aea;border-radius:4px;">
+                        <h4 style="margin:0 0 6px;color:#d6bcfa;">🧪 動作確認のポイント</h4>
+                        <ul style="margin:4px 0 0;padding-left:20px;">
+                            <li>ComfyUI サーバーログに <code>detected lora tag</code> や <code>patches attached</code> が出ているか確認します。</li>
+                            <li>LoRA 有効時と無効時で生成結果を比較し、意図した変化が出ているか確かめます。</li>
+                        </ul>
+                    </div>
                 </div>
             `;
             document.body.appendChild(miniModal);
@@ -5951,9 +5992,9 @@ function _doAutoSave() {
             return;
         }
     
+        applyLoraModalHeightLimit(modal);
         attachLoraHelpButton(modal);
     
-        // 既存の JSON 側ヘルプ領域がある場合は中身を同期（表示/非表示は JSON 側ボタンで制御）
         const jsonHelpEl = document.getElementById(helpContainerId);
         const internalHelp = modal.querySelector('.crl-help-section');
         if (jsonHelpEl && internalHelp && !jsonHelpEl.innerHTML.trim()) {
