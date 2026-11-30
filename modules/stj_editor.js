@@ -5735,27 +5735,35 @@ function _doAutoSave() {
         return parsed;
     }
     
+    const BLANK_WILDCARD_KEY = '_blank?';
+    const BLANK_WILDCARD_VAL = 'blank';
+    
+    function stripBlankWildcardDisplay(text) {
+        if (typeof text !== 'string') return '';
+        const lines = text.split(/\r?\n/).filter(line => {
+            const trimmed = line.trim();
+            return !/^_blank\?\s*=/.test(trimmed);
+        });
+        return lines.join('\n').trim();
+    }
+    
     async function saveWildcardFromTextarea(textarea, char) {
         const latestCtx = getSTContext();
         const latestChar = latestCtx?.characters?.[latestCtx?.characterId] || latestCtx?.character || char;
         if (!latestChar) return;
     
         const rawText = typeof textarea?.value === 'string' ? textarea.value : '';
-        const isEmpty = rawText.trim().length === 0;
+        const parsed = parseWildcardLines(rawText);
+        delete parsed[BLANK_WILDCARD_KEY];
+    
+        const isEmpty = Object.keys(parsed).length === 0;
+        const nextWildcard = isEmpty
+            ? { [BLANK_WILDCARD_KEY]: BLANK_WILDCARD_VAL }
+            : { ...parsed };
+        const nextRawText = isEmpty ? '' : rawText;
     
         if (!latestChar.data) latestChar.data = {};
         if (!latestChar.data.extensions) latestChar.data.extensions = {};
-    
-        const existingWildcard = latestChar.data.extensions.random_prompt_wildcard;
-        if (existingWildcard && typeof existingWildcard === 'object') {
-            for (const k of Object.keys(existingWildcard)) {
-                delete existingWildcard[k];
-            }
-        }
-    
-        const nextWildcard = isEmpty ? {} : { ...parseWildcardLines(rawText) };
-        const nextRawText = isEmpty ? '' : rawText;
-    
         latestChar.data.extensions.random_prompt_wildcard = nextWildcard;
     
         const stjSettings = getExtensionSettings();
@@ -5766,16 +5774,10 @@ function _doAutoSave() {
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
-                nextWildcard,
+                { ...nextWildcard },
                 { immediate: true, replace: true }
             );
         }
-    
-        // CharStore 側で {} がマージ無視される場合に備え、メモリ上の拡張データも再確定
-        if (latestChar.data?.extensions) {
-            latestChar.data.extensions.random_prompt_wildcard = { ...nextWildcard };
-        }
-    
         if (typeof window.CharStore?.flushCharacterExtension === 'function') {
             await window.CharStore.flushCharacterExtension('random_prompt_wildcard');
         }
