@@ -5961,43 +5961,6 @@ function _doAutoSave() {
             await window.CharStore.flushAll();
         }
     
-        // /api/characters/edit でサーバー上のキャラクターファイル（咲葉学園.png）へ直接反映
-        if (latestChar.avatar && typeof latestCtx?.getRequestHeaders === 'function') {
-            try {
-                const payload = {
-                    avatar: latestChar.avatar,
-                    name: latestChar.name,
-                    description: latestChar.description ?? '',
-                    personality: latestChar.personality ?? '',
-                    scenario: latestChar.scenario ?? '',
-                    first_mes: latestChar.first_mes ?? '',
-                    mes_example: latestChar.mes_example ?? '',
-                    creator_notes: latestChar.creator_notes ?? '',
-                    system_prompt: latestChar.system_prompt ?? '',
-                    post_history_instructions: latestChar.post_history_instructions ?? '',
-                    tags: Array.isArray(latestChar.tags) ? latestChar.tags : [],
-                    fav: Boolean(latestChar.fav),
-                    extensions: {
-                        ...(latestChar.extensions || {}),
-                        random_prompt_wildcard: { ...parsed },
-                    },
-                    data: {
-                        ...(latestChar.data || {}),
-                        extensions: {
-                            ...(latestChar.data?.extensions || {}),
-                            random_prompt_wildcard: { ...parsed },
-                        },
-                    },
-                };
-    
-                await fetch('/api/characters/edit', {
-                    method: 'POST',
-                    headers: latestCtx.getRequestHeaders(),
-                    body: JSON.stringify(payload),
-                });
-            } catch (e) { /* ignore */ }
-        }
-    
         try {
             if (typeof window.saveCharacterDebounced === 'function') {
                 await window.saveCharacterDebounced();
