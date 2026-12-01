@@ -6462,8 +6462,8 @@ function _doAutoSave() {
                     width: 70.5vw;
                     min-width: calc(var(--exp-scale, 1) * 500px);
                     height: 100vh;
-                    background-color: #111111;
-                    border: 1px solid #aaaaaa;
+                    background-color: #222222;
+                    border: 1px solid #888888;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     padding: 0;
                     box-shadow: 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 6px) rgba(0, 0, 0, 0.1);
@@ -6658,8 +6658,8 @@ function _doAutoSave() {
                 #stj_export_modal .stj-image-preview {
                     width: calc(var(--exp-scale, 1) * 160px) !important;
                     height: calc(var(--exp-scale, 1) * 160px) ! important;
-                    background-color: #1a202c;
-                    border: 2px dashed #0d1117;
+                    background-color: #111111;
+                    border: 2px dashed #999999;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     display: flex;
                     justify-content: center;
