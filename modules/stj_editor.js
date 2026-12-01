@@ -2216,6 +2216,7 @@ setTimeout(forceCleanGhostDom, 2500);
         if (testInput) testInput.value = '';
 
         runLiveTest();
+        syncStandaloneContainerTopState();
     }
 
     // ===== 最新のロアブックエントリ名へ同期 =====
@@ -2592,6 +2593,7 @@ async function exportUnifiedBundleJson(options = {}) {
                 await syncEditorWithLatestLorebook(effectiveCharName);
                 setupPreviewListeners();
                 runLiveTest();
+                syncStandaloneContainerTopState();
             } catch (err) {
                 console.error('[STJ Editor] モーダル表示エラー:', err);
             } finally {
@@ -4692,7 +4694,7 @@ function _stjDrawConnections(container, positions, children) {
         edges.sort();
         return `${nodes.join('|')}#${edges.join(',')}`;
     }
-
+    
     function _stjSyncStandalonePanel(containerEl, graph) {
         const panelBody = document.getElementById('stj_standalone_body');
         if (!panelBody || !containerEl) return;
@@ -4784,6 +4786,7 @@ function _stjDrawConnections(container, positions, children) {
             const charName = document.getElementById('stj_char_name_display')?.textContent || '';
             updateImagePreview(previewDiv.id, charName, getCellImages(cell).join(','));
         });
+        syncStandaloneContainerTopState();
     }
 
     async function _stjApplyTreeLayout() {
@@ -6297,6 +6300,46 @@ function _doAutoSave() {
             jsonHelpEl.innerHTML = internalHelp.innerHTML;
         }
     }
+
+    function syncStandaloneContainerTopState() {
+        const modalEl = document.getElementById('stj_export_modal');
+        const standaloneBody = document.getElementById('stj_standalone_body');
+        if (!modalEl) return;
+    
+        const hasStandaloneCell = !!(
+            standaloneBody &&
+            standaloneBody.querySelector('.stj-standalone-cell-item')
+        );
+    
+        modalEl.setAttribute('data-stj-has-standalone', hasStandaloneCell ? '1' : '0');
+    }
+    
+    if (!window.__stjStandaloneTopWatcherInstalled) {
+        window.__stjStandaloneTopWatcherInstalled = true;
+    
+        const observeStandalone = () => {
+            const standaloneBody = document.getElementById('stj_standalone_body');
+            if (!standaloneBody) {
+                setTimeout(observeStandalone, 200);
+                return;
+            }
+            syncStandaloneContainerTopState();
+    
+            const observer = new MutationObserver(() => {
+                syncStandaloneContainerTopState();
+            });
+            observer.observe(standaloneBody, {
+                childList: true,
+                subtree: true,
+            });
+        };
+    
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', observeStandalone, { once: true });
+        } else {
+            observeStandalone();
+        }
+    }
     
     function createExportModal() {
         const existingModal = document.getElementById('stj_export_modal');
@@ -6456,7 +6499,13 @@ function _doAutoSave() {
                     max-height: calc(100vh - var(--stj-fixed-top-offset));
                     overflow: auto !important;
                     box-sizing: border-box;
-                    top: 300px;
+                    top: calc(var(--exp-scale, 1) * 60px);
+                }
+                #stj_export_modal[data-stj-has-standalone="1"] #stj_keywords_container {
+                    top: calc(var(--exp-scale, 1) * 190px);
+                }
+                #stj_export_modal[data-stj-has-standalone="0"] #stj_keywords_container {
+                    top: calc(var(--exp-scale, 1) * 60px);
                 }
                 #stj_export_modal #stj_keywords_container.stj-tree-mode {
                     position: relative !important;
@@ -6667,6 +6716,7 @@ function _doAutoSave() {
         requestAnimationFrame(syncFixedTopHeaderOffset);
         
         stjModalEl = modal;
+        syncStandaloneContainerTopState();
 
         createConfirmDialog();
         createMessageDialog();
