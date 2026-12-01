@@ -4661,7 +4661,7 @@ function _stjDrawConnections(container, positions, children) {
                 const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
                 path.setAttribute('d',
                     `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${lineEndX} ${y2}`);
-                path.setAttribute('stroke', '#999999');
+                path.setAttribute('stroke', '#eee');
                 path.setAttribute('stroke-width', '4');
                 path.setAttribute('fill', 'none');
                 path.setAttribute('stroke-linejoin', 'round');
@@ -6462,8 +6462,8 @@ function _doAutoSave() {
                     width: 70.5vw;
                     min-width: calc(var(--exp-scale, 1) * 500px);
                     height: 100vh;
-                    background-color: #222222;
-                    border: 1px solid #888888;
+                    background-color: #222;
+                    border: 1px solid #eee;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     padding: 0;
                     box-shadow: 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 6px) rgba(0, 0, 0, 0.1);
@@ -6658,8 +6658,8 @@ function _doAutoSave() {
                 #stj_export_modal .stj-image-preview {
                     width: calc(var(--exp-scale, 1) * 160px) !important;
                     height: calc(var(--exp-scale, 1) * 160px) ! important;
-                    background-color: #222222;
-                    border: 2px dashed #888888;
+                    background-color: #222;
+                    border: 2px dashed #eee;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     display: flex;
                     justify-content: center;
