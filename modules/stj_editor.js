@@ -6696,7 +6696,7 @@ function _doAutoSave() {
                   background-color: #5f36b3;
                 }
                 #crl-modal .crl-add-row {
-                  background-color: #5f36b3;
+                  background-color: #111;
                 }
                 #crl-modal .crl-list {
                   background-color: #111;
