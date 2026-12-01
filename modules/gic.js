@@ -931,7 +931,7 @@ function getCurrentCharacterName() {
         #gallery *,
         .gic-pagination-pager,
         .gic-pagination-pager * {
-            background-color: #222;
+            background-color: #000;
             user-select: none !important;
             -webkit-user-select: none !important;
             -moz-user-select: none !important;
@@ -1293,7 +1293,7 @@ function getCurrentCharacterName() {
         #gallery .nGY2GThumbnail,
         #gallery .nGY2GThumbnail_l1,
         #gallery .nGY2Item {
-            background-color: #222 !important;
+            background-color: #000 !important;
             box-sizing: border-box !important;
             overflow: hidden !important;
             opacity: 1 !important;
