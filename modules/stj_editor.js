@@ -6588,6 +6588,7 @@ function _doAutoSave() {
                 }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
                     background: #ff7700
+                    color: #000
                 }
                 #stj_export_modal #stj_top_header_bar #stj_test_toggle {
                     width: auto;
