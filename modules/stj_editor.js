@@ -6456,6 +6456,7 @@ function _doAutoSave() {
                     max-height: calc(100vh - var(--stj-fixed-top-offset));
                     overflow: auto !important;
                     box-sizing: border-box;
+                    top: 300px;
                 }
                 #stj_export_modal #stj_keywords_container.stj-tree-mode {
                     position: relative !important;
