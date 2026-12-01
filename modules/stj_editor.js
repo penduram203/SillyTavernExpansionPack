@@ -6474,9 +6474,9 @@ function _doAutoSave() {
                 }
                 .stj-button-group {
                     position: fixed;
-                    left: 29.5vw;
+                    left: 29.51vw;
                     right: 0;
-                    bottom: 0;
+                    bottom: 0.7vh;
                     width: fit-content;
                     min-width: calc(var(--exp-scale, 1) * 50px);
                     z-index: 100;
@@ -6486,8 +6486,8 @@ function _doAutoSave() {
                     gap: calc(var(--exp-scale, 1) * 0px);
                     margin: 0;
                     padding: calc(var(--exp-scale, 1) * 15px) calc(var(--exp-scale, 1) * 15px) calc(var(--exp-scale, 1) * 15px) calc(var(--exp-scale, 1) * 15px);
-                    background-color: #2d3748;
-                    border-top: 1px solid #4a5568;
+                    background-color: #222;
+                    border-top: none;
                     border-bottom-left-radius: calc(var(--exp-scale, 1) * 0px);
                     border-bottom-right-radius: calc(var(--exp-scale, 1) * 0px);
                     box-sizing: border-box;
@@ -6561,7 +6561,7 @@ function _doAutoSave() {
                     gap: calc(var(--exp-scale, 1) * 8px);
                     margin: 0 !important;
                     padding: calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 12px);
-                    background: #1a202c;
+                    background: #222;
                     border-bottom: 1px solid #4a5568;
                     box-sizing: border-box;
                 }
@@ -6603,7 +6603,7 @@ function _doAutoSave() {
                     gap: calc(var(--exp-scale, 1) * 0px);
                     padding: calc(var(--exp-scale, 1) * 0px);
                     margin: 0 0 calc(var(--exp-scale, 1) * 0px) 0;
-                    background: rgba(26, 32, 44, 0.85);
+                    background: none;
                     border: 0px solid #4a5568;
                     border-radius: 0px;
                     overflow-x: auto;
