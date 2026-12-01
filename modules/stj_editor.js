@@ -6701,7 +6701,7 @@ function _doAutoSave() {
                 #crl-modal .crl-list {
                   background-color: #111;
                 }
-                #stj_export_modal #stj_top_header_bar #stj_wildcard_toggle .stj-test-toggle:hover {
+                #stj_export_modal #stj_top_header_bar #stj_wildcard_toggle:hover {
                     background: #500 !important
                 }
             `;
