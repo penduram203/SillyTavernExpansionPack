@@ -6685,6 +6685,12 @@ function _doAutoSave() {
                 #gic-unregister-button {
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
+                #rpw-modal .rpw-header {
+                    background-color: #500;
+                }
+                #rpw-modal .rpw-header:hover {
+                    background: #500;
+                }
                 #crl-modal {
                   border-color: #eee;
                 }
