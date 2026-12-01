@@ -6637,8 +6637,8 @@ function _doAutoSave() {
                     overflow-y: auto;
                     overflow-x: auto;
                     z-index: 250 !important;
-                    background: #1a202c !important;
-                    border: 1px solid #4a5568 !important;
+                    background: #333 !important;
+                    border: 1px solid #eee !important;
                     border-radius: calc(var(--exp-scale, 1) * 6px);
                     padding: calc(var(--exp-scale, 1) * 10px);
                     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75);
