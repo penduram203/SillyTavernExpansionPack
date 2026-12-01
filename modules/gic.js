@@ -1293,7 +1293,7 @@ function getCurrentCharacterName() {
         #gallery .nGY2GThumbnail,
         #gallery .nGY2GThumbnail_l1,
         #gallery .nGY2Item {
-            background-color: #000 !important;
+            background-color: #222 !important;
             box-sizing: border-box !important;
             overflow: hidden !important;
             opacity: 1 !important;
