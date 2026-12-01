@@ -6390,27 +6390,27 @@ function _doAutoSave() {
             const s = document.createElement('style');
             s.id = 'stj-test-section-style';
             s.textContent = `
-                #stj_export_modal #stj_test_section,
                 #stj_export_modal #stj_test_section .stj-test-header,
                 #stj_export_modal #stj_test_section .stj-syntax-guide {
                     position: static !important;
                     top: auto !important;
                 }
                 #stj_export_modal #stj_test_section {
-                    position: relative !important;
-                    top: 0 !important;
-                    left: 0 !important;
-                    width: 100%;
+                    position: fixed !important;
+                    top: calc(var(--exp-scale, 1) * 42px) !important;
+                    left: auto !important;
+                    right: 0 !important;
+                    width: 70.5vw !important;
+                    min-width: calc(var(--exp-scale, 1) * 500px) !important;
                     z-index: 100 !important;
                     background: #1e1e1e;
                     border: 0;
-                    padding: 0;
-                    margin-bottom: calc(var(--exp-scale, 1) * 8px);
-                    border-radius: calc(var(--exp-scale, 1) * 0px);
+                    padding: calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 9px);
+                    margin: 0 !important;
                     box-sizing: border-box;
-                    box-shadow: 0 calc(var(--exp-scale, 1) * 0px) calc(var(--exp-scale, 1) * 0px) rgba(0,0,0,0.6);
                 }
                 #stj_export_modal {
+                    --stj-fixed-top-offset: calc(var(--exp-scale, 1) * 215px);
                     display: none;
                     position: fixed;
                     top: 0;
@@ -6422,11 +6422,10 @@ function _doAutoSave() {
                     background-color: #2d3748;
                     border: 1px solid #4a5568;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
-                    padding: calc(var(--exp-scale, 1) * 0px) calc(var(--exp-scale, 1) * 20px) calc(var(--exp-scale, 1) * 90px) calc(var(--exp-scale, 1) * 9px);
-                    box-shadow: 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 6px) rgba(0,0,0,0.1);
+                    padding: 0;
+                    box-shadow: 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 6px) rgba(0, 0, 0, 0.1);
                     z-index: 10001;
-                    overflow-y: auto;
-                    overflow-x: auto;
+                    overflow: hidden;
                     box-sizing: border-box;
                 }
                 .stj-button-group {
@@ -6449,6 +6448,15 @@ function _doAutoSave() {
                     border-bottom-right-radius: calc(var(--exp-scale, 1) * 0px);
                     box-sizing: border-box;
                 }
+                #stj_export_modal #stj_keywords_container {
+                    position: relative;
+                    z-index: 1;
+                    margin-top: var(--stj-fixed-top-offset) !important;
+                    padding-bottom: calc(var(--exp-scale, 1) * 90px) !important;
+                    max-height: calc(100vh - var(--stj-fixed-top-offset));
+                    overflow: auto !important;
+                    box-sizing: border-box;
+                }
                 #stj_export_modal #stj_keywords_container.stj-tree-mode {
                     position: relative !important;
                     margin-top: calc(var(--exp-scale, 1) * 8px) !important;
@@ -6458,6 +6466,9 @@ function _doAutoSave() {
                     position: relative;
                     z-index: 100;
                     width: 100% !important;
+                    max-height: calc(var(--exp-scale, 1) * 172px);
+                    overflow-y: auto;
+                    overflow-x: auto;
                 }
                 #stj_export_modal #stj_test_toggle {
                     display: inline-block;
@@ -6486,16 +6497,23 @@ function _doAutoSave() {
                     display: none !important;
                 }
                 #stj_export_modal #stj_top_header_bar {
+                    position: fixed !important;
+                    top: 0 !important;
+                    left: auto !important;
+                    right: 0 !important;
+                    width: 70.5vw !important;
+                    min-width: calc(var(--exp-scale, 1) * 500px) !important;
+                    z-index: 300 !important;
                     display: flex !important;
                     flex-direction: row !important;
                     align-items: center !important;
                     gap: calc(var(--exp-scale, 1) * 8px);
-                    position: relative;
-                    z-index: 300;
-                    width: 100%;
-                    margin: 0 0 calc(var(--exp-scale, 1) * 6px) 0;
+                    margin: 0 !important;
+                    padding: calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 12px);
+                    background: #1a202c;
+                    border-bottom: 1px solid #4a5568;
                     box-sizing: border-box;
-                }    
+                }
                 #stj_export_modal #stj_top_header_bar .stj-test-toggle {
                     flex: 1 1 auto;
                     min-width: calc(var(--exp-scale, 1) * 100px);
@@ -6558,12 +6576,12 @@ function _doAutoSave() {
                 #stj_export_modal #stj_wildcard_body.stj-active-top-panel,
                 #stj_export_modal #stj_lora_body.stj-active-top-panel,
                 #stj_export_modal #stj_test_body.stj-active-top-panel {
-                    position: absolute !important;
-                    top: calc(var(--exp-scale, 1) * 40px) !important;
-                    left: calc(var(--exp-scale, 1) * 9px) !important;
-                    right: calc(var(--exp-scale, 1) * 20px) !important;
-                    width: auto !important;
-                    max-width: calc(100% - var(--exp-scale, 1) * 29px) !important;
+                    position: fixed !important;
+                    top: calc(var(--exp-scale, 1) * 42px) !important;
+                    left: auto !important;
+                    right: calc(var(--exp-scale, 1) * 12px) !important;
+                    width: calc(70.5vw - var(--exp-scale, 1) * 24px) !important;
+                    min-width: calc(var(--exp-scale, 1) * 476px) !important;
                     max-height: 65vh;
                     overflow-y: auto;
                     overflow-x: auto;
@@ -6620,6 +6638,33 @@ function _doAutoSave() {
         }
 
         document.body.appendChild(modal);
+
+        function syncFixedTopHeaderOffset() {
+            const modalEl = document.getElementById('stj_export_modal');
+            const barEl = document.getElementById('stj_top_header_bar');
+            const secEl = document.getElementById('stj_test_section');
+            if (!modalEl || !barEl || !secEl) return;
+        
+            const barH = barEl.getBoundingClientRect().height || 0;
+            const secH = secEl.getBoundingClientRect().height || 0;
+            const totalOffset = Math.ceil(barH + secH + 8);
+            if (totalOffset > 0) {
+                modalEl.style.setProperty('--stj-fixed-top-offset', `${totalOffset}px`);
+                secEl.style.top = `${Math.ceil(barH)}px`;
+            }
+        }
+        
+        if (!window.__stjFixedTopObserverInstalled) {
+            window.__stjFixedTopObserverInstalled = true;
+            const ro = new ResizeObserver(() => requestAnimationFrame(syncFixedTopHeaderOffset));
+            const bar = document.getElementById('stj_top_header_bar');
+            const sec = document.getElementById('stj_test_section');
+            if (bar) ro.observe(bar);
+            if (sec) ro.observe(sec);
+            window.addEventListener('resize', () => requestAnimationFrame(syncFixedTopHeaderOffset));
+        }
+        requestAnimationFrame(syncFixedTopHeaderOffset);
+        
         stjModalEl = modal;
 
         createConfirmDialog();
