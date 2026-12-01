@@ -6351,6 +6351,7 @@ function _doAutoSave() {
         modal.style.position = 'fixed';
         modal.style.zIndex = '10001';
         modal.innerHTML = `
+            <div id="gallery" style="background-color: #222;">
             <div id="stj_top_header_bar" class="stj-top-header-bar">
                 <button type="button" id="stj_special_toggle" class="stj-test-toggle">${_t('stj.special.toggle_label', 'デフォルト＆サムネ')} ▼</button>
                 <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">Prompt_Wildcard</button>
