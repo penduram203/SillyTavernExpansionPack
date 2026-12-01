@@ -6725,7 +6725,7 @@ function _doAutoSave() {
         // ★ ヘッダーのトグルボタン一括設定
         const TOP_PANEL_CONFIGS = [
             { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
-            { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'Prompt_Wildcard' },
+            { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'W' },
             { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
             { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
         ];
