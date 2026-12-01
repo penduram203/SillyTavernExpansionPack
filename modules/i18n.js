@@ -439,7 +439,7 @@
             'stj.test.file_unspecified': '未指定',
             'stj.test.result_prefix': '判定結果',
 
-            'stj.header.title': '🔍 リアルタイムキーワード反応テスト',
+            'stj.header.title': '🔍 KeyTest',
             'stj.header.help': 'ヘルプ',
             'stj.header.test_placeholder': '試しに文章を入力してください（例：笑顔で挨拶する）...',
 
