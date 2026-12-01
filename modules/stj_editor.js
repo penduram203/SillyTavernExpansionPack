@@ -6659,8 +6659,8 @@ function _doAutoSave() {
                 #stj_export_modal .stj-image-preview {
                     width: calc(var(--exp-scale, 1) * 160px) !important;
                     height: calc(var(--exp-scale, 1) * 160px) ! important;
-                    background-color: #333;
-                    border: 2px dashed #eee;
+                    background-color: #000;
+                    border: 2px dashed #000;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     display: flex;
                     justify-content: center;
