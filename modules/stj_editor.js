@@ -6566,7 +6566,6 @@ function _doAutoSave() {
                     box-sizing: border-box;
                 }
                 #stj_export_modal #stj_top_header_bar .stj-test-toggle {
-                    flex: 1 1 auto;
                     min-width: calc(var(--exp-scale, 1) * 100px);
                     padding: 6px 12px;
                     background: #000000;
@@ -6729,7 +6728,7 @@ function _doAutoSave() {
             { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
             { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'Prompt_Wildcard' },
             { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
-            { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
+            { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 KeyTest' },
         ];
         
         function closeTopPanel(cfg) {
