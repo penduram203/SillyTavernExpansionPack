@@ -568,7 +568,7 @@
             'lbe.choice.add': '＋ 選択肢を追加',
 
             // === Random Prompt Wildcard / 推奨 LoRA ===
-            'rpw.title': 'WW2test',
+            'rpw.title': 'キャラ別Wildcard',
             'rpw.help_btn': 'ヘルプ',
             'rpw.help_btn_title': '使い方（ヘルプ）を表示',
             'rpw.close_title': '閉じる (Escape)',
