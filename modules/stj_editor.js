@@ -6353,7 +6353,7 @@ function _doAutoSave() {
         modal.innerHTML = `
             <div id="stj_top_header_bar" class="stj-top-header-bar">
                 <button type="button" id="stj_special_toggle" class="stj-test-toggle">${_t('stj.special.toggle_label', 'デフォルト＆サムネ')} ▼</button>
-                <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">Prompt_Wildcard</button>
+                <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">W</button>
                 <button type="button" id="stj_lora_toggle" class="stj-test-toggle">LoRA</button>
                 <button type="button" id="stj_test_toggle" class="stj-test-toggle">${_t('stj.header.title', 'キーワードテスト')}</button>
             </div>
