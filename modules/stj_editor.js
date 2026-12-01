@@ -6580,7 +6580,7 @@ function _doAutoSave() {
                     white-space: nowrap;
                 }
                 #stj_export_modal #stj_top_header_bar .stj-test-toggle:hover {
-                    background: #4299e1;
+                    background: #990000;
                 }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle {
                     flex: 0 0 auto;
