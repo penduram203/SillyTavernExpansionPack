@@ -7696,6 +7696,45 @@ if (addBtn) {
             createExportModal();
         }
 
+        function applyGalleryBackgroundOverride() {
+            if (!document.getElementById('stj-gallery-bg-override-style')) {
+                const style = document.createElement('style');
+                style.id = 'stj-gallery-bg-override-style';
+                style.textContent = `
+                    #gallery.draggable.no-scrollbar,
+                    #gallery[forchar="gallery"] {
+                        background-color: #222 !important;
+                    }
+                `;
+                document.head.appendChild(style);
+            }
+        
+            const galleryEl = document.getElementById('gallery');
+            if (galleryEl && galleryEl.style.backgroundColor !== 'rgb(34, 34, 34)') {
+                galleryEl.style.setProperty('background-color', '#222', 'important');
+            }
+        }
+        
+        if (!window.__stjGalleryBgWatcherInstalled) {
+            window.__stjGalleryBgWatcherInstalled = true;
+        
+            applyGalleryBackgroundOverride();
+        
+            const observer = new MutationObserver(() => {
+                applyGalleryBackgroundOverride();
+            });
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['style', 'class', 'data-gic-style-observed'],
+            });
+        
+            window.addEventListener('gic-gallery-opened', () => {
+                applyGalleryBackgroundOverride();
+            });
+        }
+
         setupImageDeletedListener();
         setupLorebookEntryWatcher();
         setupPanningHandlers();
