@@ -3229,7 +3229,7 @@ async function generateImageThumbnailBlob(imageUrl, size = getThumbnailSize(IMG_
                 const ctx = canvas.getContext('2d');
                 if (!ctx) return resolve(null);
 
-                ctx.fillStyle = '#000';
+                ctx.fillStyle = '#333';
                 ctx.fillRect(0, 0, size, size);
 
                 const offsetX = (size - w) / 2;
@@ -8197,7 +8197,7 @@ function enforceGalleryGridLayout() {
         thumb.style.setProperty('transform', 'none', 'important');
         thumb.style.setProperty('overflow', 'hidden', 'important');
         thumb.style.setProperty('box-sizing', 'border-box', 'important');
-        thumb.style.setProperty('background-color', '#999', 'important');
+        thumb.style.setProperty('background-color', '#000', 'important');
         thumb.style.setProperty('opacity', '1', 'important');
     });
 
