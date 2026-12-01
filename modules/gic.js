@@ -928,14 +928,11 @@ function getCurrentCharacterName() {
             pointer-events: auto !important;
         }
 
-        #gallery {
-            background-color: #222;
-        }
-
         #gallery,
         #gallery *,
         .gic-pagination-pager,
         .gic-pagination-pager * {
+            background-color: #222;
             user-select: none !important;
             -webkit-user-select: none !important;
             -moz-user-select: none !important;
