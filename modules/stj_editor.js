@@ -6462,8 +6462,8 @@ function _doAutoSave() {
                     width: 70.5vw;
                     min-width: calc(var(--exp-scale, 1) * 500px);
                     height: 100vh;
-                    background-color: #2d3748;
-                    border: 1px solid #4a5568;
+                    background-color: #111111;
+                    border: 1px solid #aaaaaa;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     padding: 0;
                     box-shadow: 0 calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 6px) rgba(0, 0, 0, 0.1);
