@@ -6397,14 +6397,17 @@ function _doAutoSave() {
                     top: auto !important;
                 }
                 #stj_export_modal #stj_test_section {
-                    position: sticky;
-                    top: calc(var(--exp-scale, 1) * -25px);
-                    z-index: 100;
+                    position: relative !important;
+                    top: 0 !important;
+                    left: 0 !important;
+                    width: 100%;
+                    z-index: 100 !important;
                     background: #1e1e1e;
-                    border: 0px solid #555;
-                    padding: calc(var(--exp-scale, 1) * 0px) calc(var(--exp-scale, 1) * 0px);
-                    margin-bottom: calc(var(--exp-scale, 1) * 0px);
+                    border: 0;
+                    padding: 0;
+                    margin-bottom: calc(var(--exp-scale, 1) * 8px);
                     border-radius: calc(var(--exp-scale, 1) * 0px);
+                    box-sizing: border-box;
                     box-shadow: 0 calc(var(--exp-scale, 1) * 0px) calc(var(--exp-scale, 1) * 0px) rgba(0,0,0,0.6);
                 }
                 #stj_export_modal {
@@ -6453,8 +6456,9 @@ function _doAutoSave() {
                 }
                 #stj_export_modal #stj_standalone_body {
                     position: relative;
-                    z-index: 2;
-                }                
+                    z-index: 100;
+                    width: 100% !important;
+                }
                 #stj_export_modal #stj_test_toggle {
                     display: inline-block;
                     width: 45%;
@@ -6485,20 +6489,13 @@ function _doAutoSave() {
                     display: flex !important;
                     flex-direction: row !important;
                     align-items: center !important;
-                    gap: calc(var(--exp-scale, 1) * 10px);
-                    width: 39%;
-                    margin: 0 0 calc(var(--exp-scale, 1) * 6px) 0;
-                    box-sizing: border-box;
-                }
-                #stj_export_modal #stj_top_header_bar {
-                    display: flex !important;
-                    flex-direction: row !important;
-                    align-items: center !important;
                     gap: calc(var(--exp-scale, 1) * 8px);
-                    width: auto;
+                    position: relative;
+                    z-index: 300;
+                    width: 100%;
                     margin: 0 0 calc(var(--exp-scale, 1) * 6px) 0;
                     box-sizing: border-box;
-                }
+                }    
                 #stj_export_modal #stj_top_header_bar .stj-test-toggle {
                     flex: 1 1 auto;
                     min-width: calc(var(--exp-scale, 1) * 100px);
@@ -6557,6 +6554,27 @@ function _doAutoSave() {
                 #stj_export_modal #stj_special_toggle {
                     color: rgb(0, 0, 0) !important;
                 }
+                #stj_export_modal #stj_special_body.stj-active-top-panel,
+                #stj_export_modal #stj_wildcard_body.stj-active-top-panel,
+                #stj_export_modal #stj_lora_body.stj-active-top-panel,
+                #stj_export_modal #stj_test_body.stj-active-top-panel {
+                    position: absolute !important;
+                    top: calc(var(--exp-scale, 1) * 40px) !important;
+                    left: calc(var(--exp-scale, 1) * 9px) !important;
+                    right: calc(var(--exp-scale, 1) * 20px) !important;
+                    width: auto !important;
+                    max-width: calc(100% - var(--exp-scale, 1) * 29px) !important;
+                    max-height: 65vh;
+                    overflow-y: auto;
+                    overflow-x: auto;
+                    z-index: 250 !important;
+                    background: #1a202c !important;
+                    border: 1px solid #4a5568 !important;
+                    border-radius: calc(var(--exp-scale, 1) * 6px);
+                    padding: calc(var(--exp-scale, 1) * 10px);
+                    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75);
+                    box-sizing: border-box;
+                }
                 #stj_export_modal .stj-special-label {
                     color: rgb(255, 255, 255) !important;
                     z-index: 10;
@@ -6610,48 +6628,81 @@ function _doAutoSave() {
         modal.addEventListener('click', (e) => e.stopPropagation());
 
         // ★ ヘッダーのトグルボタン一括設定
-        modal.querySelectorAll('#stj_top_header_bar .stj-test-toggle').forEach(btn => {
+        const TOP_PANEL_CONFIGS = [
+            { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
+            { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'Prompt_Wildcard' },
+            { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
+            { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
+        ];
+        
+        function closeTopPanel(cfg) {
+            const body = document.getElementById(cfg.bodyId);
+            const btn = modal.querySelector(`#${cfg.btnId}`);
+            if (body) {
+                if (cfg.btnId === 'stj_special_toggle') {
+                    const topSpecialContainer = modal.querySelector('.stj-top-section .stj-special-container');
+                    modal.querySelectorAll('#stj_special_body .stj-special-item').forEach((spItem) => {
+                        if (topSpecialContainer) topSpecialContainer.appendChild(spItem);
+                    });
+                }
+                body.classList.remove('stj-active-top-panel');
+                body.style.display = 'none';
+            }
+            if (btn) {
+                const baseText = _t(cfg.baseKey, cfg.baseFb).replace(/\s*[▼▲]$/, '').trim();
+                btn.textContent = `${baseText} ▼`;
+                btn.classList.remove('is-open');
+            }
+        }
+        
+        function openTopPanel(cfg) {
+            const body = document.getElementById(cfg.bodyId);
+            const btn = modal.querySelector(`#${cfg.btnId}`);
+            if (!body) return;
+        
+            // 他のパネルをすべて閉じる（最大1つだけ開く）
+            for (const other of TOP_PANEL_CONFIGS) {
+                if (other.btnId !== cfg.btnId) {
+                    closeTopPanel(other);
+                }
+            }
+        
+            if (cfg.btnId === 'stj_special_toggle') {
+                modal.querySelectorAll('.stj-top-section .stj-special-item').forEach((spItem) => {
+                    body.appendChild(spItem);
+                    updateCellPreview(spItem);
+                });
+                body.style.display = 'flex';
+            } else {
+                body.style.display = 'block';
+                if (cfg.btnId === 'stj_wildcard_toggle') {
+                    renderWildcardPanel();
+                } else if (cfg.btnId === 'stj_lora_toggle') {
+                    renderLoraPanel();
+                }
+            }
+        
+            body.classList.add('stj-active-top-panel');
+        
+            if (btn) {
+                const baseText = _t(cfg.baseKey, cfg.baseFb).replace(/\s*[▼▲]$/, '').trim();
+                btn.textContent = `${baseText} ▲`;
+                btn.classList.add('is-open');
+            }
+        }
+        
+        TOP_PANEL_CONFIGS.forEach((cfg) => {
+            const btn = modal.querySelector(`#${cfg.btnId}`);
+            if (!btn) return;
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                const targetId = btn.id.replace('_toggle', '_body');
-                const body = document.getElementById(targetId);
-                if (!body) return;
-
-                // ★ デフォルト＆サムネ は特殊な移動ロジックが必要なため分岐
-                if (btn.id === 'stj_special_toggle') {
-                    const expanded = body.style.display !== 'none';
-                    if (!expanded) {
-                        modal.querySelectorAll('.stj-top-section .stj-special-item').forEach((spItem) => {
-                            body.appendChild(spItem);
-                            updateCellPreview(spItem);
-                        });
-                        body.style.display = 'flex';
-                    } else {
-                        modal.querySelectorAll('#stj_special_body .stj-special-item').forEach((spItem) => {
-                            const topSpecialContainer = modal.querySelector('.stj-top-section .stj-special-container');
-                            if (topSpecialContainer) topSpecialContainer.appendChild(spItem);
-                        });
-                        body.style.display = 'none';
-                    }
+                const body = document.getElementById(cfg.bodyId);
+                const isOpen = !!(body && body.style.display !== 'none' && body.classList.contains('stj-active-top-panel'));
+                if (isOpen) {
+                    closeTopPanel(cfg);
                 } else {
-                    // ★ その他のパネル（Wildcard, LoRA, Test）は単純な表示/非表示
-                    const expanded = body.style.display !== 'none';
-                    body.style.display = expanded ? 'none' : '';
-    
-                    // ★ 追加: パネル表示時に中身を動的構築
-                    if (!expanded) {
-                        if (btn.id === 'stj_wildcard_toggle') {
-                            renderWildcardPanel();
-                        } else if (btn.id === 'stj_lora_toggle') {
-                            renderLoraPanel();
-                        }
-                    }
+                    openTopPanel(cfg);
                 }
-
-                // ★ ボタンラベルの矢印を更新
-                const baseText = btn.textContent.replace(/\s*[▼▲]$/, '').trim();
-                const isExpanded = body.style.display !== 'none';
-                btn.textContent = baseText + (isExpanded ? ' ▲' : ' ▼');
             });
         });
 
