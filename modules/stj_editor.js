@@ -6446,7 +6446,7 @@ function _doAutoSave() {
                     width: 70.5vw !important;
                     min-width: calc(var(--exp-scale, 1) * 500px) !important;
                     z-index: 100 !important;
-                    background: #222;
+                    background: #000;
                     border: 1px solid #eee;
                     padding: calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 9px);
                     margin: 0 !important;
@@ -6463,7 +6463,7 @@ function _doAutoSave() {
                     width: 70.5vw;
                     min-width: calc(var(--exp-scale, 1) * 500px);
                     height: 100vh;
-                    background-color: #222;
+                    background-color: #000;
                     border: 1px solid #eee;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     padding: 0;
@@ -6486,7 +6486,7 @@ function _doAutoSave() {
                     gap: calc(var(--exp-scale, 1) * 0px);
                     margin: 0;
                     padding: calc(var(--exp-scale, 1) * 15px) calc(var(--exp-scale, 1) * 15px) calc(var(--exp-scale, 1) * 15px) calc(var(--exp-scale, 1) * 15px);
-                    background-color: #222;
+                    background-color: #000;
                     border-top: none;
                     border-bottom-left-radius: calc(var(--exp-scale, 1) * 0px);
                     border-bottom-right-radius: calc(var(--exp-scale, 1) * 0px);
@@ -6561,7 +6561,7 @@ function _doAutoSave() {
                     gap: calc(var(--exp-scale, 1) * 8px);
                     margin: 0 !important;
                     padding: calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 12px);
-                    background: #222;
+                    background: #000;
                     border-bottom: 1px solid #4a5568;
                     box-sizing: border-box;
                 }
@@ -6659,7 +6659,7 @@ function _doAutoSave() {
                 #stj_export_modal .stj-image-preview {
                     width: calc(var(--exp-scale, 1) * 160px) !important;
                     height: calc(var(--exp-scale, 1) * 160px) ! important;
-                    background-color: #222;
+                    background-color: #000;
                     border: 2px dashed #eee;
                     border-radius: calc(var(--exp-scale, 1) * 8px);
                     display: flex;
@@ -7703,7 +7703,7 @@ if (addBtn) {
                 style.textContent = `
                     #gallery.draggable.no-scrollbar,
                     #gallery[forchar="gallery"] {
-                        background-color: #222 !important;
+                        background-color: #000 !important;
                     }
                 `;
                 document.head.appendChild(style);
@@ -7711,7 +7711,7 @@ if (addBtn) {
         
             const galleryEl = document.getElementById('gallery');
             if (galleryEl && galleryEl.style.backgroundColor !== 'rgb(34, 34, 34)') {
-                galleryEl.style.setProperty('background-color', '#222', 'important');
+                galleryEl.style.setProperty('background-color', '#000', 'important');
             }
         }
         
