@@ -6685,9 +6685,21 @@ function _doAutoSave() {
                 #rpw-modal .rpw-header {
                     background-color: #333 !important;
                 }
+                #crl-modal {
+                  border-color: #eee;
+                }
                 #crl-modal .crl-top-header {
                   background-color: #333;
                   color: #eee;
+                }
+                #crl-modal .rpw-header {
+                  background-color: #333;
+                }
+                #crl-modal .crl-add-row {
+                  background-color: #333;
+                }
+                #crl-modal .crl-list {
+                  background-color: #111;
                 }
             `;
             document.head.appendChild(s);
