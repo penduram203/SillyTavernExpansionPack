@@ -2920,7 +2920,7 @@ function ensureCellModalInnerTextPoleStyle(modal) {
                     align-items: center !important;
                     gap: calc(var(--exp-scale, 1) * 6px);
                     padding: 0 calc(var(--exp-scale, 1) * 8px);
-                    background: #2d3748;
+                    background: #333;
                     border-bottom: 1px solid #4a5568;
                     width: 100%;
                     flex-shrink: 0;
@@ -6682,6 +6682,9 @@ function _doAutoSave() {
                 #gic-unregister-button {
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
+                #rpw-modal .rpw-header {
+                    background-color: #333 !important;
+                }                
             `;
             document.head.appendChild(s);
         }
