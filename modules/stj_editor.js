@@ -3098,9 +3098,6 @@ function ensureCellModalInnerTextPoleStyle(modal) {
                     background: rgba(255, 33, 33, 0.2);
                     color: #ffffff;
                 }
-                #rpw-modal .rpw-header {
-                    background-color: #333;
-                }
             `;
             document.head.appendChild(s);
         }
