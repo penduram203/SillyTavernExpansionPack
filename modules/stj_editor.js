@@ -6579,9 +6579,6 @@ function _doAutoSave() {
                     box-sizing: border-box;
                     white-space: nowrap;
                 }
-                #stj_export_modal #stj_top_header_bar .stj-test-toggle:hover {
-                    background: #888;
-                }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle {
                     flex: 0 0 auto;
                     width: auto;
