@@ -7210,7 +7210,7 @@ function updateBulkDeleteBanner() {
     const count = _bulkDeleteSelected.size;
     const text = count > 0
         ? _t('gic.banner.bulk_selected',
-             `一括選択中 — ${count} 枚（🗑 で削除 / ドラッグでまとめて登録）`,
+             `一括選択中 — ${count} 枚（ドラッグでまとめて登録）`,
              { count })
         : _t('gic.banner.bulk_mode', '一括選択モード — 画像クリックで選択');
     gallery.style.setProperty('--gic-bulk-banner-text', `"${text}"`);
