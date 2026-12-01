@@ -6683,7 +6683,7 @@ function _doAutoSave() {
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
                 #rpw-modal .rpw-header {
-                    background-color: #500;
+                    background-color: #700;
                 }
                 #crl-modal {
                   border-color: #eee;
@@ -6702,7 +6702,7 @@ function _doAutoSave() {
                   background-color: #111;
                 }
                 #stj_export_modal #stj_top_header_bar #stj_wildcard_toggle:hover {
-                    background: #500 !important
+                    background: #700 !important
                 }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
                     background: #888 !important
