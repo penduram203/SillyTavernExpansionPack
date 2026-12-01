@@ -6579,15 +6579,15 @@ function _doAutoSave() {
                     box-sizing: border-box;
                     white-space: nowrap;
                 }
-                #stj_export_modal #stj_top_header_bar .stj-test-toggle:hover {
-                    background: #990000;
-                }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle {
                     flex: 0 0 auto;
                     width: auto;
                     min-width: calc(var(--exp-scale, 1) * 180px);
                     margin: 0;
                     color: rgb(255, 255, 255) !important;
+                }
+                #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
+                    background: #ff7700
                 }
                 #stj_export_modal #stj_top_header_bar #stj_test_toggle {
                     width: auto;
