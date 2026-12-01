@@ -6446,11 +6446,12 @@ function _doAutoSave() {
                     width: 70.5vw !important;
                     min-width: calc(var(--exp-scale, 1) * 500px) !important;
                     z-index: 100 !important;
-                    background: #1e1e1e;
-                    border: 0;
+                    background: #222;
+                    border: 1px solid #eee;
                     padding: calc(var(--exp-scale, 1) * 4px) calc(var(--exp-scale, 1) * 9px);
                     margin: 0 !important;
                     box-sizing: border-box;
+                    box-shadow: none;
                 }
                 #stj_export_modal {
                     --stj-fixed-top-offset: calc(var(--exp-scale, 1) * 215px);
