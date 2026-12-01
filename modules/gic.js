@@ -8197,7 +8197,7 @@ function enforceGalleryGridLayout() {
         thumb.style.setProperty('transform', 'none', 'important');
         thumb.style.setProperty('overflow', 'hidden', 'important');
         thumb.style.setProperty('box-sizing', 'border-box', 'important');
-        thumb.style.setProperty('background-color', '#000', 'important');
+        thumb.style.setProperty('background-color', '#999', 'important');
         thumb.style.setProperty('opacity', '1', 'important');
     });
 
