@@ -931,6 +931,7 @@ function getCurrentCharacterName() {
         #gallery *,
         .gic-pagination-pager,
         .gic-pagination-pager * {
+            background-color: #000;
             user-select: none !important;
             -webkit-user-select: none !important;
             -moz-user-select: none !important;
