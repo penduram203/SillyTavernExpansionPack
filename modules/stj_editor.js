@@ -6704,6 +6704,9 @@ function _doAutoSave() {
                 #stj_export_modal #stj_top_header_bar #stj_wildcard_toggle:hover {
                     background: #500 !important
                 }
+                #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
+                    background: #888 !important
+                }
             `;
             document.head.appendChild(s);
         }
