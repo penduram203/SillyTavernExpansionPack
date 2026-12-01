@@ -7776,13 +7776,30 @@ function _stjCleanupDeletedRecords() {
     if (window.__stjNewEntryButtonHandlerInstalled) return;
     window.__stjNewEntryButtonHandlerInstalled = true;
 
+    function resolveNewEntryCreatingText() {
+        try {
+            if (typeof _t === 'function') {
+                return _t('stj.toast.newentrycreating', '新規エントリ作成中…');
+            }
+            if (typeof window._t === 'function') {
+                return window._t('stj.toast.newentrycreating', '新規エントリ作成中…');
+            }
+            if (typeof window.i18n?.t === 'function') {
+                return window.i18n.t('stj.toast.newentrycreating') || '新規エントリ作成中…';
+            }
+        } catch (_) {
+            // フォールバックへ進む
+        }
+        return '新規エントリ作成中…';
+    }
+    
     function showCreatingOverlay() {
         hideCreatingOverlay();
-
+    
         const overlay = document.createElement('div');
         overlay.id = 'stj-new-entry-creating-overlay';
-        overlay.textContent = _t('stj.toast.newentrycreating', '新規エントリ作成中…');
-
+        overlay.textContent = resolveNewEntryCreatingText();
+    
         Object.assign(overlay.style, {
             position: 'fixed',
             left: '50%',
@@ -7804,7 +7821,7 @@ function _stjCleanupDeletedRecords() {
             pointerEvents: 'none',
             whiteSpace: 'nowrap',
         });
-
+    
         document.body.appendChild(overlay);
     }
 
