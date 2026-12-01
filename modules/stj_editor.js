@@ -6353,14 +6353,14 @@ function _doAutoSave() {
         modal.innerHTML = `
             <div id="stj_top_header_bar" class="stj-top-header-bar">
                 <button type="button" id="stj_special_toggle" class="stj-test-toggle">${_t('stj.special.toggle_label', 'デフォルト＆サムネ')} ▼</button>
-                <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">Prompt_Wildcard2</button>
+                <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">Prompt_Wildcard234</button>
                 <button type="button" id="stj_lora_toggle" class="stj-test-toggle">LoRA</button>
                 <button type="button" id="stj_test_toggle" class="stj-test-toggle">${_t('stj.header.title', 'キーワードテスト')}</button>
             </div>
             <div id="stj_special_body" class="stj-horizontal-panel-body" style="display: none;"></div>
             <div id="stj_wildcard_body" class="stj-horizontal-panel-body" style="display: none;">
                 <!-- random_prompt_wildcard.js 側のUI要素をここに移動、あるいは新規構築 -->
-                <div class="stj-panel-placeholder" style="color:#a0aec0; padding:8px;">Prompt_Wildcard2 パネル</div>
+                <div class="stj-panel-placeholder" style="color:#a0aec0; padding:8px;">Prompt_Wildcard567 パネル</div>
             </div>
             <div id="stj_lora_body" class="stj-horizontal-panel-body" style="display: none;">
                 <!-- 推奨LoRA選択UIをここに移動、あるいは新規構築 -->
@@ -6725,7 +6725,7 @@ function _doAutoSave() {
         // ★ ヘッダーのトグルボタン一括設定
         const TOP_PANEL_CONFIGS = [
             { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
-            { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'Prompt_Wildcard2' },
+            { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'Prompt_Wildcard899' },
             { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
             { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
         ];
