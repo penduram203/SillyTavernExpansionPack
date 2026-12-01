@@ -6593,7 +6593,7 @@ function _doAutoSave() {
                     background: #5f36b3
                 }
                 #stj_export_modal #stj_top_header_bar #stj_wildcatd_toggle:hover {
-                    background: #500
+                    background: #500 !important
                 }
                 #stj_export_modal #stj_top_header_bar #stj_test_toggle {
                     width: auto;
