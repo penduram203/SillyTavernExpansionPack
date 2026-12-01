@@ -6592,6 +6592,9 @@ function _doAutoSave() {
                 #stj_export_modal #stj_top_header_bar #stj_lora_toggle:hover {
                     background: #5f36b3
                 }
+                #stj_export_modal #stj_top_header_bar #stj_wildcatd_toggle:hover {
+                    background: #500
+                }
                 #stj_export_modal #stj_top_header_bar #stj_test_toggle {
                     width: auto;
                     margin: 0px 0px 0px 42vw;
@@ -6687,9 +6690,6 @@ function _doAutoSave() {
                 }
                 #rpw-modal .rpw-header {
                     background-color: #500;
-                }
-                #rpw-modal .rpw-header:hover {
-                    background: #500;
                 }
                 #crl-modal {
                   border-color: #eee;
