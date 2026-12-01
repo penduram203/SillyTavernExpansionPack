@@ -6689,14 +6689,14 @@ function _doAutoSave() {
                   border-color: #eee;
                 }
                 #crl-modal .crl-top-header {
-                  background-color: #3a314d;
+                  background-color: #5f36b3;
                   color: #eee;
                 }
                 #crl-modal .rpw-header {
-                  background-color: #3a314d;
+                  background-color: #5f36b3;
                 }
                 #crl-modal .crl-add-row {
-                  background-color: #3a314d;
+                  background-color: #5f36b3;
                 }
                 #crl-modal .crl-list {
                   background-color: #111;
