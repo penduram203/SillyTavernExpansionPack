@@ -927,9 +927,9 @@ function getCurrentCharacterName() {
             opacity: 1 !important;
             pointer-events: auto !important;
         }
-
         #gallery,
         #gallery *,
+        .draggable no-scrollbar,
         .gic-pagination-pager,
         .gic-pagination-pager * {
             background-color: #222;
