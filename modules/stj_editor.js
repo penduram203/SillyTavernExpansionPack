@@ -6686,20 +6686,20 @@ function _doAutoSave() {
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
                 #rpw-modal .rpw-header {
-                    background-color: #333 !important;
+                    background-color: #3a295e !important;
                 }
                 #crl-modal {
                   border-color: #eee;
                 }
                 #crl-modal .crl-top-header {
-                  background-color: #333;
+                  background-color: #3a295e;
                   color: #eee;
                 }
                 #crl-modal .rpw-header {
-                  background-color: #333;
+                  background-color: #3a295e;
                 }
                 #crl-modal .crl-add-row {
-                  background-color: #333;
+                  background-color: #3a295e;
                 }
                 #crl-modal .crl-list {
                   background-color: #111;
