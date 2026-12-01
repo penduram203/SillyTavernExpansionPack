@@ -397,7 +397,7 @@
 
             // === GIC: バナー（ギャラリー上部の赤枠） ===
             'gic.banner.bulk_mode': '一括選択モード — 画像クリックで選択',
-            'gic.banner.bulk_selected': '一括選択中 — {count} 枚（🗑 で削除 / ドラッグでまとめて登録）',
+            'gic.banner.bulk_selected': '一括選択中 — {count} 枚（ドラッグでまとめて登録）',
 
             // === STJ Editor ===
             'stj.char_name_missing': 'キャラクター名が設定されていません',
