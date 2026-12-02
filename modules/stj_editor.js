@@ -2220,7 +2220,7 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     // ===== 最新のロアブックエントリ名へ同期 =====
-async function syncEditorWithLatestLorebook(charName) {
+    async function syncEditorWithLatestLorebook(charName) {
         if (!charName) return false;
         const worldName = getCharacterWorldInfoName();
         if (!worldName) return false;
@@ -2326,211 +2326,211 @@ async function syncEditorWithLatestLorebook(charName) {
     let _bundleExportTimer = null;
     let _bundleExportInFlight = false;
 
-async function exportUnifiedBundleJson(options = {}) {
-    const { silent = true, charName: explicitCharName = '' } = options;
-    const charName = explicitCharName || detectCharacterNameFromDOM();
-    if (!charName) {
-        console.warn('[STJ Editor] ❌ 一括JSON出力スキップ: キャラクター名が取得できません');
-        return { ok: false, reason: 'no_char' };
-    }
-    // ★ 通常クリック（PNG export）と同一の PNG を CharStore 経由で書き出す
-    //    （アバター PNG が取れない場合は Shift+クリックと同じ JSON にフォールバック）
-    if (window.CharStore?.exportCurrentCharacterPngToFiles) {
-        const r = await window.CharStore.exportCurrentCharacterPngToFiles({ expectedCharName: charName });
-        if (r.ok && !silent) window.GicApi?.showBottomToast?.(`キャラクターカード全体を出力しました: ${r.path}`);
-        return r;
-    }
-    if (_bundleExportInFlight) return { ok: false, reason: 'in_flight' };
-    _bundleExportInFlight = true;
+    async function exportUnifiedBundleJson(options = {}) {
+        const { silent = true, charName: explicitCharName = '' } = options;
+        const charName = explicitCharName || detectCharacterNameFromDOM();
+        if (!charName) {
+            console.warn('[STJ Editor] ❌ 一括JSON出力スキップ: キャラクター名が取得できません');
+            return { ok: false, reason: 'no_char' };
+        }
+        // ★ 通常クリック（PNG export）と同一の PNG を CharStore 経由で書き出す
+        //    （アバター PNG が取れない場合は Shift+クリックと同じ JSON にフォールバック）
+        if (window.CharStore?.exportCurrentCharacterPngToFiles) {
+            const r = await window.CharStore.exportCurrentCharacterPngToFiles({ expectedCharName: charName });
+            if (r.ok && !silent) window.GicApi?.showBottomToast?.(`キャラクターカード全体を出力しました: ${r.path}`);
+            return r;
+        }
+        if (_bundleExportInFlight) return { ok: false, reason: 'in_flight' };
+        _bundleExportInFlight = true;
+        
+        let bundlePayload = null;
     
-    let bundlePayload = null;
-
-    try {
-        console.log(`[STJ Editor] 🚀 キャラクターカード全体形式での一括JSON出力開始: charName="${charName}"`);
-        
-        const ctx = window.SillyTavern?.getContext?.();
-        const charObj = ctx?.characters?.[ctx?.characterId];
-        if (!charObj) {
-            throw new Error('キャラクターオブジェクトが見つかりません');
-        }
-
-        // 1. キャラクター基本データの複製 (V3形式に準拠)
-        const charData = charObj.data || {};
-        const charExt = charData.extensions || {};
-        
-        bundlePayload = {
-            name: charObj.name || charName,
-            description: charData.description || '',
-            personality: charData.personality || '',
-            scenario: charData.scenario || '',
-            first_mes: charData.first_mes || '',
-            mes_example: charData.mes_example || '',
-            creator_notes: charData.creator_notes || '',
-            system_prompt: charData.system_prompt || '',
-            post_history_instructions: charData.post_history_instructions || '',
-            tags: Array.isArray(charData.tags) ? [...charData.tags] : [],
-            creator: charData.creator || '',
-            character_version: charData.character_version || '',
-            alternate_greetings: Array.isArray(charData.alternate_greetings) ? [...charData.alternate_greetings] : [],
-            extensions: structuredClone(charExt),
-            character_book: {
-                name: '',
-                entries: []
-            },
-            avatar_url: charObj.avatar || '',
-            ch_name: charObj.name || charName,
-            create_date: new Date().toISOString()
-        };
-
-        // 2. ロアブック本体の取得と変換
-        const worldName = getCharacterWorldInfoName() || (window.LorebookExpansion?.getChoicesWorldName ? window.LorebookExpansion.getChoicesWorldName() : null);
-        console.log(`[STJ Editor] 📌 解決された worldName: "${worldName}"`);
-        
-        if (worldName) {
-            bundlePayload.character_book.name = worldName;
-            try {
-                window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
-            } catch (e) { /* ignore */ }
+        try {
+            console.log(`[STJ Editor] 🚀 キャラクターカード全体形式での一括JSON出力開始: charName="${charName}"`);
             
-            const rawEntries = await loadWorldInfoEntries(worldName);
-            if (rawEntries && typeof rawEntries === 'object') {
-                // SillyTavern エクスポート形式に変換
-                const positionMap = {
-                    0: 'before_char',
-                    1: 'after_char',
-                    2: 'before_example',
-                    3: 'after_example',
-                    4: 'author_note',
-                    5: 'in_depth_prompt'
-                };
-
-                bundlePayload.character_book.entries = Object.values(rawEntries).map(entry => {
-                    const uid = entry.uid !== undefined ? entry.uid : (entry.id !== undefined ? entry.id : 0);
-                    
-                    // extensions の補完 (window.world_info から最新データを取得)
-                    let ext = entry.extensions || {};
-                    const wiEntries = window.world_info?.[worldName]?.entries || {};
-                    if (Object.keys(ext).length === 0 && wiEntries[uid] && wiEntries[uid].extensions) {
-                        ext = wiEntries[uid].extensions;
-                    }
-
-                    // keys の正規化
-                    let keys = [];
-                    if (Array.isArray(entry.keys) && entry.keys.length) keys = entry.keys;
-                    else if (Array.isArray(entry.key) && entry.key.length) keys = entry.key;
-                    else if (typeof entry.keys === 'string' && entry.keys.trim()) keys = [entry.keys];
-                    else if (typeof entry.key === 'string' && entry.key.trim()) keys = [entry.key];
-
-                    // secondary_keys の正規化
-                    let secondaryKeys = [];
-                    if (Array.isArray(entry.keysecondary)) secondaryKeys = entry.keysecondary;
-                    else if (Array.isArray(entry.secondary_keys)) secondaryKeys = entry.secondary_keys;
-
-                    // position の変換
-                    let position = 'after_char';
-                    if (typeof entry.position === 'number') {
-                        position = positionMap[entry.position] || 'after_char';
-                    } else if (typeof entry.position === 'string') {
-                        position = entry.position;
-                    }
-
-                    // enabled の変換 (disable の反転)
-                    const enabled = entry.disable !== undefined ? !entry.disable : (entry.enabled !== undefined ? entry.enabled : true);
-                    
-                    // insertion_order の変換 (order から)
-                    const insertionOrder = entry.order !== undefined ? entry.order : (entry.insertion_order !== undefined ? entry.insertion_order : 100);
-
-                    return {
-                        id: uid,
-                        keys: keys,
-                        secondary_keys: secondaryKeys,
-                        comment: entry.comment || '',
-                        content: entry.content || '',
-                        constant: entry.constant !== undefined ? entry.constant : false,
-                        selective: entry.selective !== undefined ? entry.selective : false,
-                        insertion_order: insertionOrder,
-                        enabled: enabled,
-                        position: position,
-                        use_regex: entry.use_regex !== undefined ? entry.use_regex : (entry.useRegex !== undefined ? entry.useRegex : false),
-                        extensions: ext
-                    };
-                }).sort((a, b) => a.id - b.id);
+            const ctx = window.SillyTavern?.getContext?.();
+            const charObj = ctx?.characters?.[ctx?.characterId];
+            if (!charObj) {
+                throw new Error('キャラクターオブジェクトが見つかりません');
+            }
+    
+            // 1. キャラクター基本データの複製 (V3形式に準拠)
+            const charData = charObj.data || {};
+            const charExt = charData.extensions || {};
+            
+            bundlePayload = {
+                name: charObj.name || charName,
+                description: charData.description || '',
+                personality: charData.personality || '',
+                scenario: charData.scenario || '',
+                first_mes: charData.first_mes || '',
+                mes_example: charData.mes_example || '',
+                creator_notes: charData.creator_notes || '',
+                system_prompt: charData.system_prompt || '',
+                post_history_instructions: charData.post_history_instructions || '',
+                tags: Array.isArray(charData.tags) ? [...charData.tags] : [],
+                creator: charData.creator || '',
+                character_version: charData.character_version || '',
+                alternate_greetings: Array.isArray(charData.alternate_greetings) ? [...charData.alternate_greetings] : [],
+                extensions: structuredClone(charExt),
+                character_book: {
+                    name: '',
+                    entries: []
+                },
+                avatar_url: charObj.avatar || '',
+                ch_name: charObj.name || charName,
+                create_date: new Date().toISOString()
+            };
+    
+            // 2. ロアブック本体の取得と変換
+            const worldName = getCharacterWorldInfoName() || (window.LorebookExpansion?.getChoicesWorldName ? window.LorebookExpansion.getChoicesWorldName() : null);
+            console.log(`[STJ Editor] 📌 解決された worldName: "${worldName}"`);
+            
+            if (worldName) {
+                bundlePayload.character_book.name = worldName;
+                try {
+                    window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
+                } catch (e) { /* ignore */ }
                 
-                console.log(`[STJ Editor] 📚 ロアブックエントリを変換完了: ${bundlePayload.character_book.entries.length} 件`);
+                const rawEntries = await loadWorldInfoEntries(worldName);
+                if (rawEntries && typeof rawEntries === 'object') {
+                    // SillyTavern エクスポート形式に変換
+                    const positionMap = {
+                        0: 'before_char',
+                        1: 'after_char',
+                        2: 'before_example',
+                        3: 'after_example',
+                        4: 'author_note',
+                        5: 'in_depth_prompt'
+                    };
+    
+                    bundlePayload.character_book.entries = Object.values(rawEntries).map(entry => {
+                        const uid = entry.uid !== undefined ? entry.uid : (entry.id !== undefined ? entry.id : 0);
+                        
+                        // extensions の補完 (window.world_info から最新データを取得)
+                        let ext = entry.extensions || {};
+                        const wiEntries = window.world_info?.[worldName]?.entries || {};
+                        if (Object.keys(ext).length === 0 && wiEntries[uid] && wiEntries[uid].extensions) {
+                            ext = wiEntries[uid].extensions;
+                        }
+    
+                        // keys の正規化
+                        let keys = [];
+                        if (Array.isArray(entry.keys) && entry.keys.length) keys = entry.keys;
+                        else if (Array.isArray(entry.key) && entry.key.length) keys = entry.key;
+                        else if (typeof entry.keys === 'string' && entry.keys.trim()) keys = [entry.keys];
+                        else if (typeof entry.key === 'string' && entry.key.trim()) keys = [entry.key];
+    
+                        // secondary_keys の正規化
+                        let secondaryKeys = [];
+                        if (Array.isArray(entry.keysecondary)) secondaryKeys = entry.keysecondary;
+                        else if (Array.isArray(entry.secondary_keys)) secondaryKeys = entry.secondary_keys;
+    
+                        // position の変換
+                        let position = 'after_char';
+                        if (typeof entry.position === 'number') {
+                            position = positionMap[entry.position] || 'after_char';
+                        } else if (typeof entry.position === 'string') {
+                            position = entry.position;
+                        }
+    
+                        // enabled の変換 (disable の反転)
+                        const enabled = entry.disable !== undefined ? !entry.disable : (entry.enabled !== undefined ? entry.enabled : true);
+                        
+                        // insertion_order の変換 (order から)
+                        const insertionOrder = entry.order !== undefined ? entry.order : (entry.insertion_order !== undefined ? entry.insertion_order : 100);
+    
+                        return {
+                            id: uid,
+                            keys: keys,
+                            secondary_keys: secondaryKeys,
+                            comment: entry.comment || '',
+                            content: entry.content || '',
+                            constant: entry.constant !== undefined ? entry.constant : false,
+                            selective: entry.selective !== undefined ? entry.selective : false,
+                            insertion_order: insertionOrder,
+                            enabled: enabled,
+                            position: position,
+                            use_regex: entry.use_regex !== undefined ? entry.use_regex : (entry.useRegex !== undefined ? entry.useRegex : false),
+                            extensions: ext
+                        };
+                    }).sort((a, b) => a.id - b.id);
+                    
+                    console.log(`[STJ Editor] 📚 ロアブックエントリを変換完了: ${bundlePayload.character_book.entries.length} 件`);
+                }
             }
-        }
-
-        // 3. 拡張機能データの最新状態を統合
-        // ② Lorebook Expansion データ (per-world store から取得)
-        const lexFromStore = (worldName && ctx?.extensionSettings?.lorebook_expansion?.data?.[worldName])
-            ? structuredClone(ctx.extensionSettings.lorebook_expansion.data[worldName]) : {};
-        
-        // ③ JSON編集ツリー（画像マッピング）データ
-        const imageMap = structuredClone(getCurrentImageMapFromCharData(charName) || charExt.image_display_extension || {});
-        const bagState = structuredClone(charExt.image_display_bag_state || {});
-        const meta = structuredClone(charExt.image_display_extension_meta || {});
-
-        // extensions オブジェクトに統合
-        if (!bundlePayload.extensions) bundlePayload.extensions = {};
-        bundlePayload.extensions.lorebook_expansion = lexFromStore;
-        bundlePayload.extensions.image_display_extension = imageMap;
-        bundlePayload.extensions.image_display_bag_state = bagState;
-        if (Object.keys(meta).length > 0) {
-            bundlePayload.extensions.image_display_extension_meta = meta;
-        }
-        
-        // world 紐付けも確実に含める
-        if (worldName) {
-            bundlePayload.extensions.world = worldName;
-        }
-
-        // 4. ファイル出力
-        const payloadStr = JSON.stringify(bundlePayload, null, 2);
-        const asciiPart = String(charName).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
-        const nonAsciiHash = Array.from(String(charName)).reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) >>> 0), 0).toString(36);
-        const safeFileBase = asciiPart ? `${asciiPart}_${nonAsciiHash}_card` : `char_${nonAsciiHash}_card`;
-        const targetRelativePath = `${safeFileBase}.json`;
-        const base64Data = btoa(unescape(encodeURIComponent(payloadStr)));
-        const headers = typeof ctx?.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' };
+    
+            // 3. 拡張機能データの最新状態を統合
+            // ② Lorebook Expansion データ (per-world store から取得)
+            const lexFromStore = (worldName && ctx?.extensionSettings?.lorebook_expansion?.data?.[worldName])
+                ? structuredClone(ctx.extensionSettings.lorebook_expansion.data[worldName]) : {};
             
-        const res = await fetch('/api/files/upload', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ name: targetRelativePath, data: base64Data })
-        });
-        
-        if (!res.ok) {
-            const errText = await res.text().catch(() => '');
-            throw new Error(`HTTP ${res.status} ${errText}`.trim());
-        }
-        
-        console.log(`[STJ Editor] ✅ キャラクターカード全体形式のJSONを出力しました: ${targetRelativePath} (サイズ: ${(payloadStr.length / 1024).toFixed(1)} KiB, エントリ数: ${bundlePayload.character_book.entries.length})`);
-        if (!silent) window.GicApi?.showBottomToast?.(`キャラクターカード全体を出力しました: ${targetRelativePath}`);
-        return { ok: true, path: targetRelativePath };
-    } catch (err) {
-        console.warn('[STJ Editor] ❌ 一括JSON自動出力エラー:', err);
-        if (bundlePayload) {
-            try {
-                const safeCharName = String(charName).replace(/[\\/:*?"<>|]/g, '_');
-                const blob = new Blob([JSON.stringify(bundlePayload, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${safeCharName}_card.json`;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-                return { ok: true, downloaded: true, fileName: `${safeCharName}_card.json` };
-            } catch (dlErr) {
-                return { ok: false, error: String(err) };
+            // ③ JSON編集ツリー（画像マッピング）データ
+            const imageMap = structuredClone(getCurrentImageMapFromCharData(charName) || charExt.image_display_extension || {});
+            const bagState = structuredClone(charExt.image_display_bag_state || {});
+            const meta = structuredClone(charExt.image_display_extension_meta || {});
+    
+            // extensions オブジェクトに統合
+            if (!bundlePayload.extensions) bundlePayload.extensions = {};
+            bundlePayload.extensions.lorebook_expansion = lexFromStore;
+            bundlePayload.extensions.image_display_extension = imageMap;
+            bundlePayload.extensions.image_display_bag_state = bagState;
+            if (Object.keys(meta).length > 0) {
+                bundlePayload.extensions.image_display_extension_meta = meta;
             }
+            
+            // world 紐付けも確実に含める
+            if (worldName) {
+                bundlePayload.extensions.world = worldName;
+            }
+    
+            // 4. ファイル出力
+            const payloadStr = JSON.stringify(bundlePayload, null, 2);
+            const asciiPart = String(charName).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+            const nonAsciiHash = Array.from(String(charName)).reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) >>> 0), 0).toString(36);
+            const safeFileBase = asciiPart ? `${asciiPart}_${nonAsciiHash}_card` : `char_${nonAsciiHash}_card`;
+            const targetRelativePath = `${safeFileBase}.json`;
+            const base64Data = btoa(unescape(encodeURIComponent(payloadStr)));
+            const headers = typeof ctx?.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' };
+                
+            const res = await fetch('/api/files/upload', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ name: targetRelativePath, data: base64Data })
+            });
+            
+            if (!res.ok) {
+                const errText = await res.text().catch(() => '');
+                throw new Error(`HTTP ${res.status} ${errText}`.trim());
+            }
+            
+            console.log(`[STJ Editor] ✅ キャラクターカード全体形式のJSONを出力しました: ${targetRelativePath} (サイズ: ${(payloadStr.length / 1024).toFixed(1)} KiB, エントリ数: ${bundlePayload.character_book.entries.length})`);
+            if (!silent) window.GicApi?.showBottomToast?.(`キャラクターカード全体を出力しました: ${targetRelativePath}`);
+            return { ok: true, path: targetRelativePath };
+        } catch (err) {
+            console.warn('[STJ Editor] ❌ 一括JSON自動出力エラー:', err);
+            if (bundlePayload) {
+                try {
+                    const safeCharName = String(charName).replace(/[\\/:*?"<>|]/g, '_');
+                    const blob = new Blob([JSON.stringify(bundlePayload, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${safeCharName}_card.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    return { ok: true, downloaded: true, fileName: `${safeCharName}_card.json` };
+                } catch (dlErr) {
+                    return { ok: false, error: String(err) };
+                }
+            }
+            return { ok: false, error: String(err) };
+        } finally {
+            _bundleExportInFlight = false;
         }
-        return { ok: false, error: String(err) };
-    } finally {
-        _bundleExportInFlight = false;
     }
-}
 
     function scheduleUnifiedBundleExport(charName = '', delayMs = 800) {
         if (_bundleExportTimer) clearTimeout(_bundleExportTimer);
@@ -2629,163 +2629,163 @@ async function exportUnifiedBundleJson(options = {}) {
         }
     }
 
-// 1. createCellModal() 内: #stj_cell_modal_keyword_display を削除し、comment 編集欄を同じ位置へ挿入
-function ensureCellModalCommentHeaderEditor(modal) {
-    if (!modal) return null;
-
-    const kwDisplay = modal.querySelector('#stj_cell_modal_keyword_display');
-    let wrap = modal.querySelector('#stj_cell_modal_comment_wrap');
-    let textarea = wrap?.querySelector('textarea[name="comment"]');
-
-    if (!wrap) {
-        wrap = document.createElement('div');
-        wrap.id = 'stj_cell_modal_comment_wrap';
-        wrap.className = 'flex-container flex1';
-        wrap.style.cssText = 'flex:1;min-width:120px;margin:0;padding:0;align-items:center;';
-
-        textarea = document.createElement('textarea');
-        textarea.className = 'text_pole';
-        textarea.setAttribute('rows', '1');
-        textarea.setAttribute('name', 'comment');
-        textarea.setAttribute('data-i18n', '[placeholder]Entry Title/Memo');
-        textarea.setAttribute('placeholder', 'エントリータイトル/メモ');
-        textarea.setAttribute(
-            'style',
-            'width: 100%; font-size: 25px; min-height: 0px; resize: none; line-height: 1.3;'
-        );
-
-        wrap.appendChild(textarea);
-
-        if (kwDisplay && kwDisplay.parentElement) {
-            kwDisplay.parentElement.replaceChild(wrap, kwDisplay);
+    // 1. createCellModal() 内: #stj_cell_modal_keyword_display を削除し、comment 編集欄を同じ位置へ挿入
+    function ensureCellModalCommentHeaderEditor(modal) {
+        if (!modal) return null;
+    
+        const kwDisplay = modal.querySelector('#stj_cell_modal_keyword_display');
+        let wrap = modal.querySelector('#stj_cell_modal_comment_wrap');
+        let textarea = wrap?.querySelector('textarea[name="comment"]');
+    
+        if (!wrap) {
+            wrap = document.createElement('div');
+            wrap.id = 'stj_cell_modal_comment_wrap';
+            wrap.className = 'flex-container flex1';
+            wrap.style.cssText = 'flex:1;min-width:120px;margin:0;padding:0;align-items:center;';
+    
+            textarea = document.createElement('textarea');
+            textarea.className = 'text_pole';
+            textarea.setAttribute('rows', '1');
+            textarea.setAttribute('name', 'comment');
+            textarea.setAttribute('data-i18n', '[placeholder]Entry Title/Memo');
+            textarea.setAttribute('placeholder', 'エントリータイトル/メモ');
+            textarea.setAttribute(
+                'style',
+                'width: 100%; font-size: 25px; min-height: 0px; resize: none; line-height: 1.3;'
+            );
+    
+            wrap.appendChild(textarea);
+    
+            if (kwDisplay && kwDisplay.parentElement) {
+                kwDisplay.parentElement.replaceChild(wrap, kwDisplay);
+            } else {
+                const header =
+                    modal.querySelector('.stj-cell-modal-header, .stj_cell_modal_header, .modal-header') ||
+                    modal.firstElementChild;
+                const cancelBtn = modal.querySelector('#stj_cell_modal_cancel');
+                if (header && cancelBtn && cancelBtn.parentElement === header) {
+                    cancelBtn.insertAdjacentElement('afterend', wrap);
+                } else if (header) {
+                    header.appendChild(wrap);
+                }
+            }
         } else {
-            const header =
-                modal.querySelector('.stj-cell-modal-header, .stj_cell_modal_header, .modal-header') ||
-                modal.firstElementChild;
-            const cancelBtn = modal.querySelector('#stj_cell_modal_cancel');
-            if (header && cancelBtn && cancelBtn.parentElement === header) {
-                cancelBtn.insertAdjacentElement('afterend', wrap);
-            } else if (header) {
-                header.appendChild(wrap);
-            }
+            if (kwDisplay) kwDisplay.remove();
+            textarea.className = 'text_pole';
+            textarea.setAttribute('rows', '1');
+            textarea.setAttribute('name', 'comment');
+            textarea.setAttribute('data-i18n', '[placeholder]Entry Title/Memo');
+            textarea.setAttribute('placeholder', 'エントリータイトル/メモ');
+            textarea.setAttribute(
+                'style',
+                'width: 100%; font-size: 25px; min-height: 0px; resize: none; line-height: 1.3;'
+            );
         }
-    } else {
-        if (kwDisplay) kwDisplay.remove();
-        textarea.className = 'text_pole';
-        textarea.setAttribute('rows', '1');
-        textarea.setAttribute('name', 'comment');
-        textarea.setAttribute('data-i18n', '[placeholder]Entry Title/Memo');
-        textarea.setAttribute('placeholder', 'エントリータイトル/メモ');
-        textarea.setAttribute(
-            'style',
-            'width: 100%; font-size: 25px; min-height: 0px; resize: none; line-height: 1.3;'
-        );
+    
+        return textarea;
     }
-
-    return textarea;
-}
-
-// 2. 入力内容をロアブックエントリの「名前(comment)」と「キーワード(key/keys)」へ同期
-function syncModalCommentToLorebookEntry(modal, cell, rawValue) {
-    const newValue = String(rawValue ?? '').trim();
-    const entryHostEl = modal?.querySelector('#stj_cell_modal_entry_host');
-    const entryEl =
-        entryHostEl?.querySelector('.world_entry[uid]') ||
-        entryHostEl?._movedEntryEl ||
-        null;
-
-    if (entryEl) {
-        const commentField = entryEl.querySelector(
-            'input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea'
-        );
-        if (commentField && commentField.value !== newValue) {
-            commentField.value = newValue;
-            commentField.dispatchEvent(new Event('input', { bubbles: true }));
-            commentField.dispatchEvent(new Event('change', { bubbles: true }));
-            if (window.$) {
-                try { window.$(commentField).trigger('input').trigger('change'); } catch (_) {}
-            }
-        }
-
-        const keyFields = Array.from(entryEl.querySelectorAll(
-            'textarea[name="key"], textarea[name="keys"], input[name="key"], input[name="keys"]'
-        ));
-        for (const kf of keyFields) {
-            if (kf.value !== newValue) {
-                kf.value = newValue;
-                kf.dispatchEvent(new Event('input', { bubbles: true }));
-                kf.dispatchEvent(new Event('change', { bubbles: true }));
+    
+    // 2. 入力内容をロアブックエントリの「名前(comment)」と「キーワード(key/keys)」へ同期
+    function syncModalCommentToLorebookEntry(modal, cell, rawValue) {
+        const newValue = String(rawValue ?? '').trim();
+        const entryHostEl = modal?.querySelector('#stj_cell_modal_entry_host');
+        const entryEl =
+            entryHostEl?.querySelector('.world_entry[uid]') ||
+            entryHostEl?._movedEntryEl ||
+            null;
+    
+        if (entryEl) {
+            const commentField = entryEl.querySelector(
+                'input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea'
+            );
+            if (commentField && commentField.value !== newValue) {
+                commentField.value = newValue;
+                commentField.dispatchEvent(new Event('input', { bubbles: true }));
+                commentField.dispatchEvent(new Event('change', { bubbles: true }));
                 if (window.$) {
-                    try { window.$(kf).trigger('input').trigger('change'); } catch (_) {}
+                    try { window.$(commentField).trigger('input').trigger('change'); } catch (_) {}
+                }
+            }
+    
+            const keyFields = Array.from(entryEl.querySelectorAll(
+                'textarea[name="key"], textarea[name="keys"], input[name="key"], input[name="keys"]'
+            ));
+            for (const kf of keyFields) {
+                if (kf.value !== newValue) {
+                    kf.value = newValue;
+                    kf.dispatchEvent(new Event('input', { bubbles: true }));
+                    kf.dispatchEvent(new Event('change', { bubbles: true }));
+                    if (window.$) {
+                        try { window.$(kf).trigger('input').trigger('change'); } catch (_) {}
+                    }
                 }
             }
         }
-    }
-
-    if (cell) {
-        const oldKw = (getCellKeyword(cell) || '').trim();
-        cell.dataset.keyword = newValue;
-        cell.setAttribute('data-keyword', newValue);
-
-        const labelTargets = cell.querySelectorAll(
-            '.stj-cell-keyword, .stj-node-title, .stj-cell-title, [data-role="keyword"]'
-        );
-        if (labelTargets.length > 0) {
-            labelTargets.forEach((el) => {
-                if (el.children.length === 0) el.textContent = newValue;
-            });
-        } else if (cell.children.length === 0) {
-            cell.textContent = newValue;
+    
+        if (cell) {
+            const oldKw = (getCellKeyword(cell) || '').trim();
+            cell.dataset.keyword = newValue;
+            cell.setAttribute('data-keyword', newValue);
+    
+            const labelTargets = cell.querySelectorAll(
+                '.stj-cell-keyword, .stj-node-title, .stj-cell-title, [data-role="keyword"]'
+            );
+            if (labelTargets.length > 0) {
+                labelTargets.forEach((el) => {
+                    if (el.children.length === 0) el.textContent = newValue;
+                });
+            } else if (cell.children.length === 0) {
+                cell.textContent = newValue;
+            }
+    
+            const uid = getCellUid(cell);
+            const worldName = getCharacterWorldInfoName();
+            if (worldName && uid && oldKw && newValue && oldKw !== newValue && window.LorebookExpansion) {
+                try {
+                    const prevData = window.LorebookExpansion.getDataFor(worldName, uid, { comment: oldKw, keys: [oldKw] });
+                    const hasMeaningfulData =
+                        Boolean(prevData?.img_prompt) ||
+                        Boolean(prevData?.negative_prompt) ||
+                        (Array.isArray(prevData?.choices) && prevData.choices.length > 0) ||
+                        (Array.isArray(prevData?.variables) && prevData.variables.length > 0);
+                    if (hasMeaningfulData) {
+                        window.LorebookExpansion.setDataFor(worldName, uid, { comment: newValue, keys: [newValue] }, prevData);
+                    }
+                } catch (_) {}
+            }
         }
-
-        const uid = getCellUid(cell);
-        const worldName = getCharacterWorldInfoName();
-        if (worldName && uid && oldKw && newValue && oldKw !== newValue && window.LorebookExpansion) {
-            try {
-                const prevData = window.LorebookExpansion.getDataFor(worldName, uid, { comment: oldKw, keys: [oldKw] });
-                const hasMeaningfulData =
-                    Boolean(prevData?.img_prompt) ||
-                    Boolean(prevData?.negative_prompt) ||
-                    (Array.isArray(prevData?.choices) && prevData.choices.length > 0) ||
-                    (Array.isArray(prevData?.variables) && prevData.variables.length > 0);
-                if (hasMeaningfulData) {
-                    window.LorebookExpansion.setDataFor(worldName, uid, { comment: newValue, keys: [newValue] }, prevData);
-                }
-            } catch (_) {}
+    }
+    
+    // 3. モーダルを開く際（openCellModal 内）に初期値をセットし、入力イベントをバインド
+    function bindCellModalCommentEditor(modal, cell) {
+        const textarea = ensureCellModalCommentHeaderEditor(modal);
+        if (!textarea) return;
+    
+        const entryHostEl = modal.querySelector('#stj_cell_modal_entry_host');
+        const entryEl =
+            entryHostEl?.querySelector('.world_entry[uid]') ||
+            entryHostEl?._movedEntryEl ||
+            null;
+        const entryCommentVal = entryEl?.querySelector(
+            'input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea'
+        )?.value;
+    
+        const initialValue = (entryCommentVal ?? getCellKeyword(cell) ?? '').trim();
+        textarea.value = initialValue;
+    
+        if (textarea._stjCommentInputHandler) {
+            textarea.removeEventListener('input', textarea._stjCommentInputHandler);
+            textarea.removeEventListener('change', textarea._stjCommentInputHandler);
         }
+    
+        const onEdit = () => {
+            syncModalCommentToLorebookEntry(modal, cell, textarea.value);
+        };
+    
+        textarea._stjCommentInputHandler = onEdit;
+        textarea.addEventListener('input', onEdit);
+        textarea.addEventListener('change', onEdit);
     }
-}
-
-// 3. モーダルを開く際（openCellModal 内）に初期値をセットし、入力イベントをバインド
-function bindCellModalCommentEditor(modal, cell) {
-    const textarea = ensureCellModalCommentHeaderEditor(modal);
-    if (!textarea) return;
-
-    const entryHostEl = modal.querySelector('#stj_cell_modal_entry_host');
-    const entryEl =
-        entryHostEl?.querySelector('.world_entry[uid]') ||
-        entryHostEl?._movedEntryEl ||
-        null;
-    const entryCommentVal = entryEl?.querySelector(
-        'input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea'
-    )?.value;
-
-    const initialValue = (entryCommentVal ?? getCellKeyword(cell) ?? '').trim();
-    textarea.value = initialValue;
-
-    if (textarea._stjCommentInputHandler) {
-        textarea.removeEventListener('input', textarea._stjCommentInputHandler);
-        textarea.removeEventListener('change', textarea._stjCommentInputHandler);
-    }
-
-    const onEdit = () => {
-        syncModalCommentToLorebookEntry(modal, cell, textarea.value);
-    };
-
-    textarea._stjCommentInputHandler = onEdit;
-    textarea.addEventListener('input', onEdit);
-    textarea.addEventListener('change', onEdit);
-}
 
 function ensureCellModalInnerTextPoleStyle(modal) {
     if (!modal) return;
@@ -3115,375 +3115,375 @@ function ensureCellModalInnerTextPoleStyle(modal) {
 
 
 
-modal.querySelector('#stj_cell_modal_delete').addEventListener('click', async (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-
-    if (!currentModalCell || !currentCellModal) return;
-
-    const cell = currentModalCell;
-    const uid = getCellUid(cell);
-    const kw = getCellKeyword(cell).trim();
-    const worldName = getCharacterWorldInfoName();
-
-    if (!worldName || !uid) {
-        window.toastr?.warning?.(_t('stj.delete.missing_info', 'エントリ情報が取得できません'));
-        return;
-    }
-
-    const deleteButton = e.currentTarget;
-    if (deleteButton.dataset.deleting === 'true') return;
-    deleteButton.dataset.deleting = 'true';
-
-    // 「新規エントリ作成中…」の要素を探して位置・サイズ・フォント等を完全同期するヘルパー
-    const findCreatingOverlayTemplate = () => {
-        const byIdOrClass = document.querySelector(
-            '#stj_creating_overlay, #stj_create_overlay, .stj-creating-overlay, .stj_creating_overlay'
-        );
-        if (byIdOrClass) return byIdOrClass;
-
-        const allEls = Array.from(document.querySelectorAll('div, span, p, section'));
-        for (const el of allEls) {
-            if (el.id === 'stj_deleting_overlay') continue;
-            if (el.children.length > 2) continue;
-            const txt = (el.textContent || '').trim();
-            if (txt.includes('新規エントリ作成中')) {
-                return el;
-            }
+    modal.querySelector('#stj_cell_modal_delete').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+    
+        if (!currentModalCell || !currentCellModal) return;
+    
+        const cell = currentModalCell;
+        const uid = getCellUid(cell);
+        const kw = getCellKeyword(cell).trim();
+        const worldName = getCharacterWorldInfoName();
+    
+        if (!worldName || !uid) {
+            window.toastr?.warning?.(_t('stj.delete.missing_info', 'エントリ情報が取得できません'));
+            return;
         }
-        return null;
-    };
-
-    const showDeletingOverlay = () => {
-        let overlay = document.getElementById('stj_deleting_overlay');
-        if (!overlay) {
-            overlay = document.createElement('div');
-            overlay.id = 'stj_deleting_overlay';
-            overlay.setAttribute('role', 'status');
-            overlay.setAttribute('aria-live', 'assertive');
-            document.body.appendChild(overlay);
-        }
-
-        const tpl = findCreatingOverlayTemplate();
-        if (tpl) {
-            const cs = window.getComputedStyle(tpl);
-            const rect = tpl.getBoundingClientRect();
-            const propsToCopy = [
-                'position', 'top', 'left', 'right', 'bottom',
-                'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
-                'margin', 'padding', 'border', 'borderRadius',
-                'background', 'backgroundColor', 'backdropFilter', 'boxShadow',
-                'color', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
-                'lineHeight', 'letterSpacing', 'textAlign',
-                'display', 'flexDirection', 'alignItems', 'justifyContent', 'gap',
-                'pointerEvents', 'userSelect', 'cursor',
-            ];
-            for (const prop of propsToCopy) {
-                const val = cs[prop];
-                if (val && val !== '' && val !== 'none' && val !== 'auto') {
-                    overlay.style[prop] = val;
-                } else if (prop === 'pointerEvents' || prop === 'display') {
-                    overlay.style[prop] = val;
+    
+        const deleteButton = e.currentTarget;
+        if (deleteButton.dataset.deleting === 'true') return;
+        deleteButton.dataset.deleting = 'true';
+    
+        // 「新規エントリ作成中…」の要素を探して位置・サイズ・フォント等を完全同期するヘルパー
+        const findCreatingOverlayTemplate = () => {
+            const byIdOrClass = document.querySelector(
+                '#stj_creating_overlay, #stj_create_overlay, .stj-creating-overlay, .stj_creating_overlay'
+            );
+            if (byIdOrClass) return byIdOrClass;
+    
+            const allEls = Array.from(document.querySelectorAll('div, span, p, section'));
+            for (const el of allEls) {
+                if (el.id === 'stj_deleting_overlay') continue;
+                if (el.children.length > 2) continue;
+                const txt = (el.textContent || '').trim();
+                if (txt.includes('新規エントリ作成中')) {
+                    return el;
                 }
             }
-            // 「新規エントリ作成中…」が非表示状態でも表示できるよう最低限の可視化を保証
-            if (cs.display === 'none' || !cs.display) {
-                overlay.style.display = 'flex';
-                overlay.style.alignItems = cs.alignItems && cs.alignItems !== 'normal' ? cs.alignItems : 'center';
-                overlay.style.justifyContent = cs.justifyContent && cs.justifyContent !== 'normal' ? cs.justifyContent : 'center';
-            }
-            if (!cs.position || cs.position === 'static') {
-                overlay.style.position = 'fixed';
-                overlay.style.inset = '0';
-            }
-            if (rect.width > 0 && rect.height > 0 && cs.position !== 'fixed') {
-                overlay.style.width = `${Math.round(rect.width)}px`;
-                overlay.style.height = `${Math.round(rect.height)}px`;
-            }
-            const tplZ = parseInt(cs.zIndex, 10);
-            overlay.style.zIndex = String(Number.isFinite(tplZ) ? Math.max(tplZ, 2147483000) : 2147483000);
-        } else {
-            // テンプレート未発見時のフォールバック（全画面操作ブロック＋中央表示）
-            overlay.style.cssText = [
-                'position: fixed',
-                'inset: 0',
-                'width: 100vw',
-                'height: 100vh',
-                'z-index: 2147483000',
-                'display: flex',
-                'align-items: center',
-                'justify-content: center',
-                'background: rgba(0, 0, 0, 0.45)',
-                'color: #ffffff',
-                'font-size: 16px',
-                'font-weight: 600',
-                'pointer-events: auto',
-                'user-select: none',
-            ].join(';');
-        }
-
-        // 操作を確実にブロック
-        overlay.style.pointerEvents = 'auto';
-        overlay.textContent = _t('stj.delete.in_progress', 'エントリ削除中…');
-
-        // オーバーレイ表示中のキー・マウス操作を遮断
-        const blockEvent = (ev) => {
-            if (!document.getElementById('stj_deleting_overlay')) return;
-            ev.stopPropagation();
-            ev.preventDefault();
+            return null;
         };
-        if (!overlay._stjBlockersAttached) {
-            overlay._stjBlockersAttached = true;
-            ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((evtName) => {
-                overlay.addEventListener(evtName, blockEvent, { capture: true });
-            });
-            const keyBlocker = (ev) => {
+    
+        const showDeletingOverlay = () => {
+            let overlay = document.getElementById('stj_deleting_overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'stj_deleting_overlay';
+                overlay.setAttribute('role', 'status');
+                overlay.setAttribute('aria-live', 'assertive');
+                document.body.appendChild(overlay);
+            }
+    
+            const tpl = findCreatingOverlayTemplate();
+            if (tpl) {
+                const cs = window.getComputedStyle(tpl);
+                const rect = tpl.getBoundingClientRect();
+                const propsToCopy = [
+                    'position', 'top', 'left', 'right', 'bottom',
+                    'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+                    'margin', 'padding', 'border', 'borderRadius',
+                    'background', 'backgroundColor', 'backdropFilter', 'boxShadow',
+                    'color', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
+                    'lineHeight', 'letterSpacing', 'textAlign',
+                    'display', 'flexDirection', 'alignItems', 'justifyContent', 'gap',
+                    'pointerEvents', 'userSelect', 'cursor',
+                ];
+                for (const prop of propsToCopy) {
+                    const val = cs[prop];
+                    if (val && val !== '' && val !== 'none' && val !== 'auto') {
+                        overlay.style[prop] = val;
+                    } else if (prop === 'pointerEvents' || prop === 'display') {
+                        overlay.style[prop] = val;
+                    }
+                }
+                // 「新規エントリ作成中…」が非表示状態でも表示できるよう最低限の可視化を保証
+                if (cs.display === 'none' || !cs.display) {
+                    overlay.style.display = 'flex';
+                    overlay.style.alignItems = cs.alignItems && cs.alignItems !== 'normal' ? cs.alignItems : 'center';
+                    overlay.style.justifyContent = cs.justifyContent && cs.justifyContent !== 'normal' ? cs.justifyContent : 'center';
+                }
+                if (!cs.position || cs.position === 'static') {
+                    overlay.style.position = 'fixed';
+                    overlay.style.inset = '0';
+                }
+                if (rect.width > 0 && rect.height > 0 && cs.position !== 'fixed') {
+                    overlay.style.width = `${Math.round(rect.width)}px`;
+                    overlay.style.height = `${Math.round(rect.height)}px`;
+                }
+                const tplZ = parseInt(cs.zIndex, 10);
+                overlay.style.zIndex = String(Number.isFinite(tplZ) ? Math.max(tplZ, 2147483000) : 2147483000);
+            } else {
+                // テンプレート未発見時のフォールバック（全画面操作ブロック＋中央表示）
+                overlay.style.cssText = [
+                    'position: fixed',
+                    'inset: 0',
+                    'width: 100vw',
+                    'height: 100vh',
+                    'z-index: 2147483000',
+                    'display: flex',
+                    'align-items: center',
+                    'justify-content: center',
+                    'background: rgba(0, 0, 0, 0.45)',
+                    'color: #ffffff',
+                    'font-size: 16px',
+                    'font-weight: 600',
+                    'pointer-events: auto',
+                    'user-select: none',
+                ].join(';');
+            }
+    
+            // 操作を確実にブロック
+            overlay.style.pointerEvents = 'auto';
+            overlay.textContent = _t('stj.delete.in_progress', 'エントリ削除中…');
+    
+            // オーバーレイ表示中のキー・マウス操作を遮断
+            const blockEvent = (ev) => {
                 if (!document.getElementById('stj_deleting_overlay')) return;
                 ev.stopPropagation();
                 ev.preventDefault();
             };
-            overlay._stjKeyBlocker = keyBlocker;
-            document.addEventListener('keydown', keyBlocker, { capture: true });
-        }
-    };
-
-    const hideDeletingOverlay = () => {
-        const overlay = document.getElementById('stj_deleting_overlay');
-        if (!overlay) return;
-        if (overlay._stjKeyBlocker) {
-            document.removeEventListener('keydown', overlay._stjKeyBlocker, { capture: true });
-        }
-        overlay.remove();
-    };
-
-    // JSON編集ツリーから該当セルが消える瞬間を待つ
-    const waitUntilCellRemovedFromTree = (targetCell, targetUid, targetKw, timeoutMs = 6000) => new Promise((resolve) => {
-        const isCellGone = () => {
-            const treeRoot = document.querySelector('#stj_export_modal') || document.body;
-            if (targetCell && targetCell.isConnected && treeRoot.contains(targetCell)) {
-                return false;
-            }
-            if (targetUid) {
-                const byUid = treeRoot.querySelector(`[data-uid="${CSS.escape(String(targetUid))}"]`);
-                if (byUid && byUid.isConnected) return false;
-            }
-            if (targetKw) {
-                const cells = Array.from(treeRoot.querySelectorAll('.stj-tree-cell, [data-keyword]'));
-                const matched = cells.some((c) => {
-                    if (!c.isConnected) return false;
-                    const cKw = (c.dataset?.keyword || c.textContent || '').trim();
-                    return cKw === targetKw;
+            if (!overlay._stjBlockersAttached) {
+                overlay._stjBlockersAttached = true;
+                ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((evtName) => {
+                    overlay.addEventListener(evtName, blockEvent, { capture: true });
                 });
-                if (matched) return false;
+                const keyBlocker = (ev) => {
+                    if (!document.getElementById('stj_deleting_overlay')) return;
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                };
+                overlay._stjKeyBlocker = keyBlocker;
+                document.addEventListener('keydown', keyBlocker, { capture: true });
             }
-            return true;
         };
-
-        if (isCellGone()) {
-            resolve(true);
-            return;
-        }
-
-        let done = false;
-        const finish = (val) => {
-            if (done) return;
-            done = true;
-            observer.disconnect();
-            clearInterval(poll);
-            clearTimeout(timer);
-            resolve(val);
+    
+        const hideDeletingOverlay = () => {
+            const overlay = document.getElementById('stj_deleting_overlay');
+            if (!overlay) return;
+            if (overlay._stjKeyBlocker) {
+                document.removeEventListener('keydown', overlay._stjKeyBlocker, { capture: true });
+            }
+            overlay.remove();
         };
-
-        const observer = new MutationObserver(() => {
-            if (isCellGone()) finish(true);
-        });
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['class', 'style', 'data-uid', 'data-keyword'],
-        });
-
-        const poll = setInterval(() => {
-            if (isCellGone()) finish(true);
-        }, 30);
-
-        const timer = setTimeout(() => {
-            finish(isCellGone());
-        }, timeoutMs);
-    });
-
-    const askCustomConfirm = () => new Promise((resolve) => {
-        showDeleteConfirmDialog(
-            _t(
-                'stj.confirm.delete_entry_msg',
-                'この世界情報エントリを削除しますか？\n（「はい」を押すと確認後に削除を実行します）'
-            ),
-            () => resolve(true),
-            () => resolve(false)
-        );
-    });
-
-    const findOfficialOkButton = () => {
-        const candidates = Array.from(document.querySelectorAll(
-            '#dialogue_popup_ok, .popup-button-ok, button.ok, [data-result="ok"], .swal2-confirm'
-        ));
-        for (const btn of candidates) {
-            if (!btn || btn.disabled) continue;
-            if (btn.closest('#stj_confirm_dialog') || btn.closest('#stj_cell_modal') || btn.closest('#stj_export_modal')) {
-                continue;
-            }
-            const rect = btn.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) continue;
-            const cs = window.getComputedStyle(btn);
-            if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) {
-                continue;
-            }
-            return btn;
-        }
-        return null;
-    };
-
-    const hasVisibleOfficialDialog = () => {
-        const nodes = Array.from(document.querySelectorAll(
-            '#dialogue_popup, .popup, dialog[open], [role="dialog"]'
-        ));
-        return nodes.some((el) => {
-            if (!el || el.id === 'stj_confirm_dialog' || el.id === 'stj_cell_modal' || el.id === 'stj_export_modal') {
-                return false;
-            }
-            if (el.closest('#stj_confirm_dialog') || el.closest('#stj_cell_modal')) {
-                return false;
-            }
-            const rect = el.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) return false;
-            const cs = window.getComputedStyle(el);
-            return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
-        });
-    };
-
-    const pressOkButton = (btn) => {
-        if (!btn) return;
-        try { btn.focus({ preventScroll: true }); } catch (_) {}
-        try { btn.click(); } catch (_) {}
-        if (window.$) {
-            try { window.$(btn).trigger('click'); } catch (_) {}
-        }
-    };
-
-    const waitAndAutoConfirmOfficialDialog = (timeoutMs = 5000) => new Promise((resolve) => {
-        let settled = false;
-        let clicked = false;
-        let pollTimer = null;
-        let timeoutId = null;
-        let observer = null;
-
-        const finish = (result) => {
-            if (settled) return;
-            settled = true;
-            if (observer) {
-                try { observer.disconnect(); } catch (_) {}
-            }
-            if (pollTimer) clearInterval(pollTimer);
-            if (timeoutId) clearTimeout(timeoutId);
-            resolve(result);
-        };
-
-        const tick = () => {
-            if (settled) return;
-            const visible = hasVisibleOfficialDialog();
-            if (clicked && !visible) {
-                finish(true);
+    
+        // JSON編集ツリーから該当セルが消える瞬間を待つ
+        const waitUntilCellRemovedFromTree = (targetCell, targetUid, targetKw, timeoutMs = 6000) => new Promise((resolve) => {
+            const isCellGone = () => {
+                const treeRoot = document.querySelector('#stj_export_modal') || document.body;
+                if (targetCell && targetCell.isConnected && treeRoot.contains(targetCell)) {
+                    return false;
+                }
+                if (targetUid) {
+                    const byUid = treeRoot.querySelector(`[data-uid="${CSS.escape(String(targetUid))}"]`);
+                    if (byUid && byUid.isConnected) return false;
+                }
+                if (targetKw) {
+                    const cells = Array.from(treeRoot.querySelectorAll('.stj-tree-cell, [data-keyword]'));
+                    const matched = cells.some((c) => {
+                        if (!c.isConnected) return false;
+                        const cKw = (c.dataset?.keyword || c.textContent || '').trim();
+                        return cKw === targetKw;
+                    });
+                    if (matched) return false;
+                }
+                return true;
+            };
+    
+            if (isCellGone()) {
+                resolve(true);
                 return;
             }
-            const okBtn = findOfficialOkButton();
-            if (okBtn) {
-                clicked = true;
-                pressOkButton(okBtn);
+    
+            let done = false;
+            const finish = (val) => {
+                if (done) return;
+                done = true;
+                observer.disconnect();
+                clearInterval(poll);
+                clearTimeout(timer);
+                resolve(val);
+            };
+    
+            const observer = new MutationObserver(() => {
+                if (isCellGone()) finish(true);
+            });
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style', 'data-uid', 'data-keyword'],
+            });
+    
+            const poll = setInterval(() => {
+                if (isCellGone()) finish(true);
+            }, 30);
+    
+            const timer = setTimeout(() => {
+                finish(isCellGone());
+            }, timeoutMs);
+        });
+    
+        const askCustomConfirm = () => new Promise((resolve) => {
+            showDeleteConfirmDialog(
+                _t(
+                    'stj.confirm.delete_entry_msg',
+                    'この世界情報エントリを削除しますか？\n（「はい」を押すと確認後に削除を実行します）'
+                ),
+                () => resolve(true),
+                () => resolve(false)
+            );
+        });
+    
+        const findOfficialOkButton = () => {
+            const candidates = Array.from(document.querySelectorAll(
+                '#dialogue_popup_ok, .popup-button-ok, button.ok, [data-result="ok"], .swal2-confirm'
+            ));
+            for (const btn of candidates) {
+                if (!btn || btn.disabled) continue;
+                if (btn.closest('#stj_confirm_dialog') || btn.closest('#stj_cell_modal') || btn.closest('#stj_export_modal')) {
+                    continue;
+                }
+                const rect = btn.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                const cs = window.getComputedStyle(btn);
+                if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) {
+                    continue;
+                }
+                return btn;
+            }
+            return null;
+        };
+    
+        const hasVisibleOfficialDialog = () => {
+            const nodes = Array.from(document.querySelectorAll(
+                '#dialogue_popup, .popup, dialog[open], [role="dialog"]'
+            ));
+            return nodes.some((el) => {
+                if (!el || el.id === 'stj_confirm_dialog' || el.id === 'stj_cell_modal' || el.id === 'stj_export_modal') {
+                    return false;
+                }
+                if (el.closest('#stj_confirm_dialog') || el.closest('#stj_cell_modal')) {
+                    return false;
+                }
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) return false;
+                const cs = window.getComputedStyle(el);
+                return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
+            });
+        };
+    
+        const pressOkButton = (btn) => {
+            if (!btn) return;
+            try { btn.focus({ preventScroll: true }); } catch (_) {}
+            try { btn.click(); } catch (_) {}
+            if (window.$) {
+                try { window.$(btn).trigger('click'); } catch (_) {}
             }
         };
-
-        observer = new MutationObserver(() => tick());
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['class', 'style', 'open', 'hidden', 'disabled'],
+    
+        const waitAndAutoConfirmOfficialDialog = (timeoutMs = 5000) => new Promise((resolve) => {
+            let settled = false;
+            let clicked = false;
+            let pollTimer = null;
+            let timeoutId = null;
+            let observer = null;
+    
+            const finish = (result) => {
+                if (settled) return;
+                settled = true;
+                if (observer) {
+                    try { observer.disconnect(); } catch (_) {}
+                }
+                if (pollTimer) clearInterval(pollTimer);
+                if (timeoutId) clearTimeout(timeoutId);
+                resolve(result);
+            };
+    
+            const tick = () => {
+                if (settled) return;
+                const visible = hasVisibleOfficialDialog();
+                if (clicked && !visible) {
+                    finish(true);
+                    return;
+                }
+                const okBtn = findOfficialOkButton();
+                if (okBtn) {
+                    clicked = true;
+                    pressOkButton(okBtn);
+                }
+            };
+    
+            observer = new MutationObserver(() => tick());
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style', 'open', 'hidden', 'disabled'],
+            });
+    
+            pollTimer = setInterval(tick, 20);
+            timeoutId = setTimeout(() => finish(clicked), timeoutMs);
+            tick();
         });
-
-        pollTimer = setInterval(tick, 20);
-        timeoutId = setTimeout(() => finish(clicked), timeoutMs);
-        tick();
-    });
-
-    try {
-        // ① 最初の削除確認ダイアログで「はい」が選ばれたら即座に「エントリ削除中…」を表示して操作不能化
-        const confirmed = await askCustomConfirm();
-        if (!confirmed) return;
-
-        showDeletingOverlay();
-
-        const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-        const officialDeleteBtn =
-            entryHostEl?.querySelector('.delete_entry_button') ||
-            entryHostEl?._movedEntryEl?.querySelector('.delete_entry_button') ||
-            document.querySelector(`#world_popup .world_entry[uid="${escapeCssAttrValue(uid)}"] .delete_entry_button`);
-
-        // ② 公式ダイアログ自動確定・クローズ待機
-        const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
-
-        if (officialDeleteBtn) {
-            officialDeleteBtn.click();
-            if (window.$) {
-                try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
+    
+        try {
+            // ① 最初の削除確認ダイアログで「はい」が選ばれたら即座に「エントリ削除中…」を表示して操作不能化
+            const confirmed = await askCustomConfirm();
+            if (!confirmed) return;
+    
+            showDeletingOverlay();
+    
+            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+            const officialDeleteBtn =
+                entryHostEl?.querySelector('.delete_entry_button') ||
+                entryHostEl?._movedEntryEl?.querySelector('.delete_entry_button') ||
+                document.querySelector(`#world_popup .world_entry[uid="${escapeCssAttrValue(uid)}"] .delete_entry_button`);
+    
+            // ② 公式ダイアログ自動確定・クローズ待機
+            const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
+    
+            if (officialDeleteBtn) {
+                officialDeleteBtn.click();
+                if (window.$) {
+                    try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
+                }
             }
+    
+            const passed = await officialPromise;
+            if (!passed && typeof stjDeleteWorldEntryDirect === 'function') {
+                await stjDeleteWorldEntryDirect(uid, kw);
+            }
+    
+            await new Promise((r) => setTimeout(r, 200));
+            if (kw) _explicitlyDeletedKeys.add(kw);
+    
+            if (entryHostEl) {
+                delete entryHostEl._movedEntryEl;
+                delete entryHostEl._sourceEntryEl;
+                delete entryHostEl._entryPlaceholder;
+                delete entryHostEl._syncEntry;
+                entryHostEl.innerHTML = '';
+                entryHostEl.style.display = 'none';
+            }
+    
+            // ③ モーダルを閉じ、④ ツリーから該当セルが消えるのを待ってからオーバーレイを解除
+            closeCellModal(false);
+    
+            const charName =
+                document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+                detectCharacterNameFromDOM() ||
+                '';
+    
+            const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
+    
+            if (charName) {
+                await syncEditorWithLatestLorebook(charName);
+                scheduleUnifiedBundleExport(charName, 800);
+            }
+    
+            cell.remove();
+            runLiveTest();
+            _stjScheduleTreeLayout();
+    
+            await cellGonePromise;
+        } catch (err) {
+            console.error('[STJ Editor] セルモーダル削除エラー:', err);
+            window.toastr?.error?.(_t('stj.delete.error', '削除処理に失敗しました'));
+        } finally {
+            hideDeletingOverlay();
+            deleteButton.dataset.deleting = 'false';
         }
-
-        const passed = await officialPromise;
-        if (!passed && typeof stjDeleteWorldEntryDirect === 'function') {
-            await stjDeleteWorldEntryDirect(uid, kw);
-        }
-
-        await new Promise((r) => setTimeout(r, 200));
-        if (kw) _explicitlyDeletedKeys.add(kw);
-
-        if (entryHostEl) {
-            delete entryHostEl._movedEntryEl;
-            delete entryHostEl._sourceEntryEl;
-            delete entryHostEl._entryPlaceholder;
-            delete entryHostEl._syncEntry;
-            entryHostEl.innerHTML = '';
-            entryHostEl.style.display = 'none';
-        }
-
-        // ③ モーダルを閉じ、④ ツリーから該当セルが消えるのを待ってからオーバーレイを解除
-        closeCellModal(false);
-
-        const charName =
-            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
-            detectCharacterNameFromDOM() ||
-            '';
-
-        const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
-
-        if (charName) {
-            await syncEditorWithLatestLorebook(charName);
-            scheduleUnifiedBundleExport(charName, 800);
-        }
-
-        cell.remove();
-        runLiveTest();
-        _stjScheduleTreeLayout();
-
-        await cellGonePromise;
-    } catch (err) {
-        console.error('[STJ Editor] セルモーダル削除エラー:', err);
-        window.toastr?.error?.(_t('stj.delete.error', '削除処理に失敗しました'));
-    } finally {
-        hideDeletingOverlay();
-        deleteButton.dataset.deleting = 'false';
-    }
-});
+    });
 
 
         modal.addEventListener('click', (e) => {
@@ -6042,6 +6042,16 @@ function _doAutoSave() {
         }
         return effectiveText;
     }
+
+    function getActiveWildcardCharName() {
+        const fromDisplay = document.getElementById('stj_char_name_display')?.textContent?.trim();
+        if (fromDisplay) return fromDisplay;
+    
+        const fromDom = detectCharacterNameFromDOM();
+        if (fromDom && String(fromDom).trim()) return String(fromDom).trim();
+    
+        return _t('stj.wildcard.default_char', 'キャラクター');
+    }
     
     function renderWildcardPanel() {
         const body = document.getElementById('stj_wildcard_body');
@@ -6061,6 +6071,8 @@ function _doAutoSave() {
             hideCloseButton: true,
             minHeight: '280px',
         });
+
+        updateWildcardPanelCharTitle(modal, char.name);
     
         if (!modal) {
             body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">Wildcard モーダルが見つかりません</div>';
@@ -6124,6 +6136,41 @@ function _doAutoSave() {
                 textarea.addEventListener('blur', onCommit);
             }
         }
+    }
+
+    function updateWildcardPanelCharTitle(modal, charName) {
+        const activeChar = (charName && String(charName).trim()) || getActiveWildcardCharName();
+        const titleText = `${activeChar} Wildcard`;
+    
+        // #rpw-modal 内に既存のタイトル要素があれば更新
+        const headerTitleEl = modal?.querySelector?.(
+            '.rpw-header-title, .rpw-title, .rpw-header h2, .rpw-header h3, .rpw-header span'
+        );
+        if (headerTitleEl) {
+            headerTitleEl.textContent = titleText;
+            return;
+        }
+    
+        // 見つからない場合は #rpw-modal 先頭または #stj_wildcard_body 上部に表示バーを作成・更新
+        const host = modal || document.getElementById('stj_wildcard_body');
+        if (!host) return;
+    
+        let titleBar = host.querySelector('#stj_wildcard_char_title');
+        if (!titleBar) {
+            titleBar = document.createElement('div');
+            titleBar.id = 'stj_wildcard_char_title';
+            titleBar.style.cssText = [
+                'padding: 6px 12px',
+                'margin-bottom: 6px',
+                'font-weight: bold',
+                'font-size: calc(var(--exp-scale, 1) * 14px)',
+                'color: #fff',
+                'background: #700',
+                'border-radius: 4px',
+            ].join(';');
+            host.insertBefore(titleBar, host.firstChild);
+        }
+        titleBar.textContent = titleText;
     }
     
     async function enforceCleanEmptyWildcard(textarea, char) {
