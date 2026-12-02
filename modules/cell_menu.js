@@ -9,35 +9,59 @@
 
     let currentTargetCell = null;
 
-    function triggerModalDeleteForCell(cell) {
-        if (!cell) return false;
-
-        // すでに該当セルのモーダルが開いている場合はそのまま削除ボタンをクリック
-        const existingDeleteBtn = document.getElementById('stj_cell_modal_delete');
+    function isAnyCellModalOpen() {
         const cellModal = document.getElementById('stj_cell_modal');
-        const isModalVisible = !!(cellModal && cellModal.style.display !== 'none' && existingDeleteBtn);
+        if (cellModal && cellModal.style.display && cellModal.style.display !== 'none') {
+            return true;
+        }
+        return false;
+    }
 
-        if (isModalVisible) {
-            existingDeleteBtn.click();
+    function getCellLabelForConfirm(cell) {
+        if (!cell) return 'このセル';
+        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
+        const raw = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
+        const cleaned = String(raw).replace(/\s+/g, ' ').trim();
+        return cleaned ? `「${cleaned.slice(0, 40)}」` : 'このセル';
+    }
+
+    function deleteCellDirectly(cell) {
+        if (!cell) return false;
+        if (isAnyCellModalOpen()) return false;
+
+        const label = getCellLabelForConfirm(cell);
+        const confirmed = window.confirm(`${label} を削除しますか？`);
+        if (!confirmed) return false;
+
+        // 1. セル要素自体に紐づく削除ボタン／アクション要素があればクリック
+        const inlineDeleteBtn = cell.querySelector(
+            '.stj-cell-delete, .stj-delete-btn, [data-action="delete"], button[title*="削除"], button[title*="Delete"]'
+        );
+        if (inlineDeleteBtn) {
+            inlineDeleteBtn.click();
             return true;
         }
 
-        // モーダルが閉じている場合はセルをクリックしてモーダルを開き、#stj_cell_modal_delete をクリック
-        cell.click();
+        // 2. stj_editor.js 側で公開されている直接削除APIがあれば利用
+        const cellKey = cell.dataset?.cellKey || cell.dataset?.keyword || cell.dataset?.entryUid || null;
+        if (typeof window.STJDeleteCellDirectly === 'function') {
+            window.STJDeleteCellDirectly(cell, cellKey);
+            return true;
+        }
 
-        let attempts = 0;
-        const maxAttempts = 20;
-        const timer = setInterval(() => {
-            attempts += 1;
-            const btn = document.getElementById('stj_cell_modal_delete');
-            const modal = document.getElementById('stj_cell_modal');
-            if (btn && modal && modal.style.display !== 'none') {
-                clearInterval(timer);
-                btn.click();
-            } else if (attempts >= maxAttempts) {
-                clearInterval(timer);
-            }
-        }, 25);
+        // 3. カスタムイベント通知（stj_editor.js 側のリスナーでデータ・DOMを削除）
+        const event = new CustomEvent('stj-cell-menu-delete', {
+            detail: { cell, cellKey, direct: true },
+            cancelable: true,
+        });
+        const notCanceled = window.dispatchEvent(event);
+
+        // リスナー側で削除済みでなければ DOM から除去し関連更新イベントを発火
+        if (notCanceled && cell.parentElement) {
+            const parentContainer = cell.parentElement;
+            cell.remove();
+            parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
+        }
 
         return true;
     }
@@ -122,19 +146,25 @@
         });
 
         menu.addEventListener('click', (e) => {
+            e.preventDefault();
             e.stopPropagation();
+
+            if (isAnyCellModalOpen()) {
+                hideMenu();
+                return;
+            }
+
             const btn = e.target.closest('.stj-cell-ctx-btn');
             if (!btn) return;
 
             const action = btn.dataset.action;
             const targetCell = currentTargetCell;
+            hideMenu();
+
+            if (!targetCell) return;
 
             if (action === 'delete') {
-                hideMenu();
-                triggerModalDeleteForCell(targetCell);
-                window.dispatchEvent(new CustomEvent('stj-cell-menu-delete', {
-                    detail: { cell: targetCell },
-                }));
+                deleteCellDirectly(targetCell);
                 return;
             }
 
@@ -143,7 +173,6 @@
                 window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
                     detail: { cell: targetCell },
                 }));
-                hideMenu();
             }
         });
 
@@ -160,6 +189,11 @@
     }
 
     function showMenuAt(clientX, clientY, cell) {
+        if (isAnyCellModalOpen()) {
+            hideMenu();
+            return;
+        }
+
         const menu = ensureMenuElement();
         currentTargetCell = cell;
 
@@ -188,6 +222,8 @@
 
     function resolveTargetCell(target) {
         if (!target || typeof target.closest !== 'function') return null;
+        if (isAnyCellModalOpen()) return null;
+
         const exportModal = document.getElementById('stj_export_modal');
         if (!exportModal || exportModal.style.display === 'none') return null;
         if (!exportModal.contains(target)) return null;
@@ -196,6 +232,10 @@
     }
 
     document.addEventListener('contextmenu', (e) => {
+        if (isAnyCellModalOpen()) {
+            hideMenu();
+            return;
+        }
         const cell = resolveTargetCell(e.target);
         if (!cell) {
             hideMenu();
