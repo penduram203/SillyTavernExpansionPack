@@ -6225,6 +6225,8 @@ function _doAutoSave() {
             listEl.style.maxHeight = '45vh';
             listEl.style.overflowY = 'auto';
         }
+    
+        applyLoraEmptyMessageFontSize(modal);
     }
     
     function openSimpleLoraHelpModal() {
@@ -6346,6 +6348,27 @@ function _doAutoSave() {
         if (jsonHelpEl && internalHelp && !jsonHelpEl.innerHTML.trim()) {
             jsonHelpEl.innerHTML = internalHelp.innerHTML;
         }
+        function applyLoraEmptyMessageFontSize(rootEl) {
+            const scope = rootEl || document.getElementById('stj_lora_body') || document.getElementById('crl-modal');
+            if (!scope) return;
+        
+            const targetText = 'まだ LoRA が登録されていません。';
+            const candidates = scope.querySelectorAll('div, p, span');
+            candidates.forEach((el) => {
+                if (el.children.length > 0) return;
+                const text = (el.textContent || '').trim();
+                if (text.includes(targetText)) {
+                    el.style.color = 'rgb(160, 174, 192)';
+                    el.style.textAlign = 'center';
+                    el.style.padding = '20px';
+                    el.style.fontSize = '20px';
+                }
+            });
+        }
+        const observer = new MutationObserver(() => {
+            applyLoraEmptyMessageFontSize(modal);
+        });
+        observer.observe(modal, { childList: true, subtree: true });
     }
 
     function syncStandaloneContainerTopState() {
@@ -6753,6 +6776,9 @@ function _doAutoSave() {
                 }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
                     background: #888 !important
+                }
+                #crl-modal .crl-top-header {
+                    visibility: collapse;
                 }
             `;
             document.head.appendChild(s);
