@@ -2572,7 +2572,135 @@ setTimeout(forceCleanGhostDom, 2500);
             exportUnifiedBundleJson({ silent: true, charName });
         }, delayMs);
     }
-   
+
+    let _stjCellContextMenuEl = null;
+    let _stjCellContextTarget = null;
+    
+    function closeStjCellContextMenu() {
+        if (_stjCellContextMenuEl) {
+            _stjCellContextMenuEl.remove();
+            _stjCellContextMenuEl = null;
+        }
+        _stjCellContextTarget = null;
+        document.removeEventListener('mousedown', handleOutsideCellContextMenu, true);
+        document.removeEventListener('keydown', handleCellContextMenuKeydown, true);
+    }
+    
+    function handleOutsideCellContextMenu(e) {
+        if (!_stjCellContextMenuEl) return;
+        if (_stjCellContextMenuEl.contains(e.target)) return;
+        closeStjCellContextMenu();
+    }
+    
+    function handleCellContextMenuKeydown(e) {
+        if (e.key === 'Escape') {
+            closeStjCellContextMenu();
+        }
+    }
+    
+    function openStjCellContextMenu(cell, clientX, clientY) {
+        closeStjCellContextMenu();
+        if (!cell) return;
+    
+        _stjCellContextTarget = cell;
+    
+        const menu = document.createElement('div');
+        menu.id = 'stj_cell_context_menu';
+        menu.style.cssText = [
+            'position: fixed',
+            'z-index: 27000',
+            'display: inline-flex',
+            'align-items: center',
+            'gap: 6px',
+            'padding: 6px 8px',
+            'background: #1e1b24',
+            'border: 1px solid #9ca3af',
+            'border-radius: 6px',
+            'box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75)',
+            'user-select: none',
+        ].join(';');
+    
+        const createItemButton = (label, onClick) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = label;
+            btn.style.cssText = [
+                'padding: 5px 10px',
+                'background: #2d2838',
+                'color: #f9fafb',
+                'border: 1px solid #6b7280',
+                'border-radius: 4px',
+                'font-size: calc(var(--exp-scale, 1) * 13px)',
+                'font-weight: bold',
+                'cursor: pointer',
+                'white-space: nowrap',
+            ].join(';');
+    
+            btn.addEventListener('mouseenter', () => {
+                btn.style.background = '#4b5563';
+                btn.style.borderColor = '#f9fafb';
+            });
+            btn.addEventListener('mouseleave', () => {
+                btn.style.background = '#2d2838';
+                btn.style.borderColor = '#6b7280';
+            });
+            btn.addEventListener('click', (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                onClick(_stjCellContextTarget);
+                closeStjCellContextMenu();
+            });
+            return btn;
+        };
+    
+        const deleteBtn = createItemButton('セル削除', (targetCell) => {
+            // 対象セルへの削除処理（後続で実装）
+            void targetCell;
+        });
+    
+        const branchBtn = createItemButton('分岐追加', (targetCell) => {
+            // 対象セルへの分岐追加処理（後続で実装）
+            void targetCell;
+        });
+    
+        const cancelBtn = createItemButton('キャンセル', () => {
+            // closeStjCellContextMenu() で閉じる
+        });
+    
+        menu.appendChild(deleteBtn);
+        menu.appendChild(branchBtn);
+        menu.appendChild(cancelBtn);
+    
+        document.body.appendChild(menu);
+        _stjCellContextMenuEl = menu;
+    
+        const rect = menu.getBoundingClientRect();
+        const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+        const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+        menu.style.left = `${Math.min(Math.max(8, clientX), maxLeft)}px`;
+        menu.style.top = `${Math.min(Math.max(8, clientY), maxTop)}px`;
+    
+        setTimeout(() => {
+            document.addEventListener('mousedown', handleOutsideCellContextMenu, true);
+            document.addEventListener('keydown', handleCellContextMenuKeydown, true);
+        }, 0);
+    }
+    
+    function bindStjCellContextMenuListeners(exportModal) {
+        const scope = exportModal || document.getElementById('stj_export_modal');
+        if (!scope || scope.dataset.stjCellContextBound === '1') return;
+        scope.dataset.stjCellContextBound = '1';
+    
+        scope.addEventListener('contextmenu', (e) => {
+            const cell = e.target.closest?.('.stj-cell, .stj-special-item, [data-stj-cell], td, [role="gridcell"]');
+            if (!cell || !scope.contains(cell)) return;
+    
+            e.preventDefault();
+            e.stopPropagation();
+            openStjCellContextMenu(cell, e.clientX, e.clientY);
+        });
+    }
+    
     function openExportModal() {
         if (!stjModalEl) return;
         if (stjModalEl.style.display === 'block') return;
