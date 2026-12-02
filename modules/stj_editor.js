@@ -3399,6 +3399,9 @@ setTimeout(forceCleanGhostDom, 2500);
                     background: rgba(255, 33, 33, 0.2);
                     color: #ffffff;
                 }
+                #rpw-help-modal {
+                    z-index: 26100;
+                }
             `;
             document.head.appendChild(s);
         }
