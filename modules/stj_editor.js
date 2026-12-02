@@ -4399,17 +4399,17 @@ setTimeout(forceCleanGhostDom, 2500);
         const uid = typeof getCellUid === 'function' ? String(getCellUid(cell) || '') : (cell.dataset?.uid || '');
         const kw = typeof getCellKeyword === 'function' ? String(getCellKeyword(cell) || '').trim() : '';
     
-        // ------------------------------------------------------------
-        // ③・④ 該当セルのエントリに新規選択肢（choices）を追加して保存
-        // ------------------------------------------------------------
+        // 1. クリック前のエントリ UID 一覧を取得
         window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
-        const entriesMap = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
+        const beforeMap = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
+        const beforeUids = new Set(Object.keys(beforeMap || {}).map(String));
     
+        // 2. 該当セルの choices に追加＆保存
         let targetUid = uid;
-        let targetEntryObj = (targetUid && entriesMap) ? entriesMap[targetUid] : null;
+        let targetEntryObj = (targetUid && beforeMap) ? beforeMap[targetUid] : null;
     
-        if (!targetEntryObj && entriesMap && kw) {
-            for (const [kUid, ent] of Object.entries(entriesMap)) {
+        if (!targetEntryObj && beforeMap && kw) {
+            for (const [kUid, ent] of Object.entries(beforeMap)) {
                 if (!ent || typeof ent !== 'object') continue;
                 const c = String(ent.comment || '').trim();
                 const keys = Array.isArray(ent.key) ? ent.key : (Array.isArray(ent.keys) ? ent.keys : []);
@@ -4436,12 +4436,7 @@ setTimeout(forceCleanGhostDom, 2500);
             });
         }
     
-        // ------------------------------------------------------------
-        // ⑤ クリック前の「データ上の uid 集合」を記録してから #world_popup_new を押す
-        //    ※ DOM 差分ではなく API/world_info の uid 差分で新規エントリのみを特定する
-        // ------------------------------------------------------------
-        const beforeDataUids = new Set(Object.keys(entriesMap || {}).map(String));
-    
+        // 3. #world_popup_new を押下
         const newBtn = document.getElementById('world_popup_new');
         if (!newBtn) {
             window.toastr?.warning?.('新規エントリ作成ボタン（#world_popup_new）が見つかりません');
@@ -4453,12 +4448,12 @@ setTimeout(forceCleanGhostDom, 2500);
             try { window.$(newBtn).trigger('click'); } catch (_) {}
         }
     
-        // 新規 uid の出現と、WBAutoSelect による "new_X" 自動入力の完了を待機
+        // 4. 新規 UID と WBAutoSelect の "new_X" 自動入力完了を待機
         let createdUid = null;
-        const deadline = Date.now() + 5000;
+        const deadline = Date.now() + 6000;
     
         while (Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 80));
+            await new Promise((r) => setTimeout(r, 100));
             window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
     
             const mod = await window.LorebookExpansion?.getWorldInfoModule?.();
@@ -4469,24 +4464,22 @@ setTimeout(forceCleanGhostDom, 2500);
     
             if (!latestEntries || typeof latestEntries !== 'object') continue;
     
-            const addedUid = Object.keys(latestEntries)
+            const candidateUids = Object.keys(latestEntries)
                 .map(String)
-                .find((u) => !beforeDataUids.has(u));
+                .filter((u) => !beforeUids.has(u));
     
-            if (!addedUid) continue;
+            if (candidateUids.length === 0) continue;
     
-            createdUid = addedUid;
-            const createdObj = latestEntries[addedUid];
-            const domEntry = document.querySelector(`#world_popup .world_entry[uid="${CSS.escape(createdUid)}"]`);
-            const commentTa = domEntry?.querySelector('textarea[name="comment"], input[name="comment"]');
+            // new_ で始まるコメントを持つ新規エントリを優先
+            const matchedNewUid = candidateUids.find((u) => {
+                const c = String(latestEntries[u]?.comment || '').trim();
+                return /^new_\d+$/i.test(c) || c.startsWith('new_');
+            });
     
-            const dataComment = String(createdObj?.comment || '').trim();
-            const domComment = String(commentTa?.value || '').trim();
-    
-            // WBAutoSelect が new_0 等を自動入力し終えるのを待つ
-            if (/^new_\d+$/i.test(dataComment) || /^new_\d+$/i.test(domComment)) {
-                // WBAutoSelect の payload auto-sync が落ち着くまでさらに 250ms 待機
-                await new Promise((r) => setTimeout(r, 250));
+            createdUid = matchedNewUid || candidateUids[candidateUids.length - 1];
+            const cVal = String(latestEntries[createdUid]?.comment || '').trim();
+            if (/^new_\d+$/i.test(cVal) || cVal.startsWith('new_')) {
+                await new Promise((r) => setTimeout(r, 350));
                 break;
             }
         }
@@ -4496,49 +4489,54 @@ setTimeout(forceCleanGhostDom, 2500);
             return false;
         }
     
-        // 新規エントリの DOM 入力欄と内部データの両方に一時保存テキストを代入して保存
-        const createdDomEntry = document.querySelector(`#world_popup .world_entry[uid="${CSS.escape(createdUid)}"]`);
-        if (createdDomEntry) {
-            let commentTa = createdDomEntry.querySelector('textarea[name="comment"], input[name="comment"]');
-            if (!commentTa) {
-                const toggle = createdDomEntry.querySelector('.inline-drawer-toggle, .inline-drawer-header');
-                if (toggle) {
-                    toggle.click();
-                    await new Promise((r) => setTimeout(r, 100));
-                    commentTa = createdDomEntry.querySelector('textarea[name="comment"], input[name="comment"]');
+        const applyBranchTextToCreatedEntry = async () => {
+            const entryEl = document.querySelector(`#world_popup .world_entry[uid="${CSS.escape(createdUid)}"]`);
+            if (entryEl) {
+                let commentInput = entryEl.querySelector('textarea[name="comment"], input[name="comment"]');
+                if (!commentInput) {
+                    const toggle = entryEl.querySelector('.inline-drawer-toggle, .inline-drawer-header');
+                    if (toggle) {
+                        toggle.click();
+                        await new Promise((r) => setTimeout(r, 120));
+                        commentInput = entryEl.querySelector('textarea[name="comment"], input[name="comment"]');
+                    }
                 }
-            }
-            if (commentTa) {
-                commentTa.value = text;
-                commentTa.dispatchEvent(new Event('input', { bubbles: true }));
-                commentTa.dispatchEvent(new Event('change', { bubbles: true }));
-                if (window.$) {
-                    try { window.$(commentTa).trigger('input').trigger('change'); } catch (_) {}
+                if (commentInput && commentInput.value !== text) {
+                    commentInput.value = text;
+                    commentInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    commentInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    if (window.$) {
+                        try { window.$(commentInput).trigger('input').trigger('change'); } catch (_) {}
+                    }
+                }
+    
+                const keyInput = entryEl.querySelector('textarea[name="key"], input[name="key"]');
+                if (keyInput && keyInput.value !== text) {
+                    keyInput.value = text;
+                    keyInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    keyInput.dispatchEvent(new Event('change', { bubbles: true }));
+                    if (window.$) {
+                        try { window.$(keyInput).trigger('input').trigger('change'); } catch (_) {}
+                    }
                 }
             }
     
-            const keyTa = createdDomEntry.querySelector('textarea[name="key"], input[name="key"]');
-            if (keyTa) {
-                keyTa.value = text;
-                keyTa.dispatchEvent(new Event('input', { bubbles: true }));
-                keyTa.dispatchEvent(new Event('change', { bubbles: true }));
-                if (window.$) {
-                    try { window.$(keyTa).trigger('input').trigger('change'); } catch (_) {}
-                }
+            const mod = await window.LorebookExpansion?.getWorldInfoModule?.();
+            const liveEntries = mod?.world_info?.[worldName]?.entries;
+            if (liveEntries && liveEntries[createdUid]) {
+                liveEntries[createdUid].comment = text;
+                liveEntries[createdUid].key = [text];
             }
+        };
+    
+        await applyBranchTextToCreatedEntry();
+        await new Promise((r) => setTimeout(r, 300));
+        await applyBranchTextToCreatedEntry();
+    
+        const modSave = await window.LorebookExpansion?.getWorldInfoModule?.();
+        if (modSave && typeof modSave.saveWorldInfo === 'function') {
+            await modSave.saveWorldInfo(worldName, true);
         }
-    
-        // world_info モジュール側のデータも確実に上書きして saveWorldInfo で永続化
-        const modAfter = await window.LorebookExpansion?.getWorldInfoModule?.();
-        const liveEntriesAfter = modAfter?.world_info?.[worldName]?.entries;
-        if (liveEntriesAfter && liveEntriesAfter[createdUid]) {
-            liveEntriesAfter[createdUid].comment = text;
-            liveEntriesAfter[createdUid].key = [text];
-            if (typeof modAfter.saveWorldInfo === 'function') {
-                await modAfter.saveWorldInfo(worldName, true);
-            }
-        }
-    
         if (typeof scheduleWorldInfoPersist === 'function') {
             scheduleWorldInfoPersist();
         }
