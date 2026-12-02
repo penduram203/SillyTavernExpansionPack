@@ -585,12 +585,9 @@
             
                     if (typeof window.STJAddBranchChoiceAndEntry === 'function') {
                         await window.STJAddBranchChoiceAndEntry(targetCell, tempBranchText);
-                        return;
+                    } else {
+                        console.warn('[STJ CellMenu] window.STJAddBranchChoiceAndEntry が未定義です');
                     }
-            
-                    window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
-                        detail: { cell: targetCell, text: tempBranchText },
-                    }));
                 })();
             }
         });
