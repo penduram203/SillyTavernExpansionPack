@@ -4399,7 +4399,7 @@ setTimeout(forceCleanGhostDom, 2500);
         const uid = typeof getCellUid === 'function' ? String(getCellUid(cell) || '') : (cell.dataset?.uid || '');
         const kw = typeof getCellKeyword === 'function' ? String(getCellKeyword(cell) || '').trim() : '';
     
-        // 1. クリック前のエントリ UID 一覧を取得
+        // 1. クリック前のエントリ一覧を取得
         window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
         const beforeMap = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
         const beforeUids = new Set(Object.keys(beforeMap || {}).map(String));
@@ -4436,7 +4436,7 @@ setTimeout(forceCleanGhostDom, 2500);
             });
         }
     
-        // 3. #world_popup_new を押下
+        // 3. #world_popup_new を1回だけクリック
         const newBtn = document.getElementById('world_popup_new');
         if (!newBtn) {
             window.toastr?.warning?.('新規エントリ作成ボタン（#world_popup_new）が見つかりません');
@@ -4444,11 +4444,8 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     
         newBtn.click();
-        if (window.$) {
-            try { window.$(newBtn).trigger('click'); } catch (_) {}
-        }
     
-        // 4. 新規 UID と WBAutoSelect の "new_X" 自動入力完了を待機
+        // 4. 新しく増えた UID（かつ new_ で始まるエントリ）を特定し、WBAutoSelect の自動入力完了を待つ
         let createdUid = null;
         const deadline = Date.now() + 6000;
     
@@ -4464,22 +4461,22 @@ setTimeout(forceCleanGhostDom, 2500);
     
             if (!latestEntries || typeof latestEntries !== 'object') continue;
     
-            const candidateUids = Object.keys(latestEntries)
+            const addedUids = Object.keys(latestEntries)
                 .map(String)
                 .filter((u) => !beforeUids.has(u));
     
-            if (candidateUids.length === 0) continue;
+            if (addedUids.length === 0) continue;
     
-            // new_ で始まるコメントを持つ新規エントリを優先
-            const matchedNewUid = candidateUids.find((u) => {
+            // beforeUids に無かった UID のうち、new_ で始まるコメントを持つものを最優先で選ぶ
+            const newNamedUid = addedUids.find((u) => {
                 const c = String(latestEntries[u]?.comment || '').trim();
                 return /^new_\d+$/i.test(c) || c.startsWith('new_');
             });
     
-            createdUid = matchedNewUid || candidateUids[candidateUids.length - 1];
+            createdUid = newNamedUid || addedUids[0];
             const cVal = String(latestEntries[createdUid]?.comment || '').trim();
             if (/^new_\d+$/i.test(cVal) || cVal.startsWith('new_')) {
-                await new Promise((r) => setTimeout(r, 350));
+                await new Promise((r) => setTimeout(r, 300));
                 break;
             }
         }
@@ -4489,7 +4486,8 @@ setTimeout(forceCleanGhostDom, 2500);
             return false;
         }
     
-        const applyBranchTextToCreatedEntry = async () => {
+        // 5. 新規作成された createdUid の comment と key に一時保存テキストを代入
+        const writeToCreatedEntry = async () => {
             const entryEl = document.querySelector(`#world_popup .world_entry[uid="${CSS.escape(createdUid)}"]`);
             if (entryEl) {
                 let commentInput = entryEl.querySelector('textarea[name="comment"], input[name="comment"]');
@@ -4505,9 +4503,6 @@ setTimeout(forceCleanGhostDom, 2500);
                     commentInput.value = text;
                     commentInput.dispatchEvent(new Event('input', { bubbles: true }));
                     commentInput.dispatchEvent(new Event('change', { bubbles: true }));
-                    if (window.$) {
-                        try { window.$(commentInput).trigger('input').trigger('change'); } catch (_) {}
-                    }
                 }
     
                 const keyInput = entryEl.querySelector('textarea[name="key"], input[name="key"]');
@@ -4515,9 +4510,6 @@ setTimeout(forceCleanGhostDom, 2500);
                     keyInput.value = text;
                     keyInput.dispatchEvent(new Event('input', { bubbles: true }));
                     keyInput.dispatchEvent(new Event('change', { bubbles: true }));
-                    if (window.$) {
-                        try { window.$(keyInput).trigger('input').trigger('change'); } catch (_) {}
-                    }
                 }
             }
     
@@ -4529,9 +4521,9 @@ setTimeout(forceCleanGhostDom, 2500);
             }
         };
     
-        await applyBranchTextToCreatedEntry();
-        await new Promise((r) => setTimeout(r, 300));
-        await applyBranchTextToCreatedEntry();
+        await writeToCreatedEntry();
+        await new Promise((r) => setTimeout(r, 250));
+        await writeToCreatedEntry();
     
         const modSave = await window.LorebookExpansion?.getWorldInfoModule?.();
         if (modSave && typeof modSave.saveWorldInfo === 'function') {
