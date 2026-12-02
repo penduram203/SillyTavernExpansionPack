@@ -3622,6 +3622,205 @@ setTimeout(forceCleanGhostDom, 2500);
         return await executeCellEntryDeletion(cell, { closeModalIfOpen: false });
     };
     
+    window.STJAddBranchChoiceAndEntry = async function (cell, branchText) {
+        const text = String(branchText || '').trim();
+        if (!cell || !text) return false;
+    
+        const uid = typeof getCellUid === 'function' ? String(getCellUid(cell) || '') : (cell.dataset?.uid || '');
+        const kw = typeof getCellKeyword === 'function' ? String(getCellKeyword(cell) || '').trim() : '';
+        const worldName =
+            (typeof getCharacterWorldInfoName === 'function' && getCharacterWorldInfoName()) ||
+            window.LorebookExpansion?.getChoicesWorldName?.() ||
+            window.LorebookExpansion?.getCurrentWorldName?.() ||
+            null;
+    
+        if (!worldName) {
+            window.toastr?.warning?.('ワールド名が取得できません');
+            return false;
+        }
+    
+        // ------------------------------------------------------------
+        // ③・④ 該当セル（対象エントリ）に新規選択肢を自動追加＆保存
+        // ------------------------------------------------------------
+        let choiceSaved = false;
+        if (window.LorebookExpansion) {
+            const entriesMap = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+            let targetUid = uid;
+            let entryObj = targetUid && entriesMap ? entriesMap[targetUid] : null;
+    
+            // uid で見つからない場合はキーワード／コメントから逆引き
+            if (!entryObj && entriesMap && kw) {
+                for (const [kUid, ent] of Object.entries(entriesMap)) {
+                    if (!ent || typeof ent !== 'object') continue;
+                    const c = String(ent.comment || '').trim();
+                    const keys = Array.isArray(ent.key) ? ent.key : (Array.isArray(ent.keys) ? ent.keys : []);
+                    if (c === kw || keys.map(x => String(x).trim()).includes(kw)) {
+                        targetUid = String(kUid);
+                        entryObj = ent;
+                        break;
+                    }
+                }
+            }
+    
+            if (targetUid && entryObj) {
+                const currentData = window.LorebookExpansion.getDataFor(worldName, targetUid, entryObj);
+                const nextChoices = Array.isArray(currentData.choices) ? [...currentData.choices] : [];
+                nextChoices.push(text);
+                window.LorebookExpansion.setDataFor(worldName, targetUid, entryObj, {
+                    ...currentData,
+                    choices: nextChoices,
+                });
+                choiceSaved = true;
+            }
+        }
+    
+        // モーダル外や裏側の .world_entry 内に既に .lbe-choice-add が描画されていれば DOM も同期
+        if (uid) {
+            const entryDom = document.querySelector(`#world_popup .world_entry[uid="${CSS.escape(uid)}"]`);
+            const addBtn = entryDom?.querySelector('.lbe-choice-add');
+            if (addBtn && !choiceSaved) {
+                addBtn.click();
+                await new Promise((r) => setTimeout(r, 50));
+                const inputs = Array.from(entryDom.querySelectorAll('.lbe-choice-input'));
+                const lastInput = inputs[inputs.length - 1];
+                if (lastInput) {
+                    lastInput.value = text;
+                    lastInput.dispatchEvent(new Event('input', { bubbles: true }));
+                    lastInput.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            }
+        }
+    
+        // ------------------------------------------------------------
+        // ⑤ #world_popup_new 押下前の uid 一覧を記録し、新規追加された uid だけを特定
+        // ------------------------------------------------------------
+        const newBtn = document.getElementById('world_popup_new');
+        if (!newBtn) {
+            window.toastr?.warning?.('新規エントリ作成ボタン（#world_popup_new）が見つかりません');
+            return false;
+        }
+    
+        const getPopupEntries = () =>
+            Array.from(document.querySelectorAll('#world_popup_entries_list .world_entry[uid], #world_popup .world_entry[uid]'));
+    
+        const beforeUids = new Set(
+            getPopupEntries().map((el) => String(el.getAttribute('uid') || '')).filter(Boolean)
+        );
+    
+        // クリック前に API 側 entries の uid 一覧も取得
+        let beforeApiUids = new Set();
+        if (window.LorebookExpansion?.loadWorldInfoEntriesByName) {
+            window.LorebookExpansion.clearWorldInfoEntriesCache?.(worldName);
+            const beforeMap = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+            if (beforeMap && typeof beforeMap === 'object') {
+                beforeApiUids = new Set(Object.keys(beforeMap).map(String));
+            }
+        }
+    
+        newBtn.click();
+        if (window.$) {
+            try { window.$(newBtn).trigger('click'); } catch (_) {}
+        }
+    
+        // 新規 uid の出現と new_(番号) の自動入力完了を待機
+        let createdEntryEl = null;
+        let createdUid = null;
+        const deadline = Date.now() + 4000;
+    
+        while (Date.now() < deadline) {
+            const currentEls = getPopupEntries();
+            const addedEl = currentEls.find((el) => {
+                const u = String(el.getAttribute('uid') || '');
+                return u && !beforeUids.has(u);
+            });
+    
+            if (addedEl) {
+                createdEntryEl = addedEl;
+                createdUid = String(addedEl.getAttribute('uid'));
+                const commentTa = addedEl.querySelector('textarea[name="comment"], input[name="comment"]');
+                const curVal = (commentTa?.value || '').trim();
+                // new_(番号) の自動入力が完了するまで待つ
+                if (/^new_\d+$/i.test(curVal) || curVal.startsWith('new_')) {
+                    await new Promise((r) => setTimeout(r, 150));
+                    break;
+                }
+            }
+            await new Promise((r) => setTimeout(r, 40));
+        }
+    
+        // DOM 上で新規エントリが展開されていない場合は展開トリガーを押す
+        if (createdEntryEl) {
+            let commentTa = createdEntryEl.querySelector('textarea[name="comment"], input[name="comment"]');
+            if (!commentTa) {
+                const drawerToggle = createdEntryEl.querySelector('.inline-drawer-toggle, .inline-drawer-header');
+                if (drawerToggle) {
+                    drawerToggle.click();
+                    await new Promise((r) => setTimeout(r, 100));
+                    commentTa = createdEntryEl.querySelector('textarea[name="comment"], input[name="comment"]');
+                }
+            }
+    
+            if (commentTa) {
+                commentTa.value = text;
+                commentTa.dispatchEvent(new Event('input', { bubbles: true }));
+                commentTa.dispatchEvent(new Event('change', { bubbles: true }));
+                if (window.$) {
+                    try { window.$(commentTa).trigger('input').trigger('change'); } catch (_) {}
+                }
+            }
+    
+            const keyTa = createdEntryEl.querySelector('textarea[name="key"], input[name="key"]');
+            if (keyTa) {
+                keyTa.value = text;
+                keyTa.dispatchEvent(new Event('input', { bubbles: true }));
+                keyTa.dispatchEvent(new Event('change', { bubbles: true }));
+                if (window.$) {
+                    try { window.$(keyTa).trigger('input').trigger('change'); } catch (_) {}
+                }
+            }
+        } else if (window.LorebookExpansion?.getWorldInfoModule) {
+            // DOM に描画されないページにいる場合は world_info データ側から新規 uid を特定して更新
+            const mod = await window.LorebookExpansion.getWorldInfoModule();
+            const liveEntries = mod?.world_info?.[worldName]?.entries;
+            if (liveEntries && typeof liveEntries === 'object') {
+                const addedApiUid = Object.keys(liveEntries).find((u) => !beforeApiUids.has(String(u)));
+                if (addedApiUid && liveEntries[addedApiUid]) {
+                    createdUid = String(addedApiUid);
+                    liveEntries[addedApiUid].comment = text;
+                    liveEntries[addedApiUid].key = [text];
+                    if (typeof mod.saveWorldInfo === 'function') {
+                        await mod.saveWorldInfo(worldName, true);
+                    }
+                }
+            }
+        }
+    
+        if (typeof scheduleWorldInfoPersist === 'function') {
+            scheduleWorldInfoPersist();
+        }
+        window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
+    
+        const charName =
+            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+            (typeof detectCharacterNameFromDOM === 'function' ? detectCharacterNameFromDOM() : '') ||
+            '';
+    
+        if (charName && typeof syncEditorWithLatestLorebook === 'function') {
+            await syncEditorWithLatestLorebook(charName);
+        }
+        if (charName && typeof scheduleUnifiedBundleExport === 'function') {
+            scheduleUnifiedBundleExport(charName, 800);
+        }
+        if (typeof runLiveTest === 'function') {
+            runLiveTest();
+        }
+        if (typeof _stjScheduleTreeLayout === 'function') {
+            _stjScheduleTreeLayout();
+        }
+    
+        return true;
+    };
+    
     function createCellModal() {
         const modal = document.createElement('div');
         modal.id = 'stj_cell_modal';
