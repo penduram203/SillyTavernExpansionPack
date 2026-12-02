@@ -9,6 +9,39 @@
 
     let currentTargetCell = null;
 
+    function triggerModalDeleteForCell(cell) {
+        if (!cell) return false;
+
+        // すでに該当セルのモーダルが開いている場合はそのまま削除ボタンをクリック
+        const existingDeleteBtn = document.getElementById('stj_cell_modal_delete');
+        const cellModal = document.getElementById('stj_cell_modal');
+        const isModalVisible = !!(cellModal && cellModal.style.display !== 'none' && existingDeleteBtn);
+
+        if (isModalVisible) {
+            existingDeleteBtn.click();
+            return true;
+        }
+
+        // モーダルが閉じている場合はセルをクリックしてモーダルを開き、#stj_cell_modal_delete をクリック
+        cell.click();
+
+        let attempts = 0;
+        const maxAttempts = 20;
+        const timer = setInterval(() => {
+            attempts += 1;
+            const btn = document.getElementById('stj_cell_modal_delete');
+            const modal = document.getElementById('stj_cell_modal');
+            if (btn && modal && modal.style.display !== 'none') {
+                clearInterval(timer);
+                btn.click();
+            } else if (attempts >= maxAttempts) {
+                clearInterval(timer);
+            }
+        }, 25);
+
+        return true;
+    }
+
     function injectMenuStyles() {
         if (document.getElementById(STYLE_ID)) return;
         const style = document.createElement('style');
@@ -97,11 +130,11 @@
             const targetCell = currentTargetCell;
 
             if (action === 'delete') {
-                // TODO: セル削除処理を後で実装
+                hideMenu();
+                triggerModalDeleteForCell(targetCell);
                 window.dispatchEvent(new CustomEvent('stj-cell-menu-delete', {
                     detail: { cell: targetCell },
                 }));
-                hideMenu();
                 return;
             }
 
@@ -138,7 +171,6 @@
         const spacer = menu.querySelector('.stj-cell-ctx-spacer');
         const spacerRect = spacer ? spacer.getBoundingClientRect() : null;
 
-        // スペーサーの中心X座標を右クリック座標 clientX に一致させ、垂直中心を clientY に合わせる
         const spacerCenterOffsetX = spacerRect
             ? (spacerRect.left + spacerRect.width / 2) - rect.left
             : rect.width / 2;
@@ -160,7 +192,6 @@
         if (!exportModal || exportModal.style.display === 'none') return null;
         if (!exportModal.contains(target)) return null;
 
-        // ツリー上のセル・独立セルパネル上のセル・特殊セル（デフォルト／サムネ）を対象とする
         return target.closest('.stj-keyword-item, .stj-standalone-cell-item, .stj-special-item');
     }
 
