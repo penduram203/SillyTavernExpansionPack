@@ -770,9 +770,15 @@ async function loadWorldInfoEntries(worldName) {
         }
     }
 
+    function isCellModalCancelBlockingSave() {
+        return !_cellModalIsApplying && document.body.classList.contains('stj-cell-modal-editing');
+    }
+    
     let _worldInfoSaveTimer = null;
+    
     function scheduleWorldInfoPersist(sourceEl) {
-        if (!_cellModalIsApplying && document.body.classList.contains('stj-cell-modal-editing')) {
+        if (isCellModalCancelBlockingSave()) {
+            _cellModalHasPendingChanges = true;
             return;
         }
         if (_worldInfoSaveTimer) clearTimeout(_worldInfoSaveTimer);
@@ -782,13 +788,13 @@ async function loadWorldInfoEntries(worldName) {
                 const ctx = getSTContext();
                 const worldName = getCharacterWorldInfoName();
                 if (!worldName) return;
-
+    
                 if (typeof window.saveWorldInfo === 'function') {
                     await window.saveWorldInfo(worldName, null, true);
                 } else if (ctx && typeof ctx.saveWorldInfo === 'function') {
                     await ctx.saveWorldInfo(worldName);
                 }
-
+    
                 if (window.LorebookExpansion?.clearWorldInfoEntriesCache) {
                     window.LorebookExpansion.clearWorldInfoEntriesCache(worldName);
                 }
@@ -802,6 +808,29 @@ async function loadWorldInfoEntries(worldName) {
         }, 250);
     }
 
+    function revertCellModalChangesOnCancel(modal, cell) {
+        if (_autoSaveTimer) {
+            clearTimeout(_autoSaveTimer);
+            _autoSaveTimer = null;
+        }
+        if (_worldInfoSaveTimer) {
+            clearTimeout(_worldInfoSaveTimer);
+            _worldInfoSaveTimer = null;
+        }
+    
+        restoreFullCellModalState(modal, cell, _cellModalSavedLexSnapshot);
+    
+        if (cell) {
+            if (!cell.classList.contains('stj-special-item')) {
+                setCellKeyword(cell, modalOriginalKeyword);
+            }
+            setCellImages(cell, modalOriginalImages);
+            updateCellPreview(cell);
+        }
+    
+        _cellModalHasPendingChanges = false;
+    }
+    
     // ============================================================
     // ★ 特殊プレビュー（「デフォルト表示」「サムネイル表示」）と「他セル」の復元・配置
     // ============================================================
@@ -3760,25 +3789,9 @@ setTimeout(forceCleanGhostDom, 2500);
     function closeCellModal(revert) {
         if (!currentCellModal) return;
     
-        if (_autoSaveTimer) {
-            clearTimeout(_autoSaveTimer);
-            _autoSaveTimer = null;
-        }
-        if (_worldInfoSaveTimer) {
-            clearTimeout(_worldInfoSaveTimer);
-            _worldInfoSaveTimer = null;
-        }
-    
         try {
             if (revert) {
-                restoreFullCellModalState(currentCellModal, currentModalCell, _cellModalSavedLexSnapshot);
-                if (currentModalCell) {
-                    if (!currentModalCell.classList.contains('stj-special-item')) {
-                        setCellKeyword(currentModalCell, modalOriginalKeyword);
-                    }
-                    setCellImages(currentModalCell, modalOriginalImages);
-                    updateCellPreview(currentModalCell);
-                }
+                revertCellModalChangesOnCancel(currentCellModal, currentModalCell);
             }
         } catch (e) {
             console.warn('[STJ Editor] closeCellModal revert error:', e);
