@@ -1207,6 +1207,7 @@ async function loadWorldInfoEntries(worldName) {
         if (window.LorebookExpansion?.forceInject) {
             await window.LorebookExpansion.forceInject().catch(() => {});
         }
+        syncCellModalWildcardPlacement(modal);
     }
 
     function checkMediaExists(mediaUrl) {
@@ -2955,6 +2956,110 @@ setTimeout(forceCleanGhostDom, 2500);
             }
         } catch (_) { /* ignore */ }
     }
+
+    function syncCellModalWildcardPlacement(modal) {
+        if (!modal) return;
+        const host = modal.querySelector('#stj_cell_modal_entry_host');
+        if (!host) return;
+    
+        const templateRow = host.querySelector('.lbe-template-row');
+        const resolutionSelect = host.querySelector('.lbe-resolution-select');
+        const delBtn = templateRow?.querySelector('.lbe-template-del');
+        const addBtn = templateRow?.querySelector('.lbe-template-add');
+    
+        let wcWrap = host.querySelector('#stj_cell_modal_wildcard_wrap');
+        if (!wcWrap) {
+            wcWrap = document.createElement('span');
+            wcWrap.id = 'stj_cell_modal_wildcard_wrap';
+            wcWrap.style.cssText = [
+                'display: inline-flex',
+                'align-items: center',
+                'gap: 4px',
+                'flex: 0 0 auto',
+            ].join(';');
+    
+            const toggleBtn = document.createElement('button');
+            toggleBtn.type = 'button';
+            toggleBtn.id = 'stj_cell_wildcard_btn';
+            toggleBtn.className = 'menu_button';
+            toggleBtn.textContent = 'wildcard';
+            toggleBtn.style.cssText = [
+                'height: calc(var(--exp-scale, 1) * 28px)',
+                'padding: 0 8px',
+                'background: #700',
+                'color: #fff',
+                'border: 1px solid #fff',
+                'border-radius: 4px',
+                'font-size: calc(var(--exp-scale, 1) * 14px)',
+                'font-weight: bold',
+                'cursor: pointer',
+                'white-space: nowrap',
+            ].join(';');
+    
+            const inlineHost = document.createElement('div');
+            inlineHost.id = 'stj_cell_wildcard_inline_host';
+            inlineHost.style.cssText = 'display: none; width: 100%; margin-top: 4px;';
+    
+            toggleBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+    
+                const isOpen = inlineHost.style.display !== 'none';
+                if (isOpen) {
+                    undockAllWildcardModals();
+                    inlineHost.innerHTML = '';
+                    inlineHost.style.display = 'none';
+                    return;
+                }
+    
+                const ctx = getSTContext();
+                const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+                if (!char) return;
+    
+                inlineHost.innerHTML = '';
+                inlineHost.style.display = 'block';
+                window.RandomPromptWildcard?.openModal?.();
+                const rpwModal = dockModalIntoContainer('rpw-modal', inlineHost, {
+                    hideCloseButton: true,
+                    minHeight: '220px',
+                });
+    
+                const textarea = rpwModal?.querySelector('#rpw-textarea');
+                if (textarea) {
+                    const stjSettings = getExtensionSettings();
+                    const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
+                    if (existingText) {
+                        setNativeTextareaValue(textarea, existingText);
+                    }
+                }
+            });
+    
+            wcWrap.appendChild(toggleBtn);
+        }
+    
+        // 「template 追加 削除 wildcard 解像度ドロップダウン」の並び順を保証
+        if (templateRow) {
+            if (delBtn && delBtn.parentElement === templateRow) {
+                delBtn.insertAdjacentElement('afterend', wcWrap);
+            } else if (addBtn && addBtn.parentElement === templateRow) {
+                addBtn.insertAdjacentElement('afterend', wcWrap);
+            } else if (resolutionSelect && resolutionSelect.parentElement === templateRow) {
+                templateRow.insertBefore(wcWrap, resolutionSelect);
+            } else {
+                templateRow.appendChild(wcWrap);
+            }
+    
+            let inlineHost = templateRow.nextElementSibling;
+            if (!inlineHost || inlineHost.id !== 'stj_cell_wildcard_inline_host') {
+                inlineHost = document.getElementById('stj_cell_wildcard_inline_host') || document.createElement('div');
+                inlineHost.id = 'stj_cell_wildcard_inline_host';
+                inlineHost.style.cssText = 'display: none; width: 100%; margin-top: 4px;';
+                templateRow.insertAdjacentElement('afterend', inlineHost);
+            }
+        } else if (resolutionSelect && resolutionSelect.parentElement) {
+            resolutionSelect.parentElement.insertBefore(wcWrap, resolutionSelect);
+        }
+    }
     
     function createCellModal() {
         const modal = document.createElement('div');
@@ -3787,6 +3892,13 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     function closeCellModal(revert) {
+        undockAllWildcardModals();
+        const cellWcHost = document.getElementById('stj_cell_wildcard_inline_host');
+        if (cellWcHost) {
+            cellWcHost.innerHTML = '';
+            cellWcHost.style.display = 'none';
+        }
+        
         if (!currentCellModal) return;
     
         try {
@@ -6600,15 +6712,10 @@ function _stjDrawConnections(container, positions, children) {
         modal.innerHTML = `
             <div id="stj_top_header_bar" class="stj-top-header-bar">
                 <button type="button" id="stj_special_toggle" class="stj-test-toggle">${_t('stj.special.toggle_label', 'デフォルト＆サムネ')} ▼</button>
-                <button type="button" id="stj_wildcard_toggle" class="stj-test-toggle">W</button>
                 <button type="button" id="stj_lora_toggle" class="stj-test-toggle">LoRA</button>
                 <button type="button" id="stj_test_toggle" class="stj-test-toggle">${_t('stj.header.title', 'キーワードテスト')}</button>
             </div>
             <div id="stj_special_body" class="stj-horizontal-panel-body" style="display: none;"></div>
-            <div id="stj_wildcard_body" class="stj-horizontal-panel-body" style="display: none;">
-                <!-- random_prompt_wildcard.js 側のUI要素をここに移動、あるいは新規構築 -->
-                <div class="stj-panel-placeholder" style="color:#a0aec0; padding:8px;">Prompt_Wildcard パネル</div>
-            </div>
             <div id="stj_lora_body" class="stj-horizontal-panel-body" style="display: none;">
                 <!-- 推奨LoRA選択UIをここに移動、あるいは新規構築 -->
                 <div class="stj-panel-placeholder" style="color:#a0aec0; padding:8px;">LoRA パネル</div>
@@ -7003,7 +7110,6 @@ function _stjDrawConnections(container, positions, children) {
         // ★ ヘッダーのトグルボタン一括設定
         const TOP_PANEL_CONFIGS = [
             { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
-            { btnId: 'stj_wildcard_toggle', bodyId: 'stj_wildcard_body', baseKey: 'stj.header.wildcard',        baseFb: 'W' },
             { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
             { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
         ];
@@ -7804,7 +7910,6 @@ if (addBtn) {
         // ★ ヘッダーのトグルボタン一括更新
         const headerButtons = [
             { id: 'stj_special_toggle', baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
-            { id: 'stj_wildcard_toggle', baseKey: 'stj.header.wildcard', baseFb: 'Prompt_Wildcard' },
             { id: 'stj_lora_toggle', baseKey: 'stj.header.lora', baseFb: 'LoRA' },
             { id: 'stj_test_toggle', baseKey: 'stj.header.title', baseFb: 'キーワードテスト' }
         ];
