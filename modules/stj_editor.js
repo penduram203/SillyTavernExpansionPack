@@ -3638,6 +3638,8 @@ setTimeout(forceCleanGhostDom, 2500);
         currentModalCell = cell;
         modalOriginalImages = [...getCellImages(cell)];
         modalOriginalKeyword = getCellKeyword(cell);
+        _cellModalDraftSnapshot = null;
+        document.body.classList.add('stj-cell-modal-editing');
 
         const isSpecial = cell.classList.contains('stj-special-item');
         const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
@@ -3685,36 +3687,72 @@ setTimeout(forceCleanGhostDom, 2500);
                 } catch (e) {
                     console.error('[STJ Editor] renderCellModalGrid error:', e);
                 }
+                if (!_cellModalDraftSnapshot) {
+                    _cellModalDraftSnapshot = captureCellModalSnapshot(currentCellModal);
+                }
             });
         });
         bindCellModalCommentEditor(currentCellModal, currentModalCell);
-        requestAnimationFrame(() => {
-            if (currentCellModal && currentModalCell === cell) {
+        setTimeout(() => {
+            if (currentCellModal && currentModalCell === cell && !_cellModalDraftSnapshot) {
                 _cellModalDraftSnapshot = captureCellModalSnapshot(currentCellModal);
             }
-        });
-        document.body.classList.add('stj-cell-modal-editing');
+        }, 150);
     }
 
     function closeCellModal(revert) {
         if (!currentCellModal) return;
-        const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-        if (entryHostEl) {
-            restoreMountedWorldEntry(entryHostEl);
+
+        try {
+            if (revert) {
+                const snap = _cellModalDraftSnapshot;
+                if (snap) {
+                    const host = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+                    for (const item of snap.fields || []) {
+                        if (!item?.el || !host || !host.contains(item.el)) continue;
+                        if (item.type === 'check') {
+                            item.el.checked = item.checked;
+                        } else {
+                            item.el.value = item.value;
+                        }
+                    }
+                    const commentTa = currentCellModal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
+                    if (commentTa) {
+                        commentTa.value = snap.commentValue;
+                    }
+                }
+                if (currentModalCell) {
+                    if (!currentModalCell.classList.contains('stj-special-item')) {
+                        setCellKeyword(currentModalCell, modalOriginalKeyword);
+                    }
+                    setCellImages(currentModalCell, modalOriginalImages);
+                    updateCellPreview(currentModalCell);
+                }
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] closeCellModal revert error:', e);
         }
+
+        try {
+            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+            if (entryHostEl) {
+                restoreMountedWorldEntry(entryHostEl);
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] restoreMountedWorldEntry error:', e);
+        }
+
         const zoom = document.getElementById('stj_media_zoom');
         if (zoom) zoom.remove();
         document.body.classList.remove('stj-zoom-active');
 
-        if (revert && currentCellModal) {
-            restoreCellModalSnapshot(currentCellModal, _cellModalDraftSnapshot);
-            if (!currentModalCell.classList.contains('stj-special-item')) {
-                setCellKeyword(currentModalCell, modalOriginalKeyword);
-            }
-            setCellImages(currentModalCell, modalOriginalImages);
-            updateCellPreview(currentModalCell);
-        }
         _cellModalDraftSnapshot = null;
+        _cellModalIsApplying = false;
+        currentCellModal.classList.remove('visible');
+        currentModalCell = null;
+        modalOriginalKeyword = '';
+        modalOriginalImages = [];
+        document.body.classList.remove('stj-cell-modal-active');
         document.body.classList.remove('stj-cell-modal-editing');
 
         if (_cellVideoIO) {
@@ -3766,10 +3804,13 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     function doApplyCellModal() {
+        if (!currentCellModal || !currentModalCell) return;
         _cellModalIsApplying = true;
         try {
-            if (!currentCellModal || !currentModalCell) return;
             const cell = currentModalCell;
+            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+            const sourceEntryEl = entryHostEl?._sourceEntryEl || entryHostEl?._movedEntryEl || null;
+
             updateCellPreview(cell);
             runLiveTest();
             autoSave({ immediate: true });
@@ -3781,29 +3822,33 @@ setTimeout(forceCleanGhostDom, 2500);
                     window.saveSettingsDebounced();
                 }
             } catch (e) { /* ignore */ }
-            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+
             if (entryHostEl) {
-                if (typeof entryHostEl._syncEntry === 'function') entryHostEl._syncEntry();
                 restoreMountedWorldEntry(entryHostEl);
             }
+            if (sourceEntryEl) {
+                scheduleWorldInfoPersist(sourceEntryEl);
+            }
+
             const zoom = document.getElementById('stj_media_zoom');
             if (zoom) zoom.remove();
             document.body.classList.remove('stj-zoom-active');
+
+            _cellModalDraftSnapshot = null;
             currentCellModal.classList.remove('visible');
             currentModalCell = null;
             modalOriginalKeyword = '';
             modalOriginalImages = [];
             document.body.classList.remove('stj-cell-modal-active');
-    
+            document.body.classList.remove('stj-cell-modal-editing');
+
             if (_cellVideoIO) {
                 try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
                 _cellVideoIO = null;
                 _cellVideoIORoot = null;
             }
         } finally {
-        _cellModalIsApplying = false;
-        _cellModalDraftSnapshot = null;
-        document.body.classList.remove('stj-cell-modal-editing');
+            _cellModalIsApplying = false;
         }
     }
 
