@@ -5,6 +5,7 @@
 
     const MENU_ID = 'stj_cell_context_menu';
     const STYLE_ID = 'stj-cell-context-menu-style';
+    const CENTER_GAP_PX = 100;
 
     let currentTargetCell = null;
 
@@ -19,26 +20,32 @@
                 display: none;
                 flex-direction: row;
                 align-items: center;
-                gap: calc(var(--exp-scale, 1) * 6px);
-                padding: calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 8px);
-                background: rgba(24, 28, 36, 0.96);
-                border: 1px solid #cbd5e0;
-                border-radius: calc(var(--exp-scale, 1) * 6px);
-                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
+                gap: 0;
+                padding: 0;
+                background: transparent;
+                border: none;
+                box-shadow: none;
                 user-select: none;
                 -webkit-user-select: none;
             }
             #${MENU_ID}.visible {
-                display: flex;
+                display: inline-flex;
+            }
+            #${MENU_ID} .stj-cell-ctx-spacer {
+                width: ${CENTER_GAP_PX}px;
+                height: 1px;
+                flex: 0 0 ${CENTER_GAP_PX}px;
+                pointer-events: none;
             }
             #${MENU_ID} .stj-cell-ctx-btn {
                 padding: calc(var(--exp-scale, 1) * 6px) calc(var(--exp-scale, 1) * 12px);
                 font-size: calc(var(--exp-scale, 1) * 13px);
                 font-weight: bold;
                 border-radius: calc(var(--exp-scale, 1) * 4px);
-                border: 1px solid #718096;
+                border: 1px solid #cbd5e0;
                 cursor: pointer;
                 white-space: nowrap;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
                 transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
             }
             #${MENU_ID} .stj-cell-ctx-btn[data-action="delete"] {
@@ -59,16 +66,6 @@
                 background: #3182ce;
                 border-color: #ffffff;
             }
-            #${MENU_ID} .stj-cell-ctx-btn[data-action="cancel"] {
-                background: #4a5568;
-                color: #edf2f7;
-                border-color: #a0aec0;
-            }
-            #${MENU_ID} .stj-cell-ctx-btn[data-action="cancel"]:hover {
-                background: #718096;
-                color: #ffffff;
-                border-color: #ffffff;
-            }
         `;
         document.head.appendChild(style);
     }
@@ -83,8 +80,8 @@
         menu.setAttribute('role', 'menu');
         menu.innerHTML = `
             <button type="button" class="stj-cell-ctx-btn" data-action="delete">セル削除</button>
+            <span class="stj-cell-ctx-spacer" aria-hidden="true"></span>
             <button type="button" class="stj-cell-ctx-btn" data-action="branch">分岐追加</button>
-            <button type="button" class="stj-cell-ctx-btn" data-action="cancel">キャンセル</button>
         `;
 
         menu.addEventListener('pointerdown', (e) => {
@@ -98,11 +95,6 @@
 
             const action = btn.dataset.action;
             const targetCell = currentTargetCell;
-
-            if (action === 'cancel') {
-                hideMenu();
-                return;
-            }
 
             if (action === 'delete') {
                 // TODO: セル削除処理を後で実装
@@ -143,11 +135,20 @@
         menu.classList.add('visible');
 
         const rect = menu.getBoundingClientRect();
+        const spacer = menu.querySelector('.stj-cell-ctx-spacer');
+        const spacerRect = spacer ? spacer.getBoundingClientRect() : null;
+
+        // スペーサーの中心X座標を右クリック座標 clientX に一致させ、垂直中心を clientY に合わせる
+        const spacerCenterOffsetX = spacerRect
+            ? (spacerRect.left + spacerRect.width / 2) - rect.left
+            : rect.width / 2;
+
         const pad = 8;
-        const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad);
-        const maxTop = Math.max(pad, window.innerHeight - rect.height - pad);
-        const left = Math.min(Math.max(pad, clientX), maxLeft);
-        const top = Math.min(Math.max(pad, clientY), maxTop);
+        let left = clientX - spacerCenterOffsetX;
+        let top = clientY - rect.height / 2;
+
+        left = Math.min(Math.max(pad, left), Math.max(pad, window.innerWidth - rect.width - pad));
+        top = Math.min(Math.max(pad, top), Math.max(pad, window.innerHeight - rect.height - pad));
 
         menu.style.left = `${Math.round(left)}px`;
         menu.style.top = `${Math.round(top)}px`;
