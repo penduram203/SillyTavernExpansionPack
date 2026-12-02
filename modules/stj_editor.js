@@ -2957,6 +2957,25 @@ setTimeout(forceCleanGhostDom, 2500);
         } catch (_) { /* ignore */ }
     }
 
+    function expandWildcardTextareaHeight(textarea) {
+        if (!textarea) return;
+    
+        const prevInlineH = parseFloat(textarea.style.height);
+        const prevMinH = parseFloat(textarea.style.minHeight);
+        const computed = window.getComputedStyle(textarea);
+        const rectH = textarea.getBoundingClientRect().height;
+        const compH = parseFloat(computed.height);
+        const baseHeight = [prevInlineH, prevMinH, rectH, compH].find(
+            (v) => Number.isFinite(v) && v > 0
+        ) || 140;
+    
+        const doubledPx = Math.round(baseHeight * 2);
+        textarea.style.setProperty('min-height', `${doubledPx}px`, 'important');
+        textarea.style.setProperty('height', `${doubledPx}px`, 'important');
+        textarea.style.setProperty('max-height', '65vh', 'important');
+        textarea.style.setProperty('resize', 'vertical', 'important');
+    }
+    
     function ensureCellModalWildcardStyles() {
         if (document.getElementById('stj-cell-wildcard-btn-style')) return;
         const style = document.createElement('style');
@@ -2983,6 +3002,13 @@ setTimeout(forceCleanGhostDom, 2500);
             #stj_cell_modal #stj_cell_wildcard_btn.is-open {
                 background: #991b1b;
                 border-color: #fde047;
+            }
+            #stj_cell_modal #stj_cell_wildcard_inline_host #rpw-textarea,
+            #stj_cell_modal #stj_cell_wildcard_inline_host textarea {
+                min-height: 280px !important;
+                height: 36vh !important;
+                max-height: 65vh !important;
+                resize: vertical !important;
             }
         `;
         document.head.appendChild(style);
@@ -3060,6 +3086,7 @@ setTimeout(forceCleanGhostDom, 2500);
                             setNativeTextareaValue(textarea, existingText);
                         }
                         textarea.style.setProperty('display', 'block', 'important');
+                        requestAnimationFrame(() => expandWildcardTextareaHeight(textarea));
                     }
                 } else {
                     inlineHost.innerHTML = '<div style="color:#feb2b2;padding:8px;">Wildcard パネル（#rpw-modal）が見つかりません</div>';
