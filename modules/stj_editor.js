@@ -3046,49 +3046,18 @@ setTimeout(forceCleanGhostDom, 2500);
             toggleBtn.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-    
-                const isOpen = inlineHost.style.display !== 'none';
+            
+                const rpwModal = document.getElementById('rpw-modal');
+                const isOpen = !!(
+                    rpwModal &&
+                    rpwModal.dataset.stjExternalWindow === '1' &&
+                    rpwModal.style.display !== 'none'
+                );
+            
                 if (isOpen) {
-                    toggleBtn.classList.remove('is-open');
-                    undockAllWildcardModals();
-                    inlineHost.innerHTML = '';
-                    inlineHost.style.display = 'none';
-                    return;
-                }
-    
-                const ctx = getSTContext();
-                const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-                if (!char) return;
-    
-                toggleBtn.classList.add('is-open');
-                inlineHost.style.display = 'block';
-                inlineHost.innerHTML = '';
-    
-                try {
-                    window.RandomPromptWildcard?.openModal?.();
-                } catch (_) { /* ignore */ }
-    
-                const rpwModal = dockModalIntoContainer('rpw-modal', inlineHost, {
-                    hideCloseButton: true,
-                    minHeight: '220px',
-                });
-    
-                if (rpwModal) {
-                    rpwModal.style.setProperty('display', 'block', 'important');
-                    rpwModal.classList.add('visible');
-    
-                    const textarea = rpwModal.querySelector('#rpw-textarea');
-                    if (textarea) {
-                        const stjSettings = getExtensionSettings();
-                        const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
-                        if (existingText) {
-                            setNativeTextareaValue(textarea, existingText);
-                        }
-                        textarea.style.setProperty('display', 'block', 'important');
-                        requestAnimationFrame(() => expandWildcardTextareaHeight(textarea));
-                    }
+                    closeWildcardExternalWindow();
                 } else {
-                    inlineHost.innerHTML = '<div style="color:#feb2b2;padding:8px;">Wildcard パネル（#rpw-modal）が見つかりません</div>';
+                    openWildcardExternalWindow();
                 }
             });
     
@@ -3884,7 +3853,7 @@ setTimeout(forceCleanGhostDom, 2500);
     function openCellModal(cell) {
         if (!cell) return;
         if (isDialogActive) return;
-
+        closeLoraPanelIfOpen();
         if (currentModalCell === cell &&
             currentCellModal &&
             currentCellModal.classList.contains('visible')) {
@@ -3959,6 +3928,7 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     function closeCellModal(revert) {
+        closeWildcardExternalWindow();
         undockAllWildcardModals();
         const cellWcHost = document.getElementById('stj_cell_wildcard_inline_host');
         if (cellWcHost) {
@@ -6079,6 +6049,123 @@ function _stjDrawConnections(container, positions, children) {
         return modal;
     }
 
+    function closeWildcardExternalWindow() {
+        const rpwModal = document.getElementById('rpw-modal');
+        const wcBtn = document.getElementById('stj_cell_wildcard_btn');
+        const inlineHost = document.getElementById('stj_cell_wildcard_inline_host');
+    
+        if (wcBtn) {
+            wcBtn.classList.remove('is-open');
+        }
+        if (inlineHost) {
+            inlineHost.innerHTML = '';
+            inlineHost.style.display = 'none';
+        }
+        if (!rpwModal) return;
+    
+        const textarea = rpwModal.querySelector('#rpw-textarea');
+        if (typeof resetWildcardTextareaHeight === 'function' && textarea) {
+            resetWildcardTextareaHeight(textarea);
+        }
+    
+        delete rpwModal.dataset.stjDocked;
+        delete rpwModal.dataset.stjExternalWindow;
+    
+        if (rpwModal.parentElement !== document.body) {
+            document.body.appendChild(rpwModal);
+        }
+    
+        rpwModal.classList.remove('visible');
+        rpwModal.style.position = '';
+        rpwModal.style.top = '';
+        rpwModal.style.left = '';
+        rpwModal.style.right = '';
+        rpwModal.style.bottom = '';
+        rpwModal.style.transform = '';
+        rpwModal.style.width = '';
+        rpwModal.style.height = '';
+        rpwModal.style.minHeight = '';
+        rpwModal.style.maxWidth = '';
+        rpwModal.style.maxHeight = '';
+        rpwModal.style.zIndex = '';
+        rpwModal.style.boxShadow = '';
+        rpwModal.style.setProperty('display', 'none', 'important');
+    }
+    
+    function openWildcardExternalWindow() {
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        if (!char) return;
+    
+        const wcBtn = document.getElementById('stj_cell_wildcard_btn');
+        const inlineHost = document.getElementById('stj_cell_wildcard_inline_host');
+        if (inlineHost) {
+            inlineHost.innerHTML = '';
+            inlineHost.style.display = 'none';
+        }
+    
+        try {
+            window.RandomPromptWildcard?.openModal?.();
+        } catch (_) { /* ignore */ }
+    
+        const rpwModal = document.getElementById('rpw-modal');
+        if (!rpwModal) return;
+    
+        if (rpwModal.parentElement !== document.body) {
+            document.body.appendChild(rpwModal);
+        }
+    
+        delete rpwModal.dataset.stjDocked;
+        rpwModal.dataset.stjExternalWindow = '1';
+        rpwModal.classList.add('visible');
+    
+        rpwModal.style.setProperty('display', 'block', 'important');
+        rpwModal.style.position = 'fixed';
+        rpwModal.style.top = '12vh';
+        rpwModal.style.left = '8vw';
+        rpwModal.style.right = 'auto';
+        rpwModal.style.bottom = 'auto';
+        rpwModal.style.transform = 'none';
+        rpwModal.style.width = '46vw';
+        rpwModal.style.minWidth = '380px';
+        rpwModal.style.maxWidth = '90vw';
+        rpwModal.style.height = 'auto';
+        rpwModal.style.minHeight = '320px';
+        rpwModal.style.maxHeight = '76vh';
+        rpwModal.style.zIndex = '26000';
+        rpwModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
+    
+        const closeBtn = rpwModal.querySelector('#rpw-close-button');
+        if (closeBtn) {
+            closeBtn.style.display = '';
+            if (!closeBtn.dataset.stjExternalCloseBound) {
+                closeBtn.dataset.stjExternalCloseBound = '1';
+                closeBtn.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    closeWildcardExternalWindow();
+                });
+            }
+        }
+    
+        const textarea = rpwModal.querySelector('#rpw-textarea');
+        if (textarea) {
+            const stjSettings = getExtensionSettings();
+            const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
+            if (existingText) {
+                setNativeTextareaValue(textarea, existingText);
+            }
+            textarea.style.setProperty('display', 'block', 'important');
+            if (typeof expandWildcardTextareaHeight === 'function') {
+                requestAnimationFrame(() => expandWildcardTextareaHeight(textarea));
+            }
+        }
+    
+        if (wcBtn) {
+            wcBtn.classList.add('is-open');
+        }
+    }
+ 
     function undockAllWildcardModals() {
         ['rpw-modal', 'crl-modal'].forEach((id) => {
             const modal = document.getElementById(id);
@@ -6716,6 +6803,26 @@ function _stjDrawConnections(container, positions, children) {
         });
     
         headerLeft.appendChild(helpBtn);
+    }
+
+    function closeLoraPanelIfOpen() {
+        const loraBody = document.getElementById('stj_lora_body');
+        const loraToggle = document.getElementById('stj_lora_toggle');
+        const crlModal = document.getElementById('crl-modal');
+    
+        if (loraBody) {
+            loraBody.classList.remove('stj-active-top-panel');
+            loraBody.style.display = 'none';
+        }
+        if (loraToggle) {
+            loraToggle.classList.remove('is-open');
+            const baseText = (loraToggle.textContent || 'LoRA').replace(/\s*[▼▲]$/, '').trim() || 'LoRA';
+            loraToggle.textContent = `${baseText} ▼`;
+        }
+        if (crlModal) {
+            crlModal.classList.remove('visible');
+            crlModal.style.setProperty('display', 'none', 'important');
+        }
     }
     
     function renderLoraPanel(containerId = 'stj_lora_body', helpContainerId = 'stj_lora_help_body') {
