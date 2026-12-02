@@ -705,7 +705,7 @@ async function loadWorldInfoEntries(worldName) {
         }
         return null;
     }
-    
+
     function collapseLbeExtrasPanel(clonedEl) {
         if (!clonedEl) return;
 
@@ -769,14 +769,9 @@ async function loadWorldInfoEntries(worldName) {
             await new Promise((r) => setTimeout(r, 80));
         }
     }
-    
+
     let _worldInfoSaveTimer = null;
-    
     function scheduleWorldInfoPersist(sourceEl) {
-        if (isCellModalCancelBlockingSave()) {
-            _cellModalHasPendingChanges = true;
-            return;
-        }
         if (_worldInfoSaveTimer) clearTimeout(_worldInfoSaveTimer);
         _worldInfoSaveTimer = setTimeout(async () => {
             _worldInfoSaveTimer = null;
@@ -784,13 +779,13 @@ async function loadWorldInfoEntries(worldName) {
                 const ctx = getSTContext();
                 const worldName = getCharacterWorldInfoName();
                 if (!worldName) return;
-    
+
                 if (typeof window.saveWorldInfo === 'function') {
                     await window.saveWorldInfo(worldName, null, true);
                 } else if (ctx && typeof ctx.saveWorldInfo === 'function') {
                     await ctx.saveWorldInfo(worldName);
                 }
-    
+
                 if (window.LorebookExpansion?.clearWorldInfoEntriesCache) {
                     window.LorebookExpansion.clearWorldInfoEntriesCache(worldName);
                 }
@@ -804,29 +799,6 @@ async function loadWorldInfoEntries(worldName) {
         }, 250);
     }
 
-    function revertCellModalChangesOnCancel(modal, cell) {
-        if (_autoSaveTimer) {
-            clearTimeout(_autoSaveTimer);
-            _autoSaveTimer = null;
-        }
-        if (_worldInfoSaveTimer) {
-            clearTimeout(_worldInfoSaveTimer);
-            _worldInfoSaveTimer = null;
-        }
-    
-        restoreFullCellModalState(modal, cell, _cellModalSavedLexSnapshot);
-    
-        if (cell) {
-            if (!cell.classList.contains('stj-special-item')) {
-                setCellKeyword(cell, modalOriginalKeyword);
-            }
-            setCellImages(cell, modalOriginalImages);
-            updateCellPreview(cell);
-        }
-    
-        _cellModalHasPendingChanges = false;
-    }
-    
     // ============================================================
     // ★ 特殊プレビュー（「デフォルト表示」「サムネイル表示」）と「他セル」の復元・配置
     // ============================================================
@@ -1123,36 +1095,32 @@ async function loadWorldInfoEntries(worldName) {
         });
     }
 
-    function restoreMountedWorldEntry(hostEl) {
-        if (!hostEl) return;
-        const movedEl = hostEl._movedEntryEl;
-        const placeholder = hostEl._entryPlaceholder;
-        // ★ movedEl がまだ DOM に接続されている場合のみ復元する
-        if (movedEl && placeholder && placeholder.parentNode && document.body.contains(movedEl)) {
-            cleanupEntryModalState(movedEl);
-            placeholder.parentNode.insertBefore(movedEl, placeholder);
-            placeholder.remove();
-            try {
-                if (typeof window.saveSettingsDebounced === 'function') {
-                    if (isCellModalCancelBlockingSave()) {
-                        // キャンセル時は保存しない
-                    } else if (typeof window.saveSettingsDebounced === 'function') {
-                        window.saveSettingsDebounced();
-                    }
-                }
-            } catch (e) { /* ignore */ }
-        } else if (placeholder && placeholder.parentNode) {
-            placeholder.remove();
-        }
-        hostEl.innerHTML = '';
-        hostEl.style.display = 'none';
-        delete hostEl._sourceEntryEl;
-        delete hostEl._movedEntryEl;
-        delete hostEl._entryPlaceholder;
-        delete hostEl._syncEntry;
+function restoreMountedWorldEntry(hostEl) {
+    if (!hostEl) return;
+    const movedEl = hostEl._movedEntryEl;
+    const placeholder = hostEl._entryPlaceholder;
+    // ★ movedEl がまだ DOM に接続されている場合のみ復元する
+    if (movedEl && placeholder && placeholder.parentNode && document.body.contains(movedEl)) {
+        cleanupEntryModalState(movedEl);
+        placeholder.parentNode.insertBefore(movedEl, placeholder);
+        placeholder.remove();
+        try {
+            if (typeof window.saveSettingsDebounced === 'function') {
+                window.saveSettingsDebounced();
+            }
+        } catch (e) { /* ignore */ }
+    } else if (placeholder && placeholder.parentNode) {
+        placeholder.remove();
     }
+    hostEl.innerHTML = '';
+    hostEl.style.display = 'none';
+    delete hostEl._sourceEntryEl;
+    delete hostEl._movedEntryEl;
+    delete hostEl._entryPlaceholder;
+    delete hostEl._syncEntry;
+}
 
-    async function mountWorldEntryInCellModal(cell) {
+async function mountWorldEntryInCellModal(cell) {
         const modal = currentCellModal;
         if (!modal || !cell) return;
         const hostEl = modal.querySelector('#stj_cell_modal_entry_host');
@@ -2819,217 +2787,35 @@ setTimeout(forceCleanGhostDom, 2500);
         textarea.addEventListener('change', onEdit);
     }
 
-    function ensureCellModalInnerTextPoleStyle(modal) {
-        if (!modal) return;
-        const styleId = 'stj_cell_modal_inner_text_pole_style';
-        let styleEl = document.getElementById(styleId);
-        if (!styleEl) {
-            styleEl = document.createElement('style');
-            styleEl.id = styleId;
-            document.head.appendChild(styleEl);
-        }
-        styleEl.textContent = `
-            #stj_cell_modal :not(#stj_cell_modal_comment_wrap) > .text_pole,
-            #stj_cell_modal #stj_cell_modal_entry_host .text_pole,
-            #stj_cell_modal .stj-cell-modal-body .text_pole,
-            #stj_cell_modal .lbe-section .text_pole {
-                background-color: var(--black30a) !important;
-                color: var(--SmartThemeBodyColor) !important;
-                border: 1px solid var(--SmartThemeBorderColor) !important;
-                border-radius: 5px !important;
-                font-family: var(--mainFontFamily) !important;
-                padding: 3px 5px !important;
-                width: 100% !important;
-                margin: 5px 0 !important;
-                margin-top: 5px !important;
-                margin-bottom: 5px !important;
-                height: fit-content !important;
-                font-size: calc(var(--exp-scale, 1) * 18px) !important;
-            }
-        `;
+function ensureCellModalInnerTextPoleStyle(modal) {
+    if (!modal) return;
+    const styleId = 'stj_cell_modal_inner_text_pole_style';
+    let styleEl = document.getElementById(styleId);
+    if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = styleId;
+        document.head.appendChild(styleEl);
     }
-
-    let _cellModalDraftSnapshot = null;
-    let _cellModalIsApplying = false;
-    let _cellModalHasPendingChanges = false;
-    let _cellModalSavedLexSnapshot = null;
-    let _cellModalOriginalEntryData = null;
-
-    function isCellModalCancelBlockingSave() {
-        return !_cellModalIsApplying && document.body.classList.contains('stj-cell-modal-editing');
-    }
-    
-    function captureCellModalSnapshot(modal) {
-        if (!modal) return null;
-        const host = modal.querySelector('#stj_cell_modal_entry_host');
-        const commentTa = modal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
-    
-        const fields = [];
-        if (host) {
-            host.querySelectorAll('input, textarea, select').forEach((el, idx) => {
-                const key = el.name || el.id || `idx_${idx}`;
-                if (el.type === 'checkbox' || el.type === 'radio') {
-                    fields.push({ el, key, type: 'check', checked: el.checked });
-                } else {
-                    fields.push({ el, key, type: 'val', value: el.value });
-                }
-            });
+    styleEl.textContent = `
+        #stj_cell_modal :not(#stj_cell_modal_comment_wrap) > .text_pole,
+        #stj_cell_modal #stj_cell_modal_entry_host .text_pole,
+        #stj_cell_modal .stj-cell-modal-body .text_pole,
+        #stj_cell_modal .lbe-section .text_pole {
+            background-color: var(--black30a) !important;
+            color: var(--SmartThemeBodyColor) !important;
+            border: 1px solid var(--SmartThemeBorderColor) !important;
+            border-radius: 5px !important;
+            font-family: var(--mainFontFamily) !important;
+            padding: 3px 5px !important;
+            width: 100% !important;
+            margin: 5px 0 !important;
+            margin-top: 5px !important;
+            margin-bottom: 5px !important;
+            height: fit-content !important;
+            font-size: calc(var(--exp-scale, 1) * 18px) !important;
         }
-    
-        return {
-            commentValue: commentTa ? commentTa.value : '',
-            fields,
-        };
-    }
-
-    function captureFullCellModalState(modal, cell) {
-        const baseSnap = captureCellModalSnapshot(modal);
-        let lexData = null;
-        try {
-            const uid = getCellUid(cell);
-            const kw = getCellKeyword(cell).trim();
-            const worldName = getCharacterWorldInfoName();
-            if (worldName && window.LorebookExpansion?.getDataFor) {
-                lexData = JSON.parse(JSON.stringify(
-                    window.LorebookExpansion.getDataFor(worldName, uid, { comment: kw, keys: [kw] }) || {}
-                ));
-            }
-        } catch (_) { /* ignore */ }
-    
-        return {
-            baseSnap,
-            lexData,
-        };
-    }
-
-    function restoreFullCellModalState(modal, cell, fullSnap) {
-        if (!fullSnap) return;
-        if (fullSnap.baseSnap && modal) {
-            const host = modal.querySelector('#stj_cell_modal_entry_host');
-            for (const item of fullSnap.baseSnap.fields || []) {
-                if (!item?.el || !host || !host.contains(item.el)) continue;
-                if (item.type === 'check') {
-                    item.el.checked = item.checked;
-                } else {
-                    item.el.value = item.value;
-                }
-            }
-            const commentTa = modal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
-            if (commentTa) {
-                commentTa.value = fullSnap.baseSnap.commentValue;
-            }
-        }
-    
-        try {
-            const uid = getCellUid(cell);
-            const kw = getCellKeyword(cell).trim();
-            const worldName = getCharacterWorldInfoName();
-            if (worldName && fullSnap.lexData && window.LorebookExpansion?.setDataFor) {
-                window.LorebookExpansion.setDataFor(
-                    worldName,
-                    uid,
-                    { comment: kw, keys: [kw] },
-                    fullSnap.lexData
-                );
-            }
-        } catch (_) { /* ignore */ }
-    }
-
-    function captureOriginalWorldEntryState(cell) {
-        _cellModalOriginalEntryData = null;
-        if (!cell || cell.classList.contains('stj-special-item')) return;
-    
-        try {
-            const uid = getCellUid(cell);
-            const kw = getCellKeyword(cell).trim();
-            const worldName = getCharacterWorldInfoName();
-            const ctx = getSTContext();
-            const wiEntries =
-                window.world_info?.[worldName]?.entries ||
-                ctx?.world_info?.[worldName]?.entries ||
-                null;
-    
-            let targetEntry = null;
-            if (wiEntries && typeof wiEntries === 'object') {
-                if (uid && wiEntries[uid]) {
-                    targetEntry = wiEntries[uid];
-                } else {
-                    const list = Array.isArray(wiEntries) ? wiEntries : Object.values(wiEntries);
-                    targetEntry = list.find(e => getEntryUid(e) === uid || getEntryKeyword(e) === kw) || null;
-                }
-            }
-    
-            if (targetEntry) {
-                _cellModalOriginalEntryData = {
-                    worldName,
-                    uid: getEntryUid(targetEntry) || uid,
-                    snapshot: JSON.parse(JSON.stringify(targetEntry)),
-                };
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] 元エントリ取得エラー:', e);
-        }
-    }
-
-    function restoreOriginalWorldEntryState() {
-        const rec = _cellModalOriginalEntryData;
-        _cellModalOriginalEntryData = null;
-        if (!rec || !rec.worldName || !rec.snapshot) return;
-    
-        try {
-            const ctx = getSTContext();
-            const targets = [
-                window.world_info?.[rec.worldName]?.entries,
-                ctx?.world_info?.[rec.worldName]?.entries,
-            ];
-    
-            for (const wiEntries of targets) {
-                if (!wiEntries || typeof wiEntries !== 'object') continue;
-                const key = rec.uid && Object.prototype.hasOwnProperty.call(wiEntries, rec.uid)
-                    ? rec.uid
-                    : Object.keys(wiEntries).find(k => String(wiEntries[k]?.uid ?? k) === String(rec.uid));
-    
-                if (key !== undefined) {
-                    wiEntries[key] = JSON.parse(JSON.stringify(rec.snapshot));
-                }
-            }
-    
-            if (window.LorebookExpansion?.setDataFor && rec.snapshot.extensions?.lorebook_expansion) {
-                window.LorebookExpansion.setDataFor(
-                    rec.worldName,
-                    rec.uid,
-                    rec.snapshot,
-                    JSON.parse(JSON.stringify(rec.snapshot.extensions.lorebook_expansion))
-                );
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] 元エントリ復元エラー:', e);
-        }
-    }
-
-    function revertCellModalChangesOnCancel(modal, cell) {
-        if (_autoSaveTimer) {
-            clearTimeout(_autoSaveTimer);
-            _autoSaveTimer = null;
-        }
-        if (_worldInfoSaveTimer) {
-            clearTimeout(_worldInfoSaveTimer);
-            _worldInfoSaveTimer = null;
-        }
-    
-        restoreOriginalWorldEntryState();
-        restoreFullCellModalState(modal, cell, _cellModalSavedLexSnapshot);
-    
-        if (cell) {
-            if (!cell.classList.contains('stj-special-item')) {
-                setCellKeyword(cell, modalOriginalKeyword);
-            }
-            setCellImages(cell, modalOriginalImages);
-            updateCellPreview(cell);
-        }
-    
-        _cellModalHasPendingChanges = false;
-    }
+    `;
+}
     
     function createCellModal() {
         const modal = document.createElement('div');
@@ -3041,7 +2827,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     <button type="button" class="stj-cell-modal-apply">${_t('stj.cell_modal.apply', '決定')}</button>
                     <button type="button" class="stj-cell-modal-cancel">${_t('stj.cell_modal.cancel', 'キャンセル')}</button>
                     <div class="stj-cell-modal-keyword-display" id="stj_cell_modal_keyword_display"></div>
-                    <button type="button" id="stj_cell_modal_delete" class="stj-cell-modal-delete interactable" title="世界情報エントリを削除" data-i18n="[title]Delete world info entry" role="button" tabindex="0">delete🗑</button>
+                    <button type="button" id="stj_cell_modal_delete" class="menu_button fa-solid fa-trash-can interactable" title="世界情報エントリを削除" data-i18n="[title]Delete world info entry" role="button" tabindex="0" style="color:#ff4040; background:transparent; border:none; font-size:calc(var(--exp-scale, 1) * 22px); cursor:pointer; padding:4px 8px;"></button>
                 </div>
                 <div class="stj-cell-modal-entry-host" id="stj_cell_modal_entry_host" style="display: block; height: 35%;"></div>
                 <div class="stj-cell-modal-grid"></div>
@@ -3177,27 +2963,6 @@ setTimeout(forceCleanGhostDom, 2500);
                     font-size: calc(var(--exp-scale, 1) * 18px);
                     font-weight: bold;
                     flex-shrink: 0;
-                }
-                #stj_cell_modal #stj_cell_modal_delete,
-                .stj-cell-modal-delete {
-                    filter: none !important;
-                    -webkit-filter: none !important;
-                    grayscale: 0 !important;
-                    height: calc(var(--exp-scale, 1) * 36px);
-                    padding: 0 calc(var(--exp-scale, 1) * 10px);
-                    background: rgba(255, 255, 255, 1.0);
-                    color: #ff0000 !important;
-                    border: 3px solid #ff0000;
-                    border-radius: calc(var(--exp-scale, 1) * 4px);
-                    cursor: pointer;
-                    font-size: calc(var(--exp-scale, 1) * 16px);
-                    font-weight: bold;
-                    flex-shrink: 0;
-                    margin-left: auto;
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 4px;
-                    white-space: nowrap;
                 }
                 .lbe-variable-row {
                     display: flex;
@@ -3787,26 +3552,22 @@ setTimeout(forceCleanGhostDom, 2500);
     function openCellModal(cell) {
         if (!cell) return;
         if (isDialogActive) return;
-    
+
         if (currentModalCell === cell &&
             currentCellModal &&
             currentCellModal.classList.contains('visible')) {
             return;
         }
-    
+
         if (!currentCellModal) currentCellModal = createCellModal();
-    
+
         currentModalCell = cell;
         modalOriginalImages = [...getCellImages(cell)];
         modalOriginalKeyword = getCellKeyword(cell);
-        _cellModalDraftSnapshot = null;
-        _cellModalSavedLexSnapshot = captureFullCellModalState(currentCellModal, cell);
-        captureOriginalWorldEntryState(cell);
-        document.body.classList.add('stj-cell-modal-editing');
-    
+
         const isSpecial = cell.classList.contains('stj-special-item');
         const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-    
+
         if (entryHostEl) {
             entryHostEl.innerHTML = '';
             entryHostEl.style.display = 'none';
@@ -3814,17 +3575,17 @@ setTimeout(forceCleanGhostDom, 2500);
                 mountWorldEntryInCellModal(cell).catch(e => console.warn('[STJ Editor] entry mount error:', e));
             }
         }
-    
+
         const grid = currentCellModal.querySelector('.stj-cell-modal-grid');
         grid.innerHTML = '';
         grid.scrollTop = 0;
-    
+
         if (_cellVideoIO) {
             try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
             _cellVideoIO = null;
             _cellVideoIORoot = null;
         }
-    
+
         const headerEl = currentCellModal.querySelector('.stj-cell-modal-header');
         let kwDisplayEl = currentCellModal.querySelector('#stj_cell_modal_keyword_display');
         if (!kwDisplayEl && headerEl) {
@@ -3838,10 +3599,10 @@ setTimeout(forceCleanGhostDom, 2500);
         if (kwDisplayEl) {
             kwDisplayEl.textContent = isSpecial ? '' : (getCellKeyword(cell) || modalOriginalKeyword || '');
         }
-    
+
         currentCellModal.classList.add('visible');
         document.body.classList.add('stj-cell-modal-active');
-    
+
         requestAnimationFrame(() => {
             requestAnimationFrame(() => {
                 if (!currentCellModal || currentModalCell !== cell) return;
@@ -3850,66 +3611,46 @@ setTimeout(forceCleanGhostDom, 2500);
                 } catch (e) {
                     console.error('[STJ Editor] renderCellModalGrid error:', e);
                 }
-                if (!_cellModalDraftSnapshot) {
-                    _cellModalDraftSnapshot = captureCellModalSnapshot(currentCellModal);
-                }
             });
         });
         bindCellModalCommentEditor(currentCellModal, currentModalCell);
-        setTimeout(() => {
-            if (currentCellModal && currentModalCell === cell && !_cellModalDraftSnapshot) {
-                _cellModalDraftSnapshot = captureCellModalSnapshot(currentCellModal);
-            }
-        }, 150);
     }
-    
+
     function closeCellModal(revert) {
         if (!currentCellModal) return;
-    
-        try {
-            if (revert) {
-                revertCellModalChangesOnCancel(currentCellModal, currentModalCell);
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] closeCellModal revert error:', e);
+        const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+        if (entryHostEl) {
+            restoreMountedWorldEntry(entryHostEl);
         }
-    
-        try {
-            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-            if (entryHostEl) {
-                restoreMountedWorldEntry(entryHostEl);
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] restoreMountedWorldEntry error:', e);
-        }
-    
         const zoom = document.getElementById('stj_media_zoom');
         if (zoom) zoom.remove();
         document.body.classList.remove('stj-zoom-active');
-    
-        _cellModalDraftSnapshot = null;
-        _cellModalSavedLexSnapshot = null;
-        _cellModalHasPendingChanges = false;
-        _cellModalIsApplying = false;
+
+        if (revert && currentModalCell) {
+            if (!currentModalCell.classList.contains('stj-special-item')) {
+                setCellKeyword(currentModalCell, modalOriginalKeyword);
+            }
+            setCellImages(currentModalCell, modalOriginalImages);
+            updateCellPreview(currentModalCell);
+        }
         currentCellModal.classList.remove('visible');
         currentModalCell = null;
         modalOriginalKeyword = '';
         modalOriginalImages = [];
         document.body.classList.remove('stj-cell-modal-active');
-        document.body.classList.remove('stj-cell-modal-editing');
-    
+
         if (_cellVideoIO) {
             try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
             _cellVideoIO = null;
             _cellVideoIORoot = null;
         }
     }
-    
+
     function applyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
-    
+
         const cell = currentModalCell;
-    
+
         if (!cell.classList.contains('stj-special-item')) {
             const kwInput = currentCellModal.querySelector('.stj-cell-modal-keyword');
             const newKw = kwInput ? kwInput.value.trim() : '';
@@ -3927,11 +3668,11 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
             }
         }
-    
+
         const currentImages = getCellImages(cell);
         const currentSet = new Set(currentImages);
         const removedFiles = modalOriginalImages.filter(f => !currentSet.has(f));
-    
+
         if (removedFiles.length > 0) {
             showDeleteConfirmDialog(
                 _t('stj.confirm.unregister_images_msg',
@@ -3942,58 +3683,42 @@ setTimeout(forceCleanGhostDom, 2500);
             );
             return;
         }
-    
+
         doApplyCellModal();
     }
-    
+
     function doApplyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
-        _cellModalIsApplying = true;
+        const cell = currentModalCell;
+        updateCellPreview(cell);
+        runLiveTest();
+        autoSave({ immediate: true });
         try {
-            const cell = currentModalCell;
-            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-            const sourceEntryEl = entryHostEl?._sourceEntryEl || entryHostEl?._movedEntryEl || null;
-    
-            updateCellPreview(cell);
-            runLiveTest();
-            autoSave({ immediate: true });
-            try {
-                if (window.LorebookExpansion?.cleanupLexDuplicateKeys) {
-                    window.LorebookExpansion.cleanupLexDuplicateKeys();
-                }
-                if (typeof window.saveSettingsDebounced === 'function') {
-                    window.saveSettingsDebounced();
-                }
-            } catch (e) { /* ignore */ }
-    
-            if (entryHostEl) {
-                restoreMountedWorldEntry(entryHostEl);
+            if (window.LorebookExpansion?.cleanupLexDuplicateKeys) {
+                window.LorebookExpansion.cleanupLexDuplicateKeys();
             }
-            if (sourceEntryEl) {
-                scheduleWorldInfoPersist(sourceEntryEl);
+            if (typeof window.saveSettingsDebounced === 'function') {
+                window.saveSettingsDebounced();
             }
-    
-            const zoom = document.getElementById('stj_media_zoom');
-            if (zoom) zoom.remove();
-            document.body.classList.remove('stj-zoom-active');
-    
-            _cellModalDraftSnapshot = null;
-            _cellModalSavedLexSnapshot = null;
-            _cellModalHasPendingChanges = false;
-            currentCellModal.classList.remove('visible');
-            currentModalCell = null;
-            modalOriginalKeyword = '';
-            modalOriginalImages = [];
-            document.body.classList.remove('stj-cell-modal-active');
-            document.body.classList.remove('stj-cell-modal-editing');
-    
-            if (_cellVideoIO) {
-                try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
-                _cellVideoIO = null;
-                _cellVideoIORoot = null;
-            }
-        } finally {
-            _cellModalIsApplying = false;
+        } catch (e) { /* ignore */ }
+        const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+        if (entryHostEl) {
+            if (typeof entryHostEl._syncEntry === 'function') entryHostEl._syncEntry();
+            restoreMountedWorldEntry(entryHostEl);
+        }
+        const zoom = document.getElementById('stj_media_zoom');
+        if (zoom) zoom.remove();
+        document.body.classList.remove('stj-zoom-active');
+        currentCellModal.classList.remove('visible');
+        currentModalCell = null;
+        modalOriginalKeyword = '';
+        modalOriginalImages = [];
+        document.body.classList.remove('stj-cell-modal-active');
+
+        if (_cellVideoIO) {
+            try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
+            _cellVideoIO = null;
+            _cellVideoIORoot = null;
         }
     }
 
@@ -5621,12 +5346,8 @@ function _stjDrawConnections(container, positions, children) {
         }, 3000);
     }
 
-    function _doAutoSave() {
+function _doAutoSave() {
     // ★ 削除判定中は保留（判定完了後に再実行される）
-    if (isCellModalCancelBlockingSave()) {
-        _cellModalHasPendingChanges = true;
-        return;
-    }
     if (_pendingDeleteUid || _pendingDeleteKw) {
         if (!_autoSaveTimer) {
             _autoSaveTimer = setTimeout(() => {
