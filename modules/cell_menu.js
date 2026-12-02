@@ -281,7 +281,10 @@
         if (!confirmed) return false;
     
         const identifiers = extractCellIdentifiers(cell);
-        await removeEntryFromWorldInfoData(identifiers, cell);
+    
+        if (typeof window.STJDeleteCellDirectly === 'function') {
+            await window.STJDeleteCellDirectly(cell, identifiers);
+        }
     
         if (cell.parentElement) {
             const parentContainer = cell.parentElement;
