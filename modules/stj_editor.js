@@ -3277,6 +3277,351 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
+    async function executeCellEntryDeletion(cell, { closeModalIfOpen = true } = {}) {
+        if (!cell) return false;
+    
+        const uid = getCellUid(cell);
+        const kw = getCellKeyword(cell).trim();
+        const worldName = getCharacterWorldInfoName();
+    
+        if (!worldName || !uid) {
+            window.toastr?.warning?.(_t('stj.delete.missing_info', 'エントリ情報が取得できません'));
+            return false;
+        }
+    
+        const findCreatingOverlayTemplate = () => {
+            const byIdOrClass = document.querySelector(
+                '#stj_creating_overlay, #stj_create_overlay, .stj-creating-overlay, .stj_creating_overlay'
+            );
+            if (byIdOrClass) return byIdOrClass;
+    
+            const allEls = Array.from(document.querySelectorAll('div, span, p, section'));
+            for (const el of allEls) {
+                if (el.id === 'stj_deleting_overlay') continue;
+                if (el.children.length > 2) continue;
+                const txt = (el.textContent || '').trim();
+                if (txt.includes('新規エントリ作成中')) {
+                    return el;
+                }
+            }
+            return null;
+        };
+    
+        const showDeletingOverlay = () => {
+            let overlay = document.getElementById('stj_deleting_overlay');
+            if (!overlay) {
+                overlay = document.createElement('div');
+                overlay.id = 'stj_deleting_overlay';
+                overlay.setAttribute('role', 'status');
+                overlay.setAttribute('aria-live', 'assertive');
+                document.body.appendChild(overlay);
+            }
+    
+            const tpl = findCreatingOverlayTemplate();
+            if (tpl) {
+                const cs = window.getComputedStyle(tpl);
+                const rect = tpl.getBoundingClientRect();
+                const propsToCopy = [
+                    'position', 'top', 'left', 'right', 'bottom',
+                    'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+                    'margin', 'padding', 'border', 'borderRadius',
+                    'background', 'backgroundColor', 'backdropFilter', 'boxShadow',
+                    'color', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
+                    'lineHeight', 'letterSpacing', 'textAlign',
+                    'display', 'flexDirection', 'alignItems', 'justifyContent', 'gap',
+                    'pointerEvents', 'userSelect', 'cursor',
+                ];
+                for (const prop of propsToCopy) {
+                    const val = cs[prop];
+                    if (val && val !== '' && val !== 'none' && val !== 'auto') {
+                        overlay.style[prop] = val;
+                    } else if (prop === 'pointerEvents' || prop === 'display') {
+                        overlay.style[prop] = val;
+                    }
+                }
+                if (cs.display === 'none' || !cs.display) {
+                    overlay.style.display = 'flex';
+                    overlay.style.alignItems = cs.alignItems && cs.alignItems !== 'normal' ? cs.alignItems : 'center';
+                    overlay.style.justifyContent = cs.justifyContent && cs.justifyContent !== 'normal' ? cs.justifyContent : 'center';
+                }
+                if (!cs.position || cs.position === 'static') {
+                    overlay.style.position = 'fixed';
+                    overlay.style.inset = '0';
+                }
+                if (rect.width > 0 && rect.height > 0 && cs.position !== 'fixed') {
+                    overlay.style.width = `${Math.round(rect.width)}px`;
+                    overlay.style.height = `${Math.round(rect.height)}px`;
+                }
+                const tplZ = parseInt(cs.zIndex, 10);
+                overlay.style.zIndex = String(Number.isFinite(tplZ) ? Math.max(tplZ, 2147483000) : 2147483000);
+            } else {
+                overlay.style.cssText = [
+                    'position: fixed',
+                    'inset: 0',
+                    'width: 100vw',
+                    'height: 100vh',
+                    'z-index: 2147483000',
+                    'display: flex',
+                    'align-items: center',
+                    'justify-content: center',
+                    'background: rgba(0, 0, 0, 0.45)',
+                    'color: #ffffff',
+                    'font-size: 16px',
+                    'font-weight: 600',
+                    'pointer-events: auto',
+                    'user-select: none',
+                ].join(';');
+            }
+    
+            overlay.style.pointerEvents = 'auto';
+            overlay.textContent = _t('stj.delete.in_progress', 'エントリ削除中…');
+    
+            const blockEvent = (ev) => {
+                if (!document.getElementById('stj_deleting_overlay')) return;
+                ev.stopPropagation();
+                ev.preventDefault();
+            };
+            if (!overlay._stjBlockersAttached) {
+                overlay._stjBlockersAttached = true;
+                ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((evtName) => {
+                    overlay.addEventListener(evtName, blockEvent, { capture: true });
+                });
+                const keyBlocker = (ev) => {
+                    if (!document.getElementById('stj_deleting_overlay')) return;
+                    ev.stopPropagation();
+                    ev.preventDefault();
+                };
+                overlay._stjKeyBlocker = keyBlocker;
+                document.addEventListener('keydown', keyBlocker, { capture: true });
+            }
+        };
+    
+        const hideDeletingOverlay = () => {
+            const overlay = document.getElementById('stj_deleting_overlay');
+            if (!overlay) return;
+            if (overlay._stjKeyBlocker) {
+                document.removeEventListener('keydown', overlay._stjKeyBlocker, { capture: true });
+            }
+            overlay.remove();
+        };
+    
+        const waitUntilCellRemovedFromTree = (targetCell, targetUid, targetKw, timeoutMs = 6000) => new Promise((resolve) => {
+            const isCellGone = () => {
+                const treeRoot = document.querySelector('#stj_export_modal') || document.body;
+                if (targetCell && targetCell.isConnected && treeRoot.contains(targetCell)) {
+                    return false;
+                }
+                if (targetUid) {
+                    const byUid = treeRoot.querySelector(`[data-uid="${CSS.escape(String(targetUid))}"]`);
+                    if (byUid && byUid.isConnected) return false;
+                }
+                if (targetKw) {
+                    const cells = Array.from(treeRoot.querySelectorAll('.stj-tree-cell, [data-keyword]'));
+                    const matched = cells.some((c) => {
+                        if (!c.isConnected) return false;
+                        const cKw = (c.dataset?.keyword || c.textContent || '').trim();
+                        return cKw === targetKw;
+                    });
+                    if (matched) return false;
+                }
+                return true;
+            };
+    
+            if (isCellGone()) {
+                resolve(true);
+                return;
+            }
+    
+            let done = false;
+            const finish = (val) => {
+                if (done) return;
+                done = true;
+                observer.disconnect();
+                clearInterval(poll);
+                clearTimeout(timer);
+                resolve(val);
+            };
+    
+            const observer = new MutationObserver(() => {
+                if (isCellGone()) finish(true);
+            });
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style', 'data-uid', 'data-keyword'],
+            });
+    
+            const poll = setInterval(() => {
+                if (isCellGone()) finish(true);
+            }, 30);
+    
+            const timer = setTimeout(() => {
+                finish(isCellGone());
+            }, timeoutMs);
+        });
+    
+        const findOfficialOkButton = () => {
+            const candidates = Array.from(document.querySelectorAll(
+                '#dialogue_popup_ok, .popup-button-ok, button.ok, [data-result="ok"], .swal2-confirm'
+            ));
+            for (const btn of candidates) {
+                if (!btn || btn.disabled) continue;
+                if (btn.closest('#stj_confirm_dialog') || btn.closest('#stj_cell_modal') || btn.closest('#stj_export_modal')) {
+                    continue;
+                }
+                const rect = btn.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) continue;
+                const cs = window.getComputedStyle(btn);
+                if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) {
+                    continue;
+                }
+                return btn;
+            }
+            return null;
+        };
+    
+        const hasVisibleOfficialDialog = () => {
+            const nodes = Array.from(document.querySelectorAll(
+                '#dialogue_popup, .popup, dialog[open], [role="dialog"]'
+            ));
+            return nodes.some((el) => {
+                if (!el || el.id === 'stj_confirm_dialog' || el.id === 'stj_cell_modal' || el.id === 'stj_export_modal') {
+                    return false;
+                }
+                if (el.closest('#stj_confirm_dialog') || el.closest('#stj_cell_modal')) {
+                    return false;
+                }
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) return false;
+                const cs = window.getComputedStyle(el);
+                return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
+            });
+        };
+    
+        const pressOkButton = (btn) => {
+            if (!btn) return;
+            try { btn.focus({ preventScroll: true }); } catch (_) {}
+            try { btn.click(); } catch (_) {}
+            if (window.$) {
+                try { window.$(btn).trigger('click'); } catch (_) {}
+            }
+        };
+    
+        const waitAndAutoConfirmOfficialDialog = (timeoutMs = 5000) => new Promise((resolve) => {
+            let settled = false;
+            let clicked = false;
+            let pollTimer = null;
+            let timeoutId = null;
+            let observer = null;
+    
+            const finish = (result) => {
+                if (settled) return;
+                settled = true;
+                if (observer) {
+                    try { observer.disconnect(); } catch (_) {}
+                }
+                if (pollTimer) clearInterval(pollTimer);
+                if (timeoutId) clearTimeout(timeoutId);
+                resolve(result);
+            };
+    
+            const tick = () => {
+                if (settled) return;
+                const visible = hasVisibleOfficialDialog();
+                if (clicked && !visible) {
+                    finish(true);
+                    return;
+                }
+                const okBtn = findOfficialOkButton();
+                if (okBtn) {
+                    clicked = true;
+                    pressOkButton(okBtn);
+                }
+            };
+    
+            observer = new MutationObserver(() => tick());
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style', 'open', 'hidden', 'disabled'],
+            });
+    
+            pollTimer = setInterval(tick, 20);
+            timeoutId = setTimeout(() => finish(clicked), timeoutMs);
+            tick();
+        });
+    
+        showDeletingOverlay();
+    
+        try {
+            const entryHostEl = currentCellModal?.querySelector?.('#stj_cell_modal_entry_host');
+            const officialDeleteBtn =
+                (closeModalIfOpen ? entryHostEl?.querySelector('.delete_entry_button') : null) ||
+                (closeModalIfOpen ? entryHostEl?._movedEntryEl?.querySelector('.delete_entry_button') : null) ||
+                document.querySelector(`#world_popup .world_entry[uid="${escapeCssAttrValue(uid)}"] .delete_entry_button`);
+    
+            const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
+    
+            if (officialDeleteBtn) {
+                officialDeleteBtn.click();
+                if (window.$) {
+                    try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
+                }
+            }
+    
+            const passed = await officialPromise;
+            if (!passed && typeof stjDeleteWorldEntryDirect === 'function') {
+                await stjDeleteWorldEntryDirect(uid, kw);
+            }
+    
+            await new Promise((r) => setTimeout(r, 200));
+            if (kw) _explicitlyDeletedKeys.add(kw);
+    
+            if (closeModalIfOpen && currentCellModal) {
+                if (entryHostEl) {
+                    delete entryHostEl._movedEntryEl;
+                    delete entryHostEl._sourceEntryEl;
+                    delete entryHostEl._entryPlaceholder;
+                    delete entryHostEl._syncEntry;
+                    entryHostEl.innerHTML = '';
+                    entryHostEl.style.display = 'none';
+                }
+                closeCellModal(false);
+            }
+    
+            const charName =
+                document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+                detectCharacterNameFromDOM() ||
+                '';
+    
+            const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
+    
+            if (charName) {
+                await syncEditorWithLatestLorebook(charName);
+                scheduleUnifiedBundleExport(charName, 800);
+            }
+    
+            cell.remove();
+            runLiveTest();
+            _stjScheduleTreeLayout();
+    
+            await cellGonePromise;
+            return true;
+        } catch (err) {
+            console.error('[STJ Editor] エントリ削除エラー:', err);
+            window.toastr?.error?.(_t('stj.delete.error', '削除処理に失敗しました'));
+            return false;
+        } finally {
+            hideDeletingOverlay();
+        }
+    }
+    
+    window.STJDeleteCellDirectly = async function (cell) {
+        return await executeCellEntryDeletion(cell, { closeModalIfOpen: false });
+    };
+    
     function createCellModal() {
         const modal = document.createElement('div');
         modal.id = 'stj_cell_modal';
@@ -3602,379 +3947,376 @@ setTimeout(forceCleanGhostDom, 2500);
             e.stopPropagation();
             closeCellModal(true);
         });
-
-
-
-    modal.querySelector('#stj_cell_modal_delete').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        e.preventDefault();
     
-        if (!currentModalCell || !currentCellModal) return;
-    
-        const cell = currentModalCell;
-        const uid = getCellUid(cell);
-        const kw = getCellKeyword(cell).trim();
-        const worldName = getCharacterWorldInfoName();
-    
-        if (!worldName || !uid) {
-            window.toastr?.warning?.(_t('stj.delete.missing_info', 'エントリ情報が取得できません'));
-            return;
-        }
-    
-        const deleteButton = e.currentTarget;
-        if (deleteButton.dataset.deleting === 'true') return;
-        deleteButton.dataset.deleting = 'true';
-    
-        // 「新規エントリ作成中…」の要素を探して位置・サイズ・フォント等を完全同期するヘルパー
-        const findCreatingOverlayTemplate = () => {
-            const byIdOrClass = document.querySelector(
-                '#stj_creating_overlay, #stj_create_overlay, .stj-creating-overlay, .stj_creating_overlay'
-            );
-            if (byIdOrClass) return byIdOrClass;
-    
-            const allEls = Array.from(document.querySelectorAll('div, span, p, section'));
-            for (const el of allEls) {
-                if (el.id === 'stj_deleting_overlay') continue;
-                if (el.children.length > 2) continue;
-                const txt = (el.textContent || '').trim();
-                if (txt.includes('新規エントリ作成中')) {
-                    return el;
-                }
+        modal.querySelector('#stj_cell_modal_delete').addEventListener('click', async (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+        
+            if (!currentModalCell || !currentCellModal) return;
+        
+            const cell = currentModalCell;
+            const uid = getCellUid(cell);
+            const kw = getCellKeyword(cell).trim();
+            const worldName = getCharacterWorldInfoName();
+        
+            if (!worldName || !uid) {
+                window.toastr?.warning?.(_t('stj.delete.missing_info', 'エントリ情報が取得できません'));
+                return;
             }
-            return null;
-        };
-    
-        const showDeletingOverlay = () => {
-            let overlay = document.getElementById('stj_deleting_overlay');
-            if (!overlay) {
-                overlay = document.createElement('div');
-                overlay.id = 'stj_deleting_overlay';
-                overlay.setAttribute('role', 'status');
-                overlay.setAttribute('aria-live', 'assertive');
-                document.body.appendChild(overlay);
-            }
-    
-            const tpl = findCreatingOverlayTemplate();
-            if (tpl) {
-                const cs = window.getComputedStyle(tpl);
-                const rect = tpl.getBoundingClientRect();
-                const propsToCopy = [
-                    'position', 'top', 'left', 'right', 'bottom',
-                    'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
-                    'margin', 'padding', 'border', 'borderRadius',
-                    'background', 'backgroundColor', 'backdropFilter', 'boxShadow',
-                    'color', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
-                    'lineHeight', 'letterSpacing', 'textAlign',
-                    'display', 'flexDirection', 'alignItems', 'justifyContent', 'gap',
-                    'pointerEvents', 'userSelect', 'cursor',
-                ];
-                for (const prop of propsToCopy) {
-                    const val = cs[prop];
-                    if (val && val !== '' && val !== 'none' && val !== 'auto') {
-                        overlay.style[prop] = val;
-                    } else if (prop === 'pointerEvents' || prop === 'display') {
-                        overlay.style[prop] = val;
+        
+            const deleteButton = e.currentTarget;
+            if (deleteButton.dataset.deleting === 'true') return;
+            deleteButton.dataset.deleting = 'true';
+        
+            // 「新規エントリ作成中…」の要素を探して位置・サイズ・フォント等を完全同期するヘルパー
+            const findCreatingOverlayTemplate = () => {
+                const byIdOrClass = document.querySelector(
+                    '#stj_creating_overlay, #stj_create_overlay, .stj-creating-overlay, .stj_creating_overlay'
+                );
+                if (byIdOrClass) return byIdOrClass;
+        
+                const allEls = Array.from(document.querySelectorAll('div, span, p, section'));
+                for (const el of allEls) {
+                    if (el.id === 'stj_deleting_overlay') continue;
+                    if (el.children.length > 2) continue;
+                    const txt = (el.textContent || '').trim();
+                    if (txt.includes('新規エントリ作成中')) {
+                        return el;
                     }
                 }
-                // 「新規エントリ作成中…」が非表示状態でも表示できるよう最低限の可視化を保証
-                if (cs.display === 'none' || !cs.display) {
-                    overlay.style.display = 'flex';
-                    overlay.style.alignItems = cs.alignItems && cs.alignItems !== 'normal' ? cs.alignItems : 'center';
-                    overlay.style.justifyContent = cs.justifyContent && cs.justifyContent !== 'normal' ? cs.justifyContent : 'center';
-                }
-                if (!cs.position || cs.position === 'static') {
-                    overlay.style.position = 'fixed';
-                    overlay.style.inset = '0';
-                }
-                if (rect.width > 0 && rect.height > 0 && cs.position !== 'fixed') {
-                    overlay.style.width = `${Math.round(rect.width)}px`;
-                    overlay.style.height = `${Math.round(rect.height)}px`;
-                }
-                const tplZ = parseInt(cs.zIndex, 10);
-                overlay.style.zIndex = String(Number.isFinite(tplZ) ? Math.max(tplZ, 2147483000) : 2147483000);
-            } else {
-                // テンプレート未発見時のフォールバック（全画面操作ブロック＋中央表示）
-                overlay.style.cssText = [
-                    'position: fixed',
-                    'inset: 0',
-                    'width: 100vw',
-                    'height: 100vh',
-                    'z-index: 2147483000',
-                    'display: flex',
-                    'align-items: center',
-                    'justify-content: center',
-                    'background: rgba(0, 0, 0, 0.45)',
-                    'color: #ffffff',
-                    'font-size: 16px',
-                    'font-weight: 600',
-                    'pointer-events: auto',
-                    'user-select: none',
-                ].join(';');
-            }
-    
-            // 操作を確実にブロック
-            overlay.style.pointerEvents = 'auto';
-            overlay.textContent = _t('stj.delete.in_progress', 'エントリ削除中…');
-    
-            // オーバーレイ表示中のキー・マウス操作を遮断
-            const blockEvent = (ev) => {
-                if (!document.getElementById('stj_deleting_overlay')) return;
-                ev.stopPropagation();
-                ev.preventDefault();
+                return null;
             };
-            if (!overlay._stjBlockersAttached) {
-                overlay._stjBlockersAttached = true;
-                ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((evtName) => {
-                    overlay.addEventListener(evtName, blockEvent, { capture: true });
-                });
-                const keyBlocker = (ev) => {
+        
+            const showDeletingOverlay = () => {
+                let overlay = document.getElementById('stj_deleting_overlay');
+                if (!overlay) {
+                    overlay = document.createElement('div');
+                    overlay.id = 'stj_deleting_overlay';
+                    overlay.setAttribute('role', 'status');
+                    overlay.setAttribute('aria-live', 'assertive');
+                    document.body.appendChild(overlay);
+                }
+        
+                const tpl = findCreatingOverlayTemplate();
+                if (tpl) {
+                    const cs = window.getComputedStyle(tpl);
+                    const rect = tpl.getBoundingClientRect();
+                    const propsToCopy = [
+                        'position', 'top', 'left', 'right', 'bottom',
+                        'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',
+                        'margin', 'padding', 'border', 'borderRadius',
+                        'background', 'backgroundColor', 'backdropFilter', 'boxShadow',
+                        'color', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
+                        'lineHeight', 'letterSpacing', 'textAlign',
+                        'display', 'flexDirection', 'alignItems', 'justifyContent', 'gap',
+                        'pointerEvents', 'userSelect', 'cursor',
+                    ];
+                    for (const prop of propsToCopy) {
+                        const val = cs[prop];
+                        if (val && val !== '' && val !== 'none' && val !== 'auto') {
+                            overlay.style[prop] = val;
+                        } else if (prop === 'pointerEvents' || prop === 'display') {
+                            overlay.style[prop] = val;
+                        }
+                    }
+                    // 「新規エントリ作成中…」が非表示状態でも表示できるよう最低限の可視化を保証
+                    if (cs.display === 'none' || !cs.display) {
+                        overlay.style.display = 'flex';
+                        overlay.style.alignItems = cs.alignItems && cs.alignItems !== 'normal' ? cs.alignItems : 'center';
+                        overlay.style.justifyContent = cs.justifyContent && cs.justifyContent !== 'normal' ? cs.justifyContent : 'center';
+                    }
+                    if (!cs.position || cs.position === 'static') {
+                        overlay.style.position = 'fixed';
+                        overlay.style.inset = '0';
+                    }
+                    if (rect.width > 0 && rect.height > 0 && cs.position !== 'fixed') {
+                        overlay.style.width = `${Math.round(rect.width)}px`;
+                        overlay.style.height = `${Math.round(rect.height)}px`;
+                    }
+                    const tplZ = parseInt(cs.zIndex, 10);
+                    overlay.style.zIndex = String(Number.isFinite(tplZ) ? Math.max(tplZ, 2147483000) : 2147483000);
+                } else {
+                    // テンプレート未発見時のフォールバック（全画面操作ブロック＋中央表示）
+                    overlay.style.cssText = [
+                        'position: fixed',
+                        'inset: 0',
+                        'width: 100vw',
+                        'height: 100vh',
+                        'z-index: 2147483000',
+                        'display: flex',
+                        'align-items: center',
+                        'justify-content: center',
+                        'background: rgba(0, 0, 0, 0.45)',
+                        'color: #ffffff',
+                        'font-size: 16px',
+                        'font-weight: 600',
+                        'pointer-events: auto',
+                        'user-select: none',
+                    ].join(';');
+                }
+        
+                // 操作を確実にブロック
+                overlay.style.pointerEvents = 'auto';
+                overlay.textContent = _t('stj.delete.in_progress', 'エントリ削除中…');
+        
+                // オーバーレイ表示中のキー・マウス操作を遮断
+                const blockEvent = (ev) => {
                     if (!document.getElementById('stj_deleting_overlay')) return;
                     ev.stopPropagation();
                     ev.preventDefault();
                 };
-                overlay._stjKeyBlocker = keyBlocker;
-                document.addEventListener('keydown', keyBlocker, { capture: true });
-            }
-        };
-    
-        const hideDeletingOverlay = () => {
-            const overlay = document.getElementById('stj_deleting_overlay');
-            if (!overlay) return;
-            if (overlay._stjKeyBlocker) {
-                document.removeEventListener('keydown', overlay._stjKeyBlocker, { capture: true });
-            }
-            overlay.remove();
-        };
-    
-        // JSON編集ツリーから該当セルが消える瞬間を待つ
-        const waitUntilCellRemovedFromTree = (targetCell, targetUid, targetKw, timeoutMs = 6000) => new Promise((resolve) => {
-            const isCellGone = () => {
-                const treeRoot = document.querySelector('#stj_export_modal') || document.body;
-                if (targetCell && targetCell.isConnected && treeRoot.contains(targetCell)) {
-                    return false;
-                }
-                if (targetUid) {
-                    const byUid = treeRoot.querySelector(`[data-uid="${CSS.escape(String(targetUid))}"]`);
-                    if (byUid && byUid.isConnected) return false;
-                }
-                if (targetKw) {
-                    const cells = Array.from(treeRoot.querySelectorAll('.stj-tree-cell, [data-keyword]'));
-                    const matched = cells.some((c) => {
-                        if (!c.isConnected) return false;
-                        const cKw = (c.dataset?.keyword || c.textContent || '').trim();
-                        return cKw === targetKw;
+                if (!overlay._stjBlockersAttached) {
+                    overlay._stjBlockersAttached = true;
+                    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((evtName) => {
+                        overlay.addEventListener(evtName, blockEvent, { capture: true });
                     });
-                    if (matched) return false;
+                    const keyBlocker = (ev) => {
+                        if (!document.getElementById('stj_deleting_overlay')) return;
+                        ev.stopPropagation();
+                        ev.preventDefault();
+                    };
+                    overlay._stjKeyBlocker = keyBlocker;
+                    document.addEventListener('keydown', keyBlocker, { capture: true });
                 }
-                return true;
             };
-    
-            if (isCellGone()) {
-                resolve(true);
-                return;
-            }
-    
-            let done = false;
-            const finish = (val) => {
-                if (done) return;
-                done = true;
-                observer.disconnect();
-                clearInterval(poll);
-                clearTimeout(timer);
-                resolve(val);
+        
+            const hideDeletingOverlay = () => {
+                const overlay = document.getElementById('stj_deleting_overlay');
+                if (!overlay) return;
+                if (overlay._stjKeyBlocker) {
+                    document.removeEventListener('keydown', overlay._stjKeyBlocker, { capture: true });
+                }
+                overlay.remove();
             };
-    
-            const observer = new MutationObserver(() => {
-                if (isCellGone()) finish(true);
-            });
-            observer.observe(document.body, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['class', 'style', 'data-uid', 'data-keyword'],
-            });
-    
-            const poll = setInterval(() => {
-                if (isCellGone()) finish(true);
-            }, 30);
-    
-            const timer = setTimeout(() => {
-                finish(isCellGone());
-            }, timeoutMs);
-        });
-    
-        const askCustomConfirm = () => new Promise((resolve) => {
-            showDeleteConfirmDialog(
-                _t(
-                    'stj.confirm.delete_entry_msg',
-                    'この世界情報エントリを削除しますか？\n（「はい」を押すと確認後に削除を実行します）'
-                ),
-                () => resolve(true),
-                () => resolve(false)
-            );
-        });
-    
-        const findOfficialOkButton = () => {
-            const candidates = Array.from(document.querySelectorAll(
-                '#dialogue_popup_ok, .popup-button-ok, button.ok, [data-result="ok"], .swal2-confirm'
-            ));
-            for (const btn of candidates) {
-                if (!btn || btn.disabled) continue;
-                if (btn.closest('#stj_confirm_dialog') || btn.closest('#stj_cell_modal') || btn.closest('#stj_export_modal')) {
-                    continue;
-                }
-                const rect = btn.getBoundingClientRect();
-                if (rect.width === 0 || rect.height === 0) continue;
-                const cs = window.getComputedStyle(btn);
-                if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) {
-                    continue;
-                }
-                return btn;
-            }
-            return null;
-        };
-    
-        const hasVisibleOfficialDialog = () => {
-            const nodes = Array.from(document.querySelectorAll(
-                '#dialogue_popup, .popup, dialog[open], [role="dialog"]'
-            ));
-            return nodes.some((el) => {
-                if (!el || el.id === 'stj_confirm_dialog' || el.id === 'stj_cell_modal' || el.id === 'stj_export_modal') {
-                    return false;
-                }
-                if (el.closest('#stj_confirm_dialog') || el.closest('#stj_cell_modal')) {
-                    return false;
-                }
-                const rect = el.getBoundingClientRect();
-                if (rect.width === 0 || rect.height === 0) return false;
-                const cs = window.getComputedStyle(el);
-                return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
-            });
-        };
-    
-        const pressOkButton = (btn) => {
-            if (!btn) return;
-            try { btn.focus({ preventScroll: true }); } catch (_) {}
-            try { btn.click(); } catch (_) {}
-            if (window.$) {
-                try { window.$(btn).trigger('click'); } catch (_) {}
-            }
-        };
-    
-        const waitAndAutoConfirmOfficialDialog = (timeoutMs = 5000) => new Promise((resolve) => {
-            let settled = false;
-            let clicked = false;
-            let pollTimer = null;
-            let timeoutId = null;
-            let observer = null;
-    
-            const finish = (result) => {
-                if (settled) return;
-                settled = true;
-                if (observer) {
-                    try { observer.disconnect(); } catch (_) {}
-                }
-                if (pollTimer) clearInterval(pollTimer);
-                if (timeoutId) clearTimeout(timeoutId);
-                resolve(result);
-            };
-    
-            const tick = () => {
-                if (settled) return;
-                const visible = hasVisibleOfficialDialog();
-                if (clicked && !visible) {
-                    finish(true);
+        
+            // JSON編集ツリーから該当セルが消える瞬間を待つ
+            const waitUntilCellRemovedFromTree = (targetCell, targetUid, targetKw, timeoutMs = 6000) => new Promise((resolve) => {
+                const isCellGone = () => {
+                    const treeRoot = document.querySelector('#stj_export_modal') || document.body;
+                    if (targetCell && targetCell.isConnected && treeRoot.contains(targetCell)) {
+                        return false;
+                    }
+                    if (targetUid) {
+                        const byUid = treeRoot.querySelector(`[data-uid="${CSS.escape(String(targetUid))}"]`);
+                        if (byUid && byUid.isConnected) return false;
+                    }
+                    if (targetKw) {
+                        const cells = Array.from(treeRoot.querySelectorAll('.stj-tree-cell, [data-keyword]'));
+                        const matched = cells.some((c) => {
+                            if (!c.isConnected) return false;
+                            const cKw = (c.dataset?.keyword || c.textContent || '').trim();
+                            return cKw === targetKw;
+                        });
+                        if (matched) return false;
+                    }
+                    return true;
+                };
+        
+                if (isCellGone()) {
+                    resolve(true);
                     return;
                 }
-                const okBtn = findOfficialOkButton();
-                if (okBtn) {
-                    clicked = true;
-                    pressOkButton(okBtn);
+        
+                let done = false;
+                const finish = (val) => {
+                    if (done) return;
+                    done = true;
+                    observer.disconnect();
+                    clearInterval(poll);
+                    clearTimeout(timer);
+                    resolve(val);
+                };
+        
+                const observer = new MutationObserver(() => {
+                    if (isCellGone()) finish(true);
+                });
+                observer.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['class', 'style', 'data-uid', 'data-keyword'],
+                });
+        
+                const poll = setInterval(() => {
+                    if (isCellGone()) finish(true);
+                }, 30);
+        
+                const timer = setTimeout(() => {
+                    finish(isCellGone());
+                }, timeoutMs);
+            });
+        
+            const askCustomConfirm = () => new Promise((resolve) => {
+                showDeleteConfirmDialog(
+                    _t(
+                        'stj.confirm.delete_entry_msg',
+                        'この世界情報エントリを削除しますか？\n（「はい」を押すと確認後に削除を実行します）'
+                    ),
+                    () => resolve(true),
+                    () => resolve(false)
+                );
+            });
+        
+            const findOfficialOkButton = () => {
+                const candidates = Array.from(document.querySelectorAll(
+                    '#dialogue_popup_ok, .popup-button-ok, button.ok, [data-result="ok"], .swal2-confirm'
+                ));
+                for (const btn of candidates) {
+                    if (!btn || btn.disabled) continue;
+                    if (btn.closest('#stj_confirm_dialog') || btn.closest('#stj_cell_modal') || btn.closest('#stj_export_modal')) {
+                        continue;
+                    }
+                    const rect = btn.getBoundingClientRect();
+                    if (rect.width === 0 || rect.height === 0) continue;
+                    const cs = window.getComputedStyle(btn);
+                    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0) {
+                        continue;
+                    }
+                    return btn;
+                }
+                return null;
+            };
+        
+            const hasVisibleOfficialDialog = () => {
+                const nodes = Array.from(document.querySelectorAll(
+                    '#dialogue_popup, .popup, dialog[open], [role="dialog"]'
+                ));
+                return nodes.some((el) => {
+                    if (!el || el.id === 'stj_confirm_dialog' || el.id === 'stj_cell_modal' || el.id === 'stj_export_modal') {
+                        return false;
+                    }
+                    if (el.closest('#stj_confirm_dialog') || el.closest('#stj_cell_modal')) {
+                        return false;
+                    }
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width === 0 || rect.height === 0) return false;
+                    const cs = window.getComputedStyle(el);
+                    return cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
+                });
+            };
+        
+            const pressOkButton = (btn) => {
+                if (!btn) return;
+                try { btn.focus({ preventScroll: true }); } catch (_) {}
+                try { btn.click(); } catch (_) {}
+                if (window.$) {
+                    try { window.$(btn).trigger('click'); } catch (_) {}
                 }
             };
-    
-            observer = new MutationObserver(() => tick());
-            observer.observe(document.body, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['class', 'style', 'open', 'hidden', 'disabled'],
+        
+            const waitAndAutoConfirmOfficialDialog = (timeoutMs = 5000) => new Promise((resolve) => {
+                let settled = false;
+                let clicked = false;
+                let pollTimer = null;
+                let timeoutId = null;
+                let observer = null;
+        
+                const finish = (result) => {
+                    if (settled) return;
+                    settled = true;
+                    if (observer) {
+                        try { observer.disconnect(); } catch (_) {}
+                    }
+                    if (pollTimer) clearInterval(pollTimer);
+                    if (timeoutId) clearTimeout(timeoutId);
+                    resolve(result);
+                };
+        
+                const tick = () => {
+                    if (settled) return;
+                    const visible = hasVisibleOfficialDialog();
+                    if (clicked && !visible) {
+                        finish(true);
+                        return;
+                    }
+                    const okBtn = findOfficialOkButton();
+                    if (okBtn) {
+                        clicked = true;
+                        pressOkButton(okBtn);
+                    }
+                };
+        
+                observer = new MutationObserver(() => tick());
+                observer.observe(document.body, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['class', 'style', 'open', 'hidden', 'disabled'],
+                });
+        
+                pollTimer = setInterval(tick, 20);
+                timeoutId = setTimeout(() => finish(clicked), timeoutMs);
+                tick();
             });
-    
-            pollTimer = setInterval(tick, 20);
-            timeoutId = setTimeout(() => finish(clicked), timeoutMs);
-            tick();
-        });
-    
-        try {
-            // ① 最初の削除確認ダイアログで「はい」が選ばれたら即座に「エントリ削除中…」を表示して操作不能化
-            const confirmed = await askCustomConfirm();
-            if (!confirmed) return;
-    
-            showDeletingOverlay();
-    
-            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-            const officialDeleteBtn =
-                entryHostEl?.querySelector('.delete_entry_button') ||
-                entryHostEl?._movedEntryEl?.querySelector('.delete_entry_button') ||
-                document.querySelector(`#world_popup .world_entry[uid="${escapeCssAttrValue(uid)}"] .delete_entry_button`);
-    
-            // ② 公式ダイアログ自動確定・クローズ待機
-            const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
-    
-            if (officialDeleteBtn) {
-                officialDeleteBtn.click();
-                if (window.$) {
-                    try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
-                }
-            }
-    
-            const passed = await officialPromise;
-            if (!passed && typeof stjDeleteWorldEntryDirect === 'function') {
-                await stjDeleteWorldEntryDirect(uid, kw);
-            }
-    
-            await new Promise((r) => setTimeout(r, 200));
-            if (kw) _explicitlyDeletedKeys.add(kw);
-    
-            if (entryHostEl) {
-                delete entryHostEl._movedEntryEl;
-                delete entryHostEl._sourceEntryEl;
-                delete entryHostEl._entryPlaceholder;
-                delete entryHostEl._syncEntry;
-                entryHostEl.innerHTML = '';
-                entryHostEl.style.display = 'none';
-            }
-    
-            // ③ モーダルを閉じ、④ ツリーから該当セルが消えるのを待ってからオーバーレイを解除
-            closeCellModal(false);
-    
-            const charName =
-                document.getElementById('stj_char_name_display')?.textContent?.trim() ||
-                detectCharacterNameFromDOM() ||
-                '';
-    
-            const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
-    
-            if (charName) {
-                await syncEditorWithLatestLorebook(charName);
-                scheduleUnifiedBundleExport(charName, 800);
-            }
-    
-            cell.remove();
-            runLiveTest();
-            _stjScheduleTreeLayout();
-    
-            await cellGonePromise;
-        } catch (err) {
-            console.error('[STJ Editor] セルモーダル削除エラー:', err);
-            window.toastr?.error?.(_t('stj.delete.error', '削除処理に失敗しました'));
-        } finally {
-            hideDeletingOverlay();
-            deleteButton.dataset.deleting = 'false';
-        }
-    });
+        
+            try {
+                // ① 最初の削除確認ダイアログで「はい」が選ばれたら即座に「エントリ削除中…」を表示して操作不能化
+                const confirmed = await askCustomConfirm();
+                if (!confirmed) return;
 
+                await executeCellEntryDeletion(cell, { closeModalIfOpen: true });
+        
+                const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+                const officialDeleteBtn =
+                    entryHostEl?.querySelector('.delete_entry_button') ||
+                    entryHostEl?._movedEntryEl?.querySelector('.delete_entry_button') ||
+                    document.querySelector(`#world_popup .world_entry[uid="${escapeCssAttrValue(uid)}"] .delete_entry_button`);
+        
+                // ② 公式ダイアログ自動確定・クローズ待機
+                const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
+        
+                if (officialDeleteBtn) {
+                    officialDeleteBtn.click();
+                    if (window.$) {
+                        try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
+                    }
+                }
+        
+                const passed = await officialPromise;
+                if (!passed && typeof stjDeleteWorldEntryDirect === 'function') {
+                    await stjDeleteWorldEntryDirect(uid, kw);
+                }
+        
+                await new Promise((r) => setTimeout(r, 200));
+                if (kw) _explicitlyDeletedKeys.add(kw);
+        
+                if (entryHostEl) {
+                    delete entryHostEl._movedEntryEl;
+                    delete entryHostEl._sourceEntryEl;
+                    delete entryHostEl._entryPlaceholder;
+                    delete entryHostEl._syncEntry;
+                    entryHostEl.innerHTML = '';
+                    entryHostEl.style.display = 'none';
+                }
+        
+                // ③ モーダルを閉じ、④ ツリーから該当セルが消えるのを待ってからオーバーレイを解除
+                closeCellModal(false);
+        
+                const charName =
+                    document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+                    detectCharacterNameFromDOM() ||
+                    '';
+        
+                const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
+        
+                if (charName) {
+                    await syncEditorWithLatestLorebook(charName);
+                    scheduleUnifiedBundleExport(charName, 800);
+                }
+        
+                cell.remove();
+                runLiveTest();
+                _stjScheduleTreeLayout();
+        
+                await cellGonePromise;
+            } catch (err) {
+                console.error('[STJ Editor] セルモーダル削除エラー:', err);
+                window.toastr?.error?.(_t('stj.delete.error', '削除処理に失敗しました'));
+            } finally {
+                hideDeletingOverlay();
+                deleteButton.dataset.deleting = 'false';
+            }
+        });
 
         modal.addEventListener('click', (e) => {
             if (e.target === modal) closeCellModal(true);
