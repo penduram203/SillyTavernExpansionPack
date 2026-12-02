@@ -166,41 +166,129 @@
             yesBtn.focus();
         });
     }
-
-    async function deleteCellDirectly(cell) {
-        if (!cell) return false;
-        if (isAnyCellModalOpen()) return false;
-
-        const label = getCellLabelForConfirm(cell);
-        const confirmed = await showDeleteConfirmDialog(label);
-        if (!confirmed) return false;
-
-        const inlineDeleteBtn = cell.querySelector(
-            '.stj-cell-delete, .stj-delete-btn, [data-action="delete"], button[title*="削除"], button[title*="Delete"]'
-        );
-        if (inlineDeleteBtn) {
-            inlineDeleteBtn.click();
-            return true;
-        }
-
-        const cellKey = cell.dataset?.cellKey || cell.dataset?.keyword || cell.dataset?.entryUid || null;
+    
+    function extractCellIdentifiers(cell) {
+        if (!cell) return {};
+        const ds = cell.dataset || {};
+        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
+        const cleanedLabel = String(rawText)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^プレビュー\s+/, '')
+            .trim();
+    
+        return {
+            uid: ds.uid || ds.entryUid || ds.entryId || null,
+            comment: ds.comment || null,
+            keyword: ds.keyword || ds.cellKey || null,
+            label: cleanedLabel || null,
+        };
+    }
+    
+    async function removeEntryFromWorldInfoData(identifiers, cell) {
+        const ctx = typeof window.SillyTavern?.getContext === 'function'
+            ? window.SillyTavern.getContext()
+            : null;
+    
+        const worldInfoGlobal = window.world_info || ctx?.worldInfo || null;
+        const saveFn = typeof window.saveWorldInfo === 'function'
+            ? window.saveWorldInfo
+            : (typeof ctx?.saveWorldInfo === 'function' ? ctx.saveWorldInfo : null);
+    
+        // 1. stj_editor.js 側で公開されている直接削除関数があれば優先利用
         if (typeof window.STJDeleteCellDirectly === 'function') {
-            window.STJDeleteCellDirectly(cell, cellKey);
-            return true;
+            const handled = await window.STJDeleteCellDirectly(cell, identifiers);
+            if (handled !== false) return true;
         }
-
+    
+        // 2. カスタムイベントで stj_editor.js 側にデータ削除を委譲
         const event = new CustomEvent('stj-cell-menu-delete', {
-            detail: { cell, cellKey, direct: true },
+            detail: { cell, identifiers, direct: true },
             cancelable: true,
         });
         const notCanceled = window.dispatchEvent(event);
-
-        if (notCanceled && cell.parentElement) {
+        if (!notCanceled) {
+            return true;
+        }
+    
+        // 3. world_info オブジェクト（lorebooks / entries）から該当エントリを検索して削除・保存
+        if (!worldInfoGlobal) return false;
+    
+        const books = [];
+        if (Array.isArray(worldInfoGlobal.lorebooks)) {
+            for (const lb of worldInfoGlobal.lorebooks) {
+                if (lb && typeof lb === 'object') books.push(lb);
+            }
+        }
+        if (worldInfoGlobal.entries && typeof worldInfoGlobal.entries === 'object') {
+            books.push(worldInfoGlobal);
+        }
+    
+        let deletedAny = false;
+        const targetBookName = cell?.dataset?.book || cell?.dataset?.world || null;
+    
+        for (const book of books) {
+            if (targetBookName && book.name && book.name !== targetBookName) continue;
+            if (!book.entries || typeof book.entries !== 'object') continue;
+    
+            const entriesList = Array.isArray(book.entries)
+                ? book.entries.map((entry, idx) => [String(idx), entry])
+                : Object.entries(book.entries);
+    
+            for (const [key, entry] of entriesList) {
+                if (!entry || typeof entry !== 'object') continue;
+    
+                const entryUid = entry.uid != null ? String(entry.uid) : null;
+                const entryComment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
+                const entryKeys = Array.isArray(entry.key)
+                    ? entry.key.map((k) => String(k).trim())
+                    : (typeof entry.key === 'string' ? entry.key.split(',').map((k) => k.trim()) : []);
+    
+                const matched =
+                    (identifiers.uid && (entryUid === String(identifiers.uid) || String(key) === String(identifiers.uid))) ||
+                    (identifiers.comment && entryComment === String(identifiers.comment).trim()) ||
+                    (identifiers.keyword && entryKeys.includes(String(identifiers.keyword).trim())) ||
+                    (identifiers.label && (entryComment === identifiers.label || entryKeys.includes(identifiers.label)));
+    
+                if (matched) {
+                    if (Array.isArray(book.entries)) {
+                        const idxNum = Number(key);
+                        if (Number.isInteger(idxNum) && idxNum >= 0) {
+                            book.entries.splice(idxNum, 1);
+                        }
+                    } else {
+                        delete book.entries[key];
+                    }
+                    deletedAny = true;
+                }
+            }
+    
+            if (deletedAny && typeof saveFn === 'function' && book.name) {
+                await saveFn(book.name, book, true);
+            }
+        }
+    
+        return deletedAny;
+    }
+    
+    async function deleteCellDirectly(cell) {
+        if (!cell) return false;
+        if (isAnyCellModalOpen()) return false;
+    
+        const label = getCellLabelForConfirm(cell);
+        const confirmed = await showDeleteConfirmDialog(label);
+        if (!confirmed) return false;
+    
+        const identifiers = extractCellIdentifiers(cell);
+        await removeEntryFromWorldInfoData(identifiers, cell);
+    
+        if (cell.parentElement) {
             const parentContainer = cell.parentElement;
             cell.remove();
             parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
         }
-
+    
         return true;
     }
 
