@@ -6842,9 +6842,6 @@ function _doAutoSave() {
                 #crl-modal .crl-top-header {
                   visibility: collapse;
                 }
-                .stj-cell-modal-apply, .stj-cell-modal-cancel {
-                  visibility: collapse;
-                }
             `;
             document.head.appendChild(s);
         }
