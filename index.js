@@ -3,7 +3,7 @@
 //   各拡張をモジュールとして読み込むエントリポイント
 // ============================================================
 import './modules/extensions_collapse.js';
-
+import './modules/cell_menu.js';
 import './modules/random_prompt_wildcard.js';
 
 import './modules/keyconfig.js';
