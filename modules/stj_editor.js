@@ -2957,8 +2957,41 @@ setTimeout(forceCleanGhostDom, 2500);
         } catch (_) { /* ignore */ }
     }
 
+    function ensureCellModalWildcardStyles() {
+        if (document.getElementById('stj-cell-wildcard-btn-style')) return;
+        const style = document.createElement('style');
+        style.id = 'stj-cell-wildcard-btn-style';
+        style.textContent = `
+            #stj_cell_modal #stj_cell_wildcard_btn {
+                height: calc(var(--exp-scale, 1) * 28px);
+                padding: 0 10px;
+                background: #700;
+                color: #fff;
+                border: 1px solid #fff;
+                border-radius: 4px;
+                font-size: calc(var(--exp-scale, 1) * 14px);
+                font-weight: bold;
+                cursor: pointer;
+                white-space: nowrap;
+                transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+            }
+            #stj_cell_modal #stj_cell_wildcard_btn:hover {
+                background: #b91c1c !important;
+                color: #fef08a !important;
+                border-color: #fef08a !important;
+            }
+            #stj_cell_modal #stj_cell_wildcard_btn.is-open {
+                background: #991b1b;
+                border-color: #fde047;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+    
     function syncCellModalWildcardPlacement(modal) {
         if (!modal) return;
+        ensureCellModalWildcardStyles();
+    
         const host = modal.querySelector('#stj_cell_modal_entry_host');
         if (!host) return;
     
@@ -2968,37 +3001,22 @@ setTimeout(forceCleanGhostDom, 2500);
         const addBtn = templateRow?.querySelector('.lbe-template-add');
     
         let wcWrap = host.querySelector('#stj_cell_modal_wildcard_wrap');
+        let inlineHost = host.querySelector('#stj_cell_wildcard_inline_host');
+    
         if (!wcWrap) {
             wcWrap = document.createElement('span');
             wcWrap.id = 'stj_cell_modal_wildcard_wrap';
-            wcWrap.style.cssText = [
-                'display: inline-flex',
-                'align-items: center',
-                'gap: 4px',
-                'flex: 0 0 auto',
-            ].join(';');
+            wcWrap.style.cssText = 'display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;';
     
             const toggleBtn = document.createElement('button');
             toggleBtn.type = 'button';
             toggleBtn.id = 'stj_cell_wildcard_btn';
             toggleBtn.className = 'menu_button';
             toggleBtn.textContent = 'wildcard';
-            toggleBtn.style.cssText = [
-                'height: calc(var(--exp-scale, 1) * 28px)',
-                'padding: 0 8px',
-                'background: #700',
-                'color: #fff',
-                'border: 1px solid #fff',
-                'border-radius: 4px',
-                'font-size: calc(var(--exp-scale, 1) * 14px)',
-                'font-weight: bold',
-                'cursor: pointer',
-                'white-space: nowrap',
-            ].join(';');
     
-            const inlineHost = document.createElement('div');
+            inlineHost = document.createElement('div');
             inlineHost.id = 'stj_cell_wildcard_inline_host';
-            inlineHost.style.cssText = 'display: none; width: 100%; margin-top: 4px;';
+            inlineHost.style.cssText = 'display: none; width: 100%; margin: 6px 0; padding: 6px; background: rgba(0,0,0,0.35); border: 1px solid #700; border-radius: 6px; box-sizing: border-box;';
     
             toggleBtn.addEventListener('click', (e) => {
                 e.preventDefault();
@@ -3006,6 +3024,7 @@ setTimeout(forceCleanGhostDom, 2500);
     
                 const isOpen = inlineHost.style.display !== 'none';
                 if (isOpen) {
+                    toggleBtn.classList.remove('is-open');
                     undockAllWildcardModals();
                     inlineHost.innerHTML = '';
                     inlineHost.style.display = 'none';
@@ -3016,28 +3035,40 @@ setTimeout(forceCleanGhostDom, 2500);
                 const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
                 if (!char) return;
     
-                inlineHost.innerHTML = '';
+                toggleBtn.classList.add('is-open');
                 inlineHost.style.display = 'block';
-                window.RandomPromptWildcard?.openModal?.();
+                inlineHost.innerHTML = '';
+    
+                try {
+                    window.RandomPromptWildcard?.openModal?.();
+                } catch (_) { /* ignore */ }
+    
                 const rpwModal = dockModalIntoContainer('rpw-modal', inlineHost, {
                     hideCloseButton: true,
                     minHeight: '220px',
                 });
     
-                const textarea = rpwModal?.querySelector('#rpw-textarea');
-                if (textarea) {
-                    const stjSettings = getExtensionSettings();
-                    const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
-                    if (existingText) {
-                        setNativeTextareaValue(textarea, existingText);
+                if (rpwModal) {
+                    rpwModal.style.setProperty('display', 'block', 'important');
+                    rpwModal.classList.add('visible');
+    
+                    const textarea = rpwModal.querySelector('#rpw-textarea');
+                    if (textarea) {
+                        const stjSettings = getExtensionSettings();
+                        const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
+                        if (existingText) {
+                            setNativeTextareaValue(textarea, existingText);
+                        }
+                        textarea.style.setProperty('display', 'block', 'important');
                     }
+                } else {
+                    inlineHost.innerHTML = '<div style="color:#feb2b2;padding:8px;">Wildcard パネル（#rpw-modal）が見つかりません</div>';
                 }
             });
     
             wcWrap.appendChild(toggleBtn);
         }
     
-        // 「template 追加 削除 wildcard 解像度ドロップダウン」の並び順を保証
         if (templateRow) {
             if (delBtn && delBtn.parentElement === templateRow) {
                 delBtn.insertAdjacentElement('afterend', wcWrap);
@@ -3049,18 +3080,22 @@ setTimeout(forceCleanGhostDom, 2500);
                 templateRow.appendChild(wcWrap);
             }
     
-            let inlineHost = templateRow.nextElementSibling;
-            if (!inlineHost || inlineHost.id !== 'stj_cell_wildcard_inline_host') {
-                inlineHost = document.getElementById('stj_cell_wildcard_inline_host') || document.createElement('div');
+            if (!inlineHost) {
+                inlineHost = document.createElement('div');
                 inlineHost.id = 'stj_cell_wildcard_inline_host';
-                inlineHost.style.cssText = 'display: none; width: 100%; margin-top: 4px;';
+                inlineHost.style.cssText = 'display: none; width: 100%; margin: 6px 0; padding: 6px; background: rgba(0,0,0,0.35); border: 1px solid #700; border-radius: 6px; box-sizing: border-box;';
+            }
+            if (templateRow.nextElementSibling !== inlineHost) {
                 templateRow.insertAdjacentElement('afterend', inlineHost);
             }
         } else if (resolutionSelect && resolutionSelect.parentElement) {
             resolutionSelect.parentElement.insertBefore(wcWrap, resolutionSelect);
+            if (inlineHost && resolutionSelect.parentElement.nextElementSibling !== inlineHost) {
+                resolutionSelect.parentElement.insertAdjacentElement('afterend', inlineHost);
+            }
         }
     }
-    
+
     function createCellModal() {
         const modal = document.createElement('div');
         modal.id = 'stj_cell_modal';
@@ -3228,6 +3263,12 @@ setTimeout(forceCleanGhostDom, 2500);
                     align-items: center;
                     gap: 4px;
                     white-space: nowrap;
+                }
+                #stj_cell_modal #stj_cell_modal_delete:hover,
+                .stj-cell-modal-delete:hover {
+                    background: #ff0000 !important;
+                    color: #ffffff !important;
+                    border-color: #ffffff !important;
                 }
                 .lbe-variable-row {
                     display: flex;
@@ -3897,6 +3938,12 @@ setTimeout(forceCleanGhostDom, 2500);
         if (cellWcHost) {
             cellWcHost.innerHTML = '';
             cellWcHost.style.display = 'none';
+        }
+        const loraBodyEl = document.getElementById('stj_lora_body');
+        const crlModalEl = document.getElementById('crl-modal');
+        if (crlModalEl && (!loraBodyEl || !loraBodyEl.classList.contains('stj-active-top-panel'))) {
+            crlModalEl.style.setProperty('display', 'none', 'important');
+            crlModalEl.classList.remove('visible');
         }
         
         if (!currentCellModal) return;
@@ -6009,12 +6056,16 @@ function _stjDrawConnections(container, positions, children) {
     function undockAllWildcardModals() {
         ['rpw-modal', 'crl-modal'].forEach((id) => {
             const modal = document.getElementById(id);
-            if (!modal || modal.dataset.stjDocked !== '1') return;
+            if (!modal) return;
     
+            const wasDocked = modal.dataset.stjDocked === '1';
             delete modal.dataset.stjDocked;
+    
             modal.style.position = '';
             modal.style.top = '';
             modal.style.left = '';
+            modal.style.right = '';
+            modal.style.bottom = '';
             modal.style.transform = '';
             modal.style.width = '';
             modal.style.height = '';
@@ -6022,6 +6073,8 @@ function _stjDrawConnections(container, positions, children) {
             modal.style.maxWidth = '';
             modal.style.maxHeight = '';
             modal.style.boxShadow = '';
+            modal.style.overflow = '';
+            modal.classList.remove('visible');
     
             const closeBtn = modal.querySelector('#rpw-close-button, #crl-close-button');
             if (closeBtn) closeBtn.style.display = '';
@@ -6029,7 +6082,20 @@ function _stjDrawConnections(container, positions, children) {
             const internalHelp = modal.querySelector('.crl-help-section');
             if (internalHelp) internalHelp.style.display = '';
     
-            document.body.appendChild(modal);
+            if (wasDocked && modal.parentElement !== document.body) {
+                document.body.appendChild(modal);
+            }
+    
+            // LoRA パネルが閉じている状態で勝手に画面へ露出しないよう非表示化
+            if (id === 'crl-modal') {
+                const loraBody = document.getElementById('stj_lora_body');
+                const loraActive = !!(loraBody && loraBody.classList.contains('stj-active-top-panel') && loraBody.style.display !== 'none');
+                if (!loraActive) {
+                    modal.style.setProperty('display', 'none', 'important');
+                }
+            } else {
+                modal.style.setProperty('display', 'none', 'important');
+            }
         });
     }
 
@@ -6644,6 +6710,10 @@ function _stjDrawConnections(container, positions, children) {
             hideInternalHelp: true,
             minHeight: '320px',
         });
+        if (modal) {
+            modal.style.setProperty('display', 'block', 'important');
+            modal.classList.add('visible');
+        }
     
         if (!modal) {
             body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">推奨 LoRA モーダルが見つかりません</div>';
