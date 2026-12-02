@@ -772,6 +772,9 @@ async function loadWorldInfoEntries(worldName) {
 
     let _worldInfoSaveTimer = null;
     function scheduleWorldInfoPersist(sourceEl) {
+        if (!_cellModalIsApplying && document.body.classList.contains('stj-cell-modal-editing')) {
+            return;
+        }
         if (_worldInfoSaveTimer) clearTimeout(_worldInfoSaveTimer);
         _worldInfoSaveTimer = setTimeout(async () => {
             _worldInfoSaveTimer = null;
@@ -2787,35 +2790,85 @@ setTimeout(forceCleanGhostDom, 2500);
         textarea.addEventListener('change', onEdit);
     }
 
-function ensureCellModalInnerTextPoleStyle(modal) {
-    if (!modal) return;
-    const styleId = 'stj_cell_modal_inner_text_pole_style';
-    let styleEl = document.getElementById(styleId);
-    if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = styleId;
-        document.head.appendChild(styleEl);
-    }
-    styleEl.textContent = `
-        #stj_cell_modal :not(#stj_cell_modal_comment_wrap) > .text_pole,
-        #stj_cell_modal #stj_cell_modal_entry_host .text_pole,
-        #stj_cell_modal .stj-cell-modal-body .text_pole,
-        #stj_cell_modal .lbe-section .text_pole {
-            background-color: var(--black30a) !important;
-            color: var(--SmartThemeBodyColor) !important;
-            border: 1px solid var(--SmartThemeBorderColor) !important;
-            border-radius: 5px !important;
-            font-family: var(--mainFontFamily) !important;
-            padding: 3px 5px !important;
-            width: 100% !important;
-            margin: 5px 0 !important;
-            margin-top: 5px !important;
-            margin-bottom: 5px !important;
-            height: fit-content !important;
-            font-size: calc(var(--exp-scale, 1) * 18px) !important;
+    function ensureCellModalInnerTextPoleStyle(modal) {
+        if (!modal) return;
+        const styleId = 'stj_cell_modal_inner_text_pole_style';
+        let styleEl = document.getElementById(styleId);
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = styleId;
+            document.head.appendChild(styleEl);
         }
-    `;
-}
+        styleEl.textContent = `
+            #stj_cell_modal :not(#stj_cell_modal_comment_wrap) > .text_pole,
+            #stj_cell_modal #stj_cell_modal_entry_host .text_pole,
+            #stj_cell_modal .stj-cell-modal-body .text_pole,
+            #stj_cell_modal .lbe-section .text_pole {
+                background-color: var(--black30a) !important;
+                color: var(--SmartThemeBodyColor) !important;
+                border: 1px solid var(--SmartThemeBorderColor) !important;
+                border-radius: 5px !important;
+                font-family: var(--mainFontFamily) !important;
+                padding: 3px 5px !important;
+                width: 100% !important;
+                margin: 5px 0 !important;
+                margin-top: 5px !important;
+                margin-bottom: 5px !important;
+                height: fit-content !important;
+                font-size: calc(var(--exp-scale, 1) * 18px) !important;
+            }
+        `;
+    }
+
+    let _cellModalDraftSnapshot = null;
+    let _cellModalIsApplying = false;
+    
+    function captureCellModalSnapshot(modal) {
+        if (!modal) return null;
+        const host = modal.querySelector('#stj_cell_modal_entry_host');
+        const commentTa = modal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
+    
+        const fields = [];
+        if (host) {
+            host.querySelectorAll('input, textarea, select').forEach((el, idx) => {
+                const key = el.name || el.id || `idx_${idx}`;
+                if (el.type === 'checkbox' || el.type === 'radio') {
+                    fields.push({ el, key, type: 'check', checked: el.checked });
+                } else {
+                    fields.push({ el, key, type: 'val', value: el.value });
+                }
+            });
+        }
+    
+        return {
+            commentValue: commentTa ? commentTa.value : '',
+            fields,
+        };
+    }
+    
+    function restoreCellModalSnapshot(modal, snapshot) {
+        if (!modal || !snapshot) return;
+        const host = modal.querySelector('#stj_cell_modal_entry_host');
+    
+        for (const item of snapshot.fields || []) {
+            if (!item.el || !host || !host.contains(item.el)) continue;
+            if (item.type === 'check') {
+                if (item.el.checked !== item.checked) {
+                    item.el.checked = item.checked;
+                    item.el.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            } else if (item.el.value !== item.value) {
+                item.el.value = item.value;
+                item.el.dispatchEvent(new Event('input', { bubbles: true }));
+                item.el.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    
+        const commentTa = modal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
+        if (commentTa && commentTa.value !== snapshot.commentValue) {
+            commentTa.value = snapshot.commentValue;
+        }
+    }
     
     function createCellModal() {
         const modal = document.createElement('div');
@@ -2827,7 +2880,7 @@ function ensureCellModalInnerTextPoleStyle(modal) {
                     <button type="button" class="stj-cell-modal-apply">${_t('stj.cell_modal.apply', '決定')}</button>
                     <button type="button" class="stj-cell-modal-cancel">${_t('stj.cell_modal.cancel', 'キャンセル')}</button>
                     <div class="stj-cell-modal-keyword-display" id="stj_cell_modal_keyword_display"></div>
-                    <button type="button" id="stj_cell_modal_delete" class="menu_button fa-solid fa-trash-can interactable" title="世界情報エントリを削除" data-i18n="[title]Delete world info entry" role="button" tabindex="0" style="color:#ff4040; background:transparent; border:none; font-size:calc(var(--exp-scale, 1) * 22px); cursor:pointer; padding:4px 8px;"></button>
+                    <button type="button" id="stj_cell_modal_delete" class="stj-cell-modal-delete interactable" title="世界情報エントリを削除" data-i18n="[title]Delete world info entry" role="button" tabindex="0">delete🗑</button>
                 </div>
                 <div class="stj-cell-modal-entry-host" id="stj_cell_modal_entry_host" style="display: block; height: 35%;"></div>
                 <div class="stj-cell-modal-grid"></div>
@@ -2963,6 +3016,27 @@ function ensureCellModalInnerTextPoleStyle(modal) {
                     font-size: calc(var(--exp-scale, 1) * 18px);
                     font-weight: bold;
                     flex-shrink: 0;
+                }
+                #stj_cell_modal #stj_cell_modal_delete,
+                .stj-cell-modal-delete {
+                    filter: none !important;
+                    -webkit-filter: none !important;
+                    grayscale: 0 !important;
+                    height: calc(var(--exp-scale, 1) * 36px);
+                    padding: 0 calc(var(--exp-scale, 1) * 10px);
+                    background: rgba(255, 255, 255, 1.0);
+                    color: #ff0000 !important;
+                    border: 3px solid #ff0000;
+                    border-radius: calc(var(--exp-scale, 1) * 4px);
+                    cursor: pointer;
+                    font-size: calc(var(--exp-scale, 1) * 16px);
+                    font-weight: bold;
+                    flex-shrink: 0;
+                    margin-left: auto;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    white-space: nowrap;
                 }
                 .lbe-variable-row {
                     display: flex;
@@ -3614,6 +3688,12 @@ function ensureCellModalInnerTextPoleStyle(modal) {
             });
         });
         bindCellModalCommentEditor(currentCellModal, currentModalCell);
+        requestAnimationFrame(() => {
+            if (currentCellModal && currentModalCell === cell) {
+                _cellModalDraftSnapshot = captureCellModalSnapshot(currentCellModal);
+            }
+        });
+        document.body.classList.add('stj-cell-modal-editing');
     }
 
     function closeCellModal(revert) {
@@ -3626,18 +3706,16 @@ function ensureCellModalInnerTextPoleStyle(modal) {
         if (zoom) zoom.remove();
         document.body.classList.remove('stj-zoom-active');
 
-        if (revert && currentModalCell) {
+        if (revert && currentCellModal) {
+            restoreCellModalSnapshot(currentCellModal, _cellModalDraftSnapshot);
             if (!currentModalCell.classList.contains('stj-special-item')) {
                 setCellKeyword(currentModalCell, modalOriginalKeyword);
             }
             setCellImages(currentModalCell, modalOriginalImages);
             updateCellPreview(currentModalCell);
         }
-        currentCellModal.classList.remove('visible');
-        currentModalCell = null;
-        modalOriginalKeyword = '';
-        modalOriginalImages = [];
-        document.body.classList.remove('stj-cell-modal-active');
+        _cellModalDraftSnapshot = null;
+        document.body.classList.remove('stj-cell-modal-editing');
 
         if (_cellVideoIO) {
             try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
@@ -3688,37 +3766,44 @@ function ensureCellModalInnerTextPoleStyle(modal) {
     }
 
     function doApplyCellModal() {
-        if (!currentCellModal || !currentModalCell) return;
-        const cell = currentModalCell;
-        updateCellPreview(cell);
-        runLiveTest();
-        autoSave({ immediate: true });
+        _cellModalIsApplying = true;
         try {
-            if (window.LorebookExpansion?.cleanupLexDuplicateKeys) {
-                window.LorebookExpansion.cleanupLexDuplicateKeys();
+            if (!currentCellModal || !currentModalCell) return;
+            const cell = currentModalCell;
+            updateCellPreview(cell);
+            runLiveTest();
+            autoSave({ immediate: true });
+            try {
+                if (window.LorebookExpansion?.cleanupLexDuplicateKeys) {
+                    window.LorebookExpansion.cleanupLexDuplicateKeys();
+                }
+                if (typeof window.saveSettingsDebounced === 'function') {
+                    window.saveSettingsDebounced();
+                }
+            } catch (e) { /* ignore */ }
+            const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
+            if (entryHostEl) {
+                if (typeof entryHostEl._syncEntry === 'function') entryHostEl._syncEntry();
+                restoreMountedWorldEntry(entryHostEl);
             }
-            if (typeof window.saveSettingsDebounced === 'function') {
-                window.saveSettingsDebounced();
+            const zoom = document.getElementById('stj_media_zoom');
+            if (zoom) zoom.remove();
+            document.body.classList.remove('stj-zoom-active');
+            currentCellModal.classList.remove('visible');
+            currentModalCell = null;
+            modalOriginalKeyword = '';
+            modalOriginalImages = [];
+            document.body.classList.remove('stj-cell-modal-active');
+    
+            if (_cellVideoIO) {
+                try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
+                _cellVideoIO = null;
+                _cellVideoIORoot = null;
             }
-        } catch (e) { /* ignore */ }
-        const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-        if (entryHostEl) {
-            if (typeof entryHostEl._syncEntry === 'function') entryHostEl._syncEntry();
-            restoreMountedWorldEntry(entryHostEl);
-        }
-        const zoom = document.getElementById('stj_media_zoom');
-        if (zoom) zoom.remove();
-        document.body.classList.remove('stj-zoom-active');
-        currentCellModal.classList.remove('visible');
-        currentModalCell = null;
-        modalOriginalKeyword = '';
-        modalOriginalImages = [];
-        document.body.classList.remove('stj-cell-modal-active');
-
-        if (_cellVideoIO) {
-            try { _cellVideoIO.disconnect(); } catch (e) { /* ignore */ }
-            _cellVideoIO = null;
-            _cellVideoIORoot = null;
+        } finally {
+        _cellModalIsApplying = false;
+        _cellModalDraftSnapshot = null;
+        document.body.classList.remove('stj-cell-modal-editing');
         }
     }
 
