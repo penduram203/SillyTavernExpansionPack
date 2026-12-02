@@ -2957,21 +2957,20 @@ setTimeout(forceCleanGhostDom, 2500);
         } catch (_) { /* ignore */ }
     }
 
+    function resetWildcardTextareaHeight(textarea) {
+        if (!textarea) return;
+        textarea.style.removeProperty('height');
+        textarea.style.removeProperty('min-height');
+        textarea.style.removeProperty('max-height');
+    }
+    
     function expandWildcardTextareaHeight(textarea) {
         if (!textarea) return;
     
-        const prevInlineH = parseFloat(textarea.style.height);
-        const prevMinH = parseFloat(textarea.style.minHeight);
-        const computed = window.getComputedStyle(textarea);
-        const rectH = textarea.getBoundingClientRect().height;
-        const compH = parseFloat(computed.height);
-        const baseHeight = [prevInlineH, prevMinH, rectH, compH].find(
-            (v) => Number.isFinite(v) && v > 0
-        ) || 140;
-    
-        const doubledPx = Math.round(baseHeight * 2);
-        textarea.style.setProperty('min-height', `${doubledPx}px`, 'important');
-        textarea.style.setProperty('height', `${doubledPx}px`, 'important');
+        // 累積倍増を防ぐため、毎回基準サイズへリセットしてから固定値を設定する
+        resetWildcardTextareaHeight(textarea);
+        textarea.style.setProperty('min-height', '280px', 'important');
+        textarea.style.setProperty('height', '36vh', 'important');
         textarea.style.setProperty('max-height', '65vh', 'important');
         textarea.style.setProperty('resize', 'vertical', 'important');
     }
