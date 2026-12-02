@@ -6,6 +6,7 @@
     const MENU_ID = 'stj_cell_context_menu';
     const STYLE_ID = 'stj-cell-context-menu-style';
     const CONFIRM_ID = 'stj_cell_delete_confirm_dialog';
+    const BRANCH_DIALOG_ID = 'stj_cell_branch_create_dialog';
     const CENTER_GAP_PX = 100;
 
     let currentTargetCell = null;
@@ -25,6 +26,25 @@
         let cleaned = String(raw).replace(/\s+/g, ' ').trim();
         cleaned = cleaned.replace(/^プレビュー\s+/, '').trim();
         return cleaned ? `「${cleaned.slice(0, 60)}」` : 'このセル';
+    }
+
+    function extractCellIdentifiers(cell) {
+        if (!cell) return {};
+        const ds = cell.dataset || {};
+        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
+        const cleanedLabel = String(rawText)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^プレビュー\s+/, '')
+            .trim();
+
+        return {
+            uid: ds.uid || ds.entryUid || ds.entryId || null,
+            comment: ds.comment || null,
+            keyword: ds.keyword || ds.cellKey || null,
+            label: cleanedLabel || null,
+        };
     }
 
     function showDeleteConfirmDialog(label) {
@@ -166,132 +186,302 @@
             yesBtn.focus();
         });
     }
-    
-    function extractCellIdentifiers(cell) {
-        if (!cell) return {};
-        const ds = cell.dataset || {};
-        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
-        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
-        const cleanedLabel = String(rawText)
-            .replace(/\s+/g, ' ')
-            .trim()
-            .replace(/^プレビュー\s+/, '')
-            .trim();
-    
-        return {
-            uid: ds.uid || ds.entryUid || ds.entryId || null,
-            comment: ds.comment || null,
-            keyword: ds.keyword || ds.cellKey || null,
-            label: cleanedLabel || null,
-        };
-    }
-    
-    async function removeEntryFromWorldInfoData(identifiers, cell) {
-        const ctx = typeof window.SillyTavern?.getContext === 'function'
-            ? window.SillyTavern.getContext()
-            : null;
-    
-        const worldInfoGlobal = window.world_info || ctx?.worldInfo || null;
-        const saveFn = typeof window.saveWorldInfo === 'function'
-            ? window.saveWorldInfo
-            : (typeof ctx?.saveWorldInfo === 'function' ? ctx.saveWorldInfo : null);
-    
-        // 1. stj_editor.js 側で公開されている直接削除関数があれば優先利用
-        if (typeof window.STJDeleteCellDirectly === 'function') {
-            const handled = await window.STJDeleteCellDirectly(cell, identifiers);
-            if (handled !== false) return true;
-        }
-    
-        // 2. カスタムイベントで stj_editor.js 側にデータ削除を委譲
-        const event = new CustomEvent('stj-cell-menu-delete', {
-            detail: { cell, identifiers, direct: true },
-            cancelable: true,
-        });
-        const notCanceled = window.dispatchEvent(event);
-        if (!notCanceled) {
-            return true;
-        }
-    
-        // 3. world_info オブジェクト（lorebooks / entries）から該当エントリを検索して削除・保存
-        if (!worldInfoGlobal) return false;
-    
-        const books = [];
-        if (Array.isArray(worldInfoGlobal.lorebooks)) {
-            for (const lb of worldInfoGlobal.lorebooks) {
-                if (lb && typeof lb === 'object') books.push(lb);
-            }
-        }
-        if (worldInfoGlobal.entries && typeof worldInfoGlobal.entries === 'object') {
-            books.push(worldInfoGlobal);
-        }
-    
-        let deletedAny = false;
-        const targetBookName = cell?.dataset?.book || cell?.dataset?.world || null;
-    
-        for (const book of books) {
-            if (targetBookName && book.name && book.name !== targetBookName) continue;
-            if (!book.entries || typeof book.entries !== 'object') continue;
-    
-            const entriesList = Array.isArray(book.entries)
-                ? book.entries.map((entry, idx) => [String(idx), entry])
-                : Object.entries(book.entries);
-    
-            for (const [key, entry] of entriesList) {
-                if (!entry || typeof entry !== 'object') continue;
-    
-                const entryUid = entry.uid != null ? String(entry.uid) : null;
-                const entryComment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                const entryKeys = Array.isArray(entry.key)
-                    ? entry.key.map((k) => String(k).trim())
-                    : (typeof entry.key === 'string' ? entry.key.split(',').map((k) => k.trim()) : []);
-    
-                const matched =
-                    (identifiers.uid && (entryUid === String(identifiers.uid) || String(key) === String(identifiers.uid))) ||
-                    (identifiers.comment && entryComment === String(identifiers.comment).trim()) ||
-                    (identifiers.keyword && entryKeys.includes(String(identifiers.keyword).trim())) ||
-                    (identifiers.label && (entryComment === identifiers.label || entryKeys.includes(identifiers.label)));
-    
-                if (matched) {
-                    if (Array.isArray(book.entries)) {
-                        const idxNum = Number(key);
-                        if (Number.isInteger(idxNum) && idxNum >= 0) {
-                            book.entries.splice(idxNum, 1);
-                        }
-                    } else {
-                        delete book.entries[key];
-                    }
-                    deletedAny = true;
-                }
-            }
-    
-            if (deletedAny && typeof saveFn === 'function' && book.name) {
-                await saveFn(book.name, book, true);
-            }
-        }
-    
-        return deletedAny;
-    }
-    
+
     async function deleteCellDirectly(cell) {
         if (!cell) return false;
         if (isAnyCellModalOpen()) return false;
-    
+
         const label = getCellLabelForConfirm(cell);
         const confirmed = await showDeleteConfirmDialog(label);
         if (!confirmed) return false;
-    
+
         const identifiers = extractCellIdentifiers(cell);
-    
+
         if (typeof window.STJDeleteCellDirectly === 'function') {
             await window.STJDeleteCellDirectly(cell, identifiers);
+        } else {
+            const event = new CustomEvent('stj-cell-menu-delete', {
+                detail: { cell, identifiers, direct: true },
+                cancelable: true,
+            });
+            const notCanceled = window.dispatchEvent(event);
+            if (notCanceled && cell.parentElement) {
+                const parentContainer = cell.parentElement;
+                cell.remove();
+                parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
+            }
         }
-    
-        if (cell.parentElement) {
-            const parentContainer = cell.parentElement;
-            cell.remove();
-            parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
+
+        return true;
+    }
+
+    function showBranchInputDialog(defaultText = '') {
+        return new Promise((resolve) => {
+            const existing = document.getElementById(BRANCH_DIALOG_ID);
+            if (existing) existing.remove();
+
+            const backdrop = document.createElement('div');
+            backdrop.id = BRANCH_DIALOG_ID;
+            backdrop.style.cssText = [
+                'position: fixed',
+                'inset: 0',
+                'z-index: 40000',
+                'display: flex',
+                'align-items: center',
+                'justify-content: center',
+                'background: rgba(0, 0, 0, 0.72)',
+                'padding: 16px',
+            ].join(';');
+
+            const box = document.createElement('div');
+            box.style.cssText = [
+                'min-width: 360px',
+                'max-width: 620px',
+                'width: 100%',
+                'padding: 22px 26px',
+                'background: #1a202c',
+                'color: #ffffff',
+                'border: 2px solid #63b3ed',
+                'border-radius: 10px',
+                'box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85)',
+                'display: flex',
+                'flex-direction: column',
+                'gap: 12px',
+            ].join(';');
+
+            const titleEl = document.createElement('div');
+            titleEl.textContent = '分岐テキスト入力';
+            titleEl.style.cssText = [
+                'font-size: calc(var(--exp-scale, 1) * 18px)',
+                'font-weight: 800',
+                'color: #ebf8ff',
+            ].join(';');
+
+            const inputEl = document.createElement('input');
+            inputEl.type = 'text';
+            inputEl.value = defaultText;
+            inputEl.placeholder = '例: ドアを開ける';
+            inputEl.style.cssText = [
+                'width: 100%',
+                'box-sizing: border-box',
+                'padding: 10px 12px',
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'font-weight: 600',
+                'color: #1a202c',
+                'background: #ffffff',
+                'border: 2px solid #90cdf4',
+                'border-radius: 6px',
+            ].join(';');
+
+            const errorEl = document.createElement('div');
+            errorEl.style.cssText = [
+                'display: none',
+                'font-size: calc(var(--exp-scale, 1) * 14px)',
+                'font-weight: 800',
+                'color: #feb2b2',
+                'background: rgba(155, 44, 44, 0.45)',
+                'border: 1px solid #fc8181',
+                'border-radius: 6px',
+                'padding: 6px 10px',
+            ].join(';');
+
+            const confirmEl = document.createElement('div');
+            confirmEl.textContent = 'このテキストで新規選択肢エントリを追加しますか？';
+            confirmEl.style.cssText = [
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'font-weight: 800',
+                'line-height: 1.4',
+                'color: #fff5f5',
+                'margin-top: 4px',
+            ].join(';');
+
+            const btnRow = document.createElement('div');
+            btnRow.style.cssText = [
+                'display: flex',
+                'justify-content: flex-end',
+                'gap: 12px',
+                'margin-top: 6px',
+            ].join(';');
+
+            const yesBtn = document.createElement('button');
+            yesBtn.type = 'button';
+            yesBtn.textContent = 'はい';
+            yesBtn.style.cssText = [
+                'padding: 8px 24px',
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'font-weight: 800',
+                'background: #2b6cb0',
+                'color: #ffffff',
+                'border: 2px solid #90cdf4',
+                'border-radius: 6px',
+                'cursor: pointer',
+            ].join(';');
+
+            const noBtn = document.createElement('button');
+            noBtn.type = 'button';
+            noBtn.textContent = 'いいえ';
+            noBtn.style.cssText = [
+                'padding: 8px 20px',
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'font-weight: 700',
+                'background: #4a5568',
+                'color: #edf2f7',
+                'border: 1px solid #a0aec0',
+                'border-radius: 6px',
+                'cursor: pointer',
+            ].join(';');
+
+            const closeDialog = (result) => {
+                window.removeEventListener('keydown', onKeyDown, true);
+                backdrop.remove();
+                resolve(result);
+            };
+
+            const handleYes = () => {
+                const text = inputEl.value.trim();
+                if (!text) {
+                    errorEl.textContent = 'テキストが空白です';
+                    errorEl.style.display = 'block';
+                    inputEl.focus();
+                    return;
+                }
+                closeDialog(text);
+            };
+
+            inputEl.addEventListener('input', () => {
+                if (errorEl.style.display !== 'none') {
+                    errorEl.style.display = 'none';
+                    errorEl.textContent = '';
+                }
+            });
+
+            const onKeyDown = (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    closeDialog(null);
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleYes();
+                }
+            };
+
+            yesBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleYes();
+            });
+
+            noBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                closeDialog(null);
+            });
+
+            backdrop.addEventListener('pointerdown', (e) => {
+                if (e.target === backdrop) {
+                    e.stopPropagation();
+                    closeDialog(null);
+                }
+            });
+
+            window.addEventListener('keydown', onKeyDown, true);
+
+            btnRow.appendChild(yesBtn);
+            btnRow.appendChild(noBtn);
+            box.appendChild(titleEl);
+            box.appendChild(inputEl);
+            box.appendChild(errorEl);
+            box.appendChild(confirmEl);
+            box.appendChild(btnRow);
+            backdrop.appendChild(box);
+            document.body.appendChild(backdrop);
+
+            inputEl.focus();
+        });
+    }
+
+    async function createBranchChoiceEntry(branchText, sourceCell) {
+        const lbe = window.LorebookExpansion;
+        const worldName =
+            lbe?.getCharacterWorldInfoName?.() ||
+            lbe?.getCurrentWorldName?.() ||
+            null;
+
+        if (!worldName) {
+            window.toastr?.warning?.('対象のロアブック（ワールド）が特定できません');
+            return false;
         }
-    
+
+        const mod = typeof lbe?.getWorldInfoModule === 'function'
+            ? await lbe.getWorldInfoModule()
+            : null;
+
+        let entries = typeof lbe?.loadWorldInfoEntriesByName === 'function'
+            ? await lbe.loadWorldInfoEntriesByName(worldName)
+            : null;
+
+        if (!entries || typeof entries !== 'object') {
+            entries = {};
+        }
+
+        const numericUids = Object.keys(entries)
+            .map((k) => Number(k))
+            .filter((n) => Number.isInteger(n) && n >= 0);
+        const nextUid = numericUids.length > 0 ? Math.max(...numericUids) + 1 : 0;
+
+        const newEntry = {
+            uid: nextUid,
+            key: [branchText],
+            keysecondary: [],
+            comment: branchText,
+            content: '',
+            constant: false,
+            selective: true,
+            order: 100,
+            position: 0,
+            disable: false,
+            excludeRecursion: false,
+            preventRecursion: false,
+            delayUntilRecursion: false,
+            probability: 100,
+            useProbability: true,
+            depth: 4,
+            group: '',
+            groupOverride: false,
+            groupWeight: 100,
+            scanDepth: null,
+            caseSensitive: null,
+            matchWholeWords: null,
+            automationId: '',
+            role: null,
+            vectorized: false,
+        };
+
+        entries[String(nextUid)] = newEntry;
+
+        if (mod) {
+            if (!mod.world_info) mod.world_info = {};
+            if (!mod.world_info[worldName]) {
+                mod.world_info[worldName] = { name: worldName, entries };
+            } else {
+                mod.world_info[worldName].entries = entries;
+            }
+            if (typeof mod.saveWorldInfo === 'function') {
+                await mod.saveWorldInfo(worldName, true);
+            }
+        }
+
+        if (typeof lbe?.clearWorldInfoEntriesCache === 'function') {
+            lbe.clearWorldInfoEntriesCache(worldName);
+        }
+
+        window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
+            detail: { cell: sourceCell, branchText, uid: nextUid, worldName },
+        }));
+
+        window.toastr?.success?.(`新規選択肢エントリ「${branchText}」を追加しました`);
         return true;
     }
 
@@ -398,10 +588,11 @@
             }
 
             if (action === 'branch') {
-                // TODO: 分岐追加処理を後で実装
-                window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
-                    detail: { cell: targetCell },
-                }));
+                void (async () => {
+                    const branchText = await showBranchInputDialog('');
+                    if (!branchText) return;
+                    await createBranchChoiceEntry(branchText, targetCell);
+                })();
             }
         });
 
