@@ -26,7 +26,244 @@
         cleaned = cleaned.replace(/^プレビュー\s+/, '').trim();
         return cleaned ? `「${cleaned.slice(0, 60)}」` : 'このセル';
     }
-
+    
+    const BRANCH_DIALOG_ID = 'stj_branch_input_dialog';
+    let pendingBranchDraft = null;
+    
+    function getBranchSourceInfo(cell) {
+        const ds = cell?.dataset || {};
+        const kwInput = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '';
+        const cleanedLabel = String(rawText)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^プレビュー\s+/, '')
+            .trim();
+    
+        const lbeApi = window.LorebookExpansion || null;
+        const worldName =
+            (typeof lbeApi?.getChoicesWorldName === 'function' ? lbeApi.getChoicesWorldName() : null) ||
+            (typeof lbeApi?.getCurrentWorldName === 'function' ? lbeApi.getCurrentWorldName() : null) ||
+            ds.world ||
+            null;
+    
+        return {
+            sourceCell: cell,
+            uid: ds.uid || ds.entryUid || ds.entryId || null,
+            comment: ds.comment || null,
+            keyword: ds.keyword || ds.cellKey || cleanedLabel || null,
+            sourceLabel: cleanedLabel || null,
+            worldName,
+        };
+    }
+    
+    function storePendingBranchDraft(text, sourceInfo) {
+        const draft = {
+            text,
+            createdAt: Date.now(),
+            source: sourceInfo,
+        };
+        pendingBranchDraft = draft;
+        window.STJPendingBranchDraft = draft;
+    
+        // Lorebook_Expansion.js 側へ次段階（③）用のフック通知（現時点では保存のみ・他処理は未実行）
+        window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
+            detail: draft,
+        }));
+    }
+    
+    function openBranchInputDialog(cell) {
+        if (isAnyCellModalOpen()) return;
+    
+        const existing = document.getElementById(BRANCH_DIALOG_ID);
+        if (existing) existing.remove();
+    
+        const sourceInfo = getBranchSourceInfo(cell);
+    
+        const backdrop = document.createElement('div');
+        backdrop.id = BRANCH_DIALOG_ID;
+        backdrop.style.cssText = [
+            'position: fixed',
+            'inset: 0',
+            'z-index: 40000',
+            'display: flex',
+            'align-items: center',
+            'justify-content: center',
+            'background: rgba(0, 0, 0, 0.72)',
+            'padding: 16px',
+        ].join(';');
+    
+        const box = document.createElement('div');
+        box.style.cssText = [
+            'min-width: 360px',
+            'max-width: 620px',
+            'width: 100%',
+            'padding: 24px 28px',
+            'background: #1a202c',
+            'color: #ffffff',
+            'border: 2px solid #63b3ed',
+            'border-radius: 10px',
+            'box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85)',
+            'display: flex',
+            'flex-direction: column',
+            'gap: 14px',
+        ].join(';');
+    
+        const titleEl = document.createElement('div');
+        titleEl.textContent = '分岐テキスト入力';
+        titleEl.style.cssText = [
+            'font-size: calc(var(--exp-scale, 1) * 20px)',
+            'font-weight: 800',
+            'color: #ebf8ff',
+        ].join(';');
+    
+        const inputEl = document.createElement('input');
+        inputEl.type = 'text';
+        inputEl.placeholder = '分岐テキストを入力してください';
+        inputEl.value = pendingBranchDraft?.text || '';
+        inputEl.style.cssText = [
+            'width: 100%',
+            'box-sizing: border-box',
+            'padding: 10px 12px',
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 600',
+            'color: #ffffff',
+            'background: #2d3748',
+            'border: 2px solid #90cdf4',
+            'border-radius: 6px',
+            'outline: none',
+        ].join(';');
+    
+        const errorMsgEl = document.createElement('div');
+        errorMsgEl.style.cssText = [
+            'display: none',
+            'font-size: calc(var(--exp-scale, 1) * 15px)',
+            'font-weight: 800',
+            'color: #feb2b2',
+            'background: rgba(155, 44, 44, 0.35)',
+            'border: 1px solid #fc8181',
+            'border-radius: 6px',
+            'padding: 6px 10px',
+        ].join(';');
+    
+        const confirmTextEl = document.createElement('div');
+        confirmTextEl.textContent = 'このテキストで新規選択肢エントリを追加しますか？';
+        confirmTextEl.style.cssText = [
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 800',
+            'line-height: 1.4',
+            'color: #fff5f5',
+            'text-align: center',
+            'margin-top: 4px',
+        ].join(';');
+    
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = [
+            'display: flex',
+            'justify-content: center',
+            'gap: 16px',
+            'margin-top: 6px',
+        ].join(';');
+    
+        const yesBtn = document.createElement('button');
+        yesBtn.type = 'button';
+        yesBtn.textContent = 'はい';
+        yesBtn.style.cssText = [
+            'padding: 10px 28px',
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 900',
+            'background: #2b6cb0',
+            'color: #ffffff',
+            'border: 2px solid #90cdf4',
+            'border-radius: 6px',
+            'cursor: pointer',
+        ].join(';');
+    
+        const noBtn = document.createElement('button');
+        noBtn.type = 'button';
+        noBtn.textContent = 'いいえ';
+        noBtn.style.cssText = [
+            'padding: 10px 24px',
+            'font-size: calc(var(--exp-scale, 1) * 16px)',
+            'font-weight: 700',
+            'background: #4a5568',
+            'color: #edf2f7',
+            'border: 1px solid #a0aec0',
+            'border-radius: 6px',
+            'cursor: pointer',
+        ].join(';');
+    
+        const closeDialog = () => {
+            window.removeEventListener('keydown', onKeyDown, true);
+            backdrop.remove();
+        };
+    
+        const handleYes = () => {
+            const text = inputEl.value.trim();
+            if (!text) {
+                errorMsgEl.textContent = 'テキストが空白です';
+                errorMsgEl.style.display = 'block';
+                inputEl.focus();
+                return;
+            }
+    
+            errorMsgEl.style.display = 'none';
+            storePendingBranchDraft(text, sourceInfo);
+            closeDialog();
+        };
+    
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeDialog();
+            } else if (e.key === 'Enter' && document.activeElement === inputEl) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleYes();
+            }
+        };
+    
+        inputEl.addEventListener('input', () => {
+            if (errorMsgEl.style.display !== 'none' && inputEl.value.trim()) {
+                errorMsgEl.style.display = 'none';
+            }
+        });
+    
+        yesBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleYes();
+        });
+    
+        noBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeDialog();
+        });
+    
+        backdrop.addEventListener('pointerdown', (e) => {
+            if (e.target === backdrop) {
+                e.stopPropagation();
+                closeDialog();
+            }
+        });
+    
+        window.addEventListener('keydown', onKeyDown, true);
+    
+        btnRow.appendChild(yesBtn);
+        btnRow.appendChild(noBtn);
+        box.appendChild(titleEl);
+        box.appendChild(inputEl);
+        box.appendChild(errorMsgEl);
+        box.appendChild(confirmTextEl);
+        box.appendChild(btnRow);
+        backdrop.appendChild(box);
+        document.body.appendChild(backdrop);
+    
+        inputEl.focus();
+    }
+    
     function showDeleteConfirmDialog(label) {
         return new Promise((resolve) => {
             const existing = document.getElementById(CONFIRM_ID);
@@ -398,10 +635,7 @@
             }
 
             if (action === 'branch') {
-                // TODO: 分岐追加処理を後で実装
-                window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
-                    detail: { cell: targetCell },
-                }));
+                openBranchInputDialog(targetCell);
             }
         });
 
