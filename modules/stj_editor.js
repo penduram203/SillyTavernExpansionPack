@@ -6140,7 +6140,7 @@ function _stjDrawConnections(container, positions, children) {
         rpwModal.style.setProperty('display', 'block', 'important');
         rpwModal.style.position = 'fixed';
         rpwModal.style.top = '12vh';
-        rpwModal.style.left = '8vw';
+        rpwModal.style.left = '27vw';
         rpwModal.style.right = 'auto';
         rpwModal.style.bottom = 'auto';
         rpwModal.style.transform = 'none';
