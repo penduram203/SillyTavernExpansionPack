@@ -2957,6 +2957,64 @@ setTimeout(forceCleanGhostDom, 2500);
         } catch (_) { /* ignore */ }
     }
 
+    function restoreWildcardTextareaValue(textarea, char) {
+        if (!textarea || !char) return;
+        textarea.dataset.stjInitializing = '1';
+        try {
+            const stjSettings = getExtensionSettings();
+            const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
+            setNativeTextareaValue(textarea, existingText || '');
+            textarea.dataset.stjUserEdited = '0';
+        } finally {
+            setTimeout(() => {
+                delete textarea.dataset.stjInitializing;
+            }, 0);
+        }
+    }
+    
+    function attachWildcardTextareaHandlers(textarea, char) {
+        if (!textarea || !char) return;
+        if (textarea.dataset.stjCleanSaveBound === '1') return;
+        textarea.dataset.stjCleanSaveBound = '1';
+    
+        let saveTimer = null;
+    
+        const isLocked = () =>
+            textarea.dataset.stjAutoTyping === '1' ||
+            textarea.dataset.stjInitializing === '1';
+    
+        const onInput = () => {
+            if (isLocked()) return;
+            textarea.dataset.stjUserEdited = '1';
+            syncWildcardMemoryImmediate(char, textarea.value);
+            clearTimeout(saveTimer);
+    
+            const isBlank = textarea.value.trim().length === 0;
+            const delay = isBlank ? 400 : 250;
+    
+            saveTimer = setTimeout(() => {
+                if (isLocked()) return;
+                textarea.dataset.stjUserEdited = '0';
+                saveWildcardFromTextarea(textarea, char);
+            }, delay);
+        };
+    
+        const onCommit = () => {
+            clearTimeout(saveTimer);
+            if (isLocked()) return;
+            if (textarea.dataset.stjUserEdited !== '1' && textarea.value.trim().length === 0) {
+                return;
+            }
+            textarea.dataset.stjUserEdited = '0';
+            syncWildcardMemoryImmediate(char, textarea.value);
+            saveWildcardFromTextarea(textarea, char);
+        };
+    
+        textarea.addEventListener('input', onInput);
+        textarea.addEventListener('change', onCommit);
+        textarea.addEventListener('blur', onCommit);
+    }
+    
     function resetWildcardTextareaHeight(textarea) {
         if (!textarea) return;
         textarea.style.removeProperty('height');
@@ -6051,49 +6109,6 @@ function _stjDrawConnections(container, positions, children) {
         container.appendChild(modal);
         return modal;
     }
-
-    function closeWildcardExternalWindow() {
-        const rpwModal = document.getElementById('rpw-modal');
-        const wcBtn = document.getElementById('stj_cell_wildcard_btn');
-        const inlineHost = document.getElementById('stj_cell_wildcard_inline_host');
-    
-        if (wcBtn) {
-            wcBtn.classList.remove('is-open');
-        }
-        if (inlineHost) {
-            inlineHost.innerHTML = '';
-            inlineHost.style.display = 'none';
-        }
-        if (!rpwModal) return;
-    
-        const textarea = rpwModal.querySelector('#rpw-textarea');
-        if (typeof resetWildcardTextareaHeight === 'function' && textarea) {
-            resetWildcardTextareaHeight(textarea);
-        }
-    
-        delete rpwModal.dataset.stjDocked;
-        delete rpwModal.dataset.stjExternalWindow;
-    
-        if (rpwModal.parentElement !== document.body) {
-            document.body.appendChild(rpwModal);
-        }
-    
-        rpwModal.classList.remove('visible');
-        rpwModal.style.position = '';
-        rpwModal.style.top = '';
-        rpwModal.style.left = '';
-        rpwModal.style.right = '';
-        rpwModal.style.bottom = '';
-        rpwModal.style.transform = '';
-        rpwModal.style.width = '';
-        rpwModal.style.height = '';
-        rpwModal.style.minHeight = '';
-        rpwModal.style.maxWidth = '';
-        rpwModal.style.maxHeight = '';
-        rpwModal.style.zIndex = '';
-        rpwModal.style.boxShadow = '';
-        rpwModal.style.setProperty('display', 'none', 'important');
-    }
     
     function openWildcardExternalWindow() {
         const ctx = getSTContext();
@@ -6125,7 +6140,7 @@ function _stjDrawConnections(container, positions, children) {
         rpwModal.style.setProperty('display', 'block', 'important');
         rpwModal.style.position = 'fixed';
         rpwModal.style.top = '12vh';
-        rpwModal.style.left = '27vw';
+        rpwModal.style.left = '8vw';
         rpwModal.style.right = 'auto';
         rpwModal.style.bottom = 'auto';
         rpwModal.style.transform = 'none';
@@ -6153,11 +6168,8 @@ function _stjDrawConnections(container, positions, children) {
     
         const textarea = rpwModal.querySelector('#rpw-textarea');
         if (textarea) {
-            const stjSettings = getExtensionSettings();
-            const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
-            if (existingText) {
-                setNativeTextareaValue(textarea, existingText);
-            }
+            attachWildcardTextareaHandlers(textarea, char);
+            restoreWildcardTextareaValue(textarea, char);
             textarea.style.setProperty('display', 'block', 'important');
             if (typeof expandWildcardTextareaHeight === 'function') {
                 requestAnimationFrame(() => expandWildcardTextareaHeight(textarea));
@@ -6167,6 +6179,57 @@ function _stjDrawConnections(container, positions, children) {
         if (wcBtn) {
             wcBtn.classList.add('is-open');
         }
+    }
+    
+    function closeWildcardExternalWindow() {
+        const rpwModal = document.getElementById('rpw-modal');
+        const wcBtn = document.getElementById('stj_cell_wildcard_btn');
+        const inlineHost = document.getElementById('stj_cell_wildcard_inline_host');
+    
+        if (wcBtn) {
+            wcBtn.classList.remove('is-open');
+        }
+        if (inlineHost) {
+            inlineHost.innerHTML = '';
+            inlineHost.style.display = 'none';
+        }
+        if (!rpwModal) return;
+    
+        const textarea = rpwModal.querySelector('#rpw-textarea');
+        if (textarea && textarea.dataset.stjUserEdited === '1') {
+            const ctx = getSTContext();
+            const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+            textarea.dataset.stjUserEdited = '0';
+            syncWildcardMemoryImmediate(char, textarea.value);
+            saveWildcardFromTextarea(textarea, char);
+        }
+    
+        if (typeof resetWildcardTextareaHeight === 'function' && textarea) {
+            resetWildcardTextareaHeight(textarea);
+        }
+    
+        delete rpwModal.dataset.stjDocked;
+        delete rpwModal.dataset.stjExternalWindow;
+    
+        if (rpwModal.parentElement !== document.body) {
+            document.body.appendChild(rpwModal);
+        }
+    
+        rpwModal.classList.remove('visible');
+        rpwModal.style.position = '';
+        rpwModal.style.top = '';
+        rpwModal.style.left = '';
+        rpwModal.style.right = '';
+        rpwModal.style.bottom = '';
+        rpwModal.style.transform = '';
+        rpwModal.style.width = '';
+        rpwModal.style.height = '';
+        rpwModal.style.minHeight = '';
+        rpwModal.style.maxWidth = '';
+        rpwModal.style.maxHeight = '';
+        rpwModal.style.zIndex = '';
+        rpwModal.style.boxShadow = '';
+        rpwModal.style.setProperty('display', 'none', 'important');
     }
  
     function undockAllWildcardModals() {
@@ -6554,81 +6617,77 @@ function _stjDrawConnections(container, positions, children) {
         const ctx = getSTContext();
         const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
         if (!char) {
-            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">キャラクターが選択されていません</div>';
+            body.innerHTML = `<div style="color:#feb2b2;padding:8px;">${_t('stj.wildcard.no_char', 'キャラクターが選択されていません')}</div>`;
             return;
         }
     
+        const stjSettings = getExtensionSettings();
         body.innerHTML = '';
     
-        window.RandomPromptWildcard?.openModal?.();
-        const modal = dockModalIntoContainer('rpw-modal', body, {
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;width:100%;';
+    
+        const host = document.createElement('div');
+        host.id = 'stj_wildcard_dock_host';
+        host.style.cssText = 'width:100%;';
+        wrap.appendChild(host);
+        body.appendChild(wrap);
+    
+        try {
+            window.RandomPromptWildcard?.openModal?.();
+        } catch (_) { /* ignore */ }
+    
+        const modal = dockModalIntoContainer('rpw-modal', host, {
             hideCloseButton: true,
-            minHeight: '280px',
+            minHeight: '220px',
         });
-
-        updateWildcardPanelCharTitle(modal, char.name);
     
         if (!modal) {
-            body.innerHTML = '<div style="color:#a0aec0; padding:20px; text-align:center;">Wildcard モーダルが見つかりません</div>';
+            host.innerHTML = `<div style="color:#feb2b2;padding:8px;">${_t('stj.wildcard.no_panel', 'Wildcard パネル（#rpw-modal）が見つかりません')}</div>`;
             return;
+        }
+    
+        if (typeof updateWildcardPanelCharTitle === 'function') {
+            updateWildcardPanelCharTitle(modal, char.name);
         }
     
         const textarea = modal.querySelector('#rpw-textarea');
         if (textarea) {
-            // 初期化中は保存リスナーが反応しないようロックする
-            textarea.dataset.stjInitializing = '1';
-            try {
-                const stjSettings = getExtensionSettings();
+            if (typeof attachWildcardTextareaHandlers === 'function') {
+                attachWildcardTextareaHandlers(textarea, char);
+            }
+            if (typeof restoreWildcardTextareaValue === 'function') {
+                restoreWildcardTextareaValue(textarea, char);
+            } else {
                 const existingText = serializeWildcardForTextarea(char, stjSettings._wildcardRawByChar);
                 if (existingText) {
                     setNativeTextareaValue(textarea, existingText);
                 }
-            } finally {
-                setTimeout(() => {
-                    delete textarea.dataset.stjInitializing;
-                }, 0);
             }
+        }
     
-            if (!textarea.dataset.stjCleanSaveBound) {
-                textarea.dataset.stjCleanSaveBound = '1';
-                let saveTimer = null;
-    
-                const isLocked = () =>
-                    textarea.dataset.stjAutoTyping === '1' ||
-                    textarea.dataset.stjInitializing === '1';
-    
-                const onInput = () => {
-                    if (isLocked()) return;
-                    textarea.dataset.stjUserEdited = '1';
-                    syncWildcardMemoryImmediate(char, textarea.value);
-                    clearTimeout(saveTimer);
-    
-                    const isBlank = textarea.value.trim().length === 0;
-                    const delay = isBlank ? 400 : 250;
-    
-                    saveTimer = setTimeout(() => {
-                        if (isLocked()) return;
-                        textarea.dataset.stjUserEdited = '0';
-                        saveWildcardFromTextarea(textarea, char);
-                    }, delay);
-                };
-    
-                const onCommit = () => {
-                    clearTimeout(saveTimer);
-                    if (isLocked()) return;
-                    // パネルを閉じただけの未編集 blur では既存データを壊さない
-                    if (textarea.dataset.stjUserEdited !== '1' && textarea.value.trim().length === 0) {
-                        return;
-                    }
-                    textarea.dataset.stjUserEdited = '0';
-                    syncWildcardMemoryImmediate(char, textarea.value);
-                    saveWildcardFromTextarea(textarea, char);
-                };
-    
-                textarea.addEventListener('input', onInput);
-                textarea.addEventListener('change', onCommit);
-                textarea.addEventListener('blur', onCommit);
+        // 外部のオートタイピング／入力補完で上書きされた場合の再同期（ユーザー編集後は上書きしない）
+        const observer = new MutationObserver(() => {
+            if (!textarea || textarea.dataset.stjAutoTyping === '1' || textarea.dataset.stjInitializing === '1') return;
+            if (textarea.dataset.stjUserEdited === '1') return;
+            const latestChar = getSTContext()?.characters?.[getSTContext()?.characterId] || char;
+            const latestSettings = getExtensionSettings();
+            const latestText = serializeWildcardForTextarea(latestChar, latestSettings._wildcardRawByChar);
+            if (latestText && textarea.value !== latestText) {
+                textarea.dataset.stjInitializing = '1';
+                try {
+                    setNativeTextareaValue(textarea, latestText);
+                } finally {
+                    setTimeout(() => {
+                        delete textarea.dataset.stjInitializing;
+                    }, 0);
+                }
             }
+        });
+    
+        if (textarea) {
+            observer.observe(textarea, { attributes: true, attributeFilter: ['value'] });
+            setTimeout(() => observer.disconnect(), 5000);
         }
     }
 
