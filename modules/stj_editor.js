@@ -7210,7 +7210,7 @@ function _stjDrawConnections(container, positions, children) {
                 }
                 #stj_export_modal #stj_top_header_bar #stj_test_toggle {
                     width: auto;
-                    margin: 0px 0px 0px 42vw;
+                    margin: 0px 0px 0px 47vw;
                 }
                 #stj_export_modal .stj-horizontal-panel-body {
                     display: flex;
