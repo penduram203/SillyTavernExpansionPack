@@ -27,6 +27,187 @@
         return cleaned ? `「${cleaned.slice(0, 60)}」` : 'このセル';
     }
 
+    const BRANCH_DIALOG_ID = 'stj_cell_branch_dialog';
+    
+    function showBranchConfirmDialog() {
+        return new Promise((resolve) => {
+            const existing = document.getElementById(BRANCH_DIALOG_ID);
+            if (existing) existing.remove();
+    
+            const backdrop = document.createElement('div');
+            backdrop.id = BRANCH_DIALOG_ID;
+            backdrop.style.cssText = [
+                'position: fixed',
+                'inset: 0',
+                'z-index: 40000',
+                'display: flex',
+                'align-items: center',
+                'justify-content: center',
+                'background: rgba(0, 0, 0, 0.72)',
+                'padding: 16px',
+            ].join(';');
+    
+            const box = document.createElement('div');
+            box.style.cssText = [
+                'min-width: 360px',
+                'max-width: 620px',
+                'width: 100%',
+                'padding: 24px 28px',
+                'background: #1a202c',
+                'color: #ffffff',
+                'border: 2px solid #63b3ed',
+                'border-radius: 10px',
+                'box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85)',
+                'display: flex',
+                'flex-direction: column',
+                'gap: 14px',
+            ].join(';');
+    
+            const titleEl = document.createElement('div');
+            titleEl.textContent = '分岐テキストを入力';
+            titleEl.style.cssText = [
+                'font-size: calc(var(--exp-scale, 1) * 20px)',
+                'font-weight: 800',
+                'color: #ebf8ff',
+            ].join(';');
+    
+            const inputEl = document.createElement('input');
+            inputEl.type = 'text';
+            inputEl.placeholder = '選択肢の内容 (例: 一人の小柄な女子が近づいてきた)';
+            inputEl.style.cssText = [
+                'width: 100%',
+                'box-sizing: border-box',
+                'padding: 10px 12px',
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'background: #2d3748',
+                'color: #ffffff',
+                'border: 1px solid #90cdf4',
+                'border-radius: 6px',
+            ].join(';');
+    
+            const statusEl = document.createElement('div');
+            statusEl.style.cssText = [
+                'min-height: 24px',
+                'font-size: calc(var(--exp-scale, 1) * 15px)',
+                'font-weight: 700',
+                'color: #feb2b2',
+                'text-align: center',
+            ].join(';');
+    
+            const questionEl = document.createElement('div');
+            questionEl.textContent = 'このテキストで新規選択肢エントリを追加しますか？';
+            questionEl.style.cssText = [
+                'font-size: calc(var(--exp-scale, 1) * 17px)',
+                'font-weight: 800',
+                'color: #e2e8f0',
+                'text-align: center',
+            ].join(';');
+    
+            const btnRow = document.createElement('div');
+            btnRow.style.cssText = [
+                'display: flex',
+                'justify-content: center',
+                'gap: 16px',
+                'margin-top: 6px',
+            ].join(';');
+    
+            const yesBtn = document.createElement('button');
+            yesBtn.type = 'button';
+            yesBtn.textContent = 'はい';
+            yesBtn.style.cssText = [
+                'padding: 10px 28px',
+                'font-size: calc(var(--exp-scale, 1) * 17px)',
+                'font-weight: 900',
+                'background: #2b6cb0',
+                'color: #ffffff',
+                'border: 2px solid #90cdf4',
+                'border-radius: 6px',
+                'cursor: pointer',
+            ].join(';');
+    
+            const noBtn = document.createElement('button');
+            noBtn.type = 'button';
+            noBtn.textContent = 'いいえ';
+            noBtn.style.cssText = [
+                'padding: 10px 24px',
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'font-weight: 700',
+                'background: #4a5568',
+                'color: #edf2f7',
+                'border: 1px solid #a0aec0',
+                'border-radius: 6px',
+                'cursor: pointer',
+            ].join(';');
+    
+            const cleanup = (value) => {
+                window.removeEventListener('keydown', onKeyDown, true);
+                backdrop.remove();
+                resolve(value);
+            };
+    
+            const submitBranchText = () => {
+                const text = inputEl.value.trim();
+                if (!text) {
+                    statusEl.textContent = 'テキストが空白です';
+                    inputEl.focus();
+                    return;
+                }
+                cleanup(text);
+            };
+    
+            const onKeyDown = (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cleanup(null);
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    submitBranchText();
+                }
+            };
+    
+            inputEl.addEventListener('input', () => {
+                if (statusEl.textContent === 'テキストが空白です') {
+                    statusEl.textContent = '';
+                }
+            });
+    
+            yesBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                submitBranchText();
+            });
+    
+            noBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                cleanup(null);
+            });
+    
+            backdrop.addEventListener('pointerdown', (e) => {
+                if (e.target === backdrop) {
+                    e.stopPropagation();
+                    cleanup(null);
+                }
+            });
+    
+            window.addEventListener('keydown', onKeyDown, true);
+    
+            btnRow.appendChild(yesBtn);
+            btnRow.appendChild(noBtn);
+            box.appendChild(titleEl);
+            box.appendChild(inputEl);
+            box.appendChild(statusEl);
+            box.appendChild(questionEl);
+            box.appendChild(btnRow);
+            backdrop.appendChild(box);
+            document.body.appendChild(backdrop);
+    
+            inputEl.focus();
+        });
+    }
+    
     function showDeleteConfirmDialog(label) {
         return new Promise((resolve) => {
             const existing = document.getElementById(CONFIRM_ID);
@@ -398,10 +579,19 @@
             }
 
             if (action === 'branch') {
-                // TODO: 分岐追加処理を後で実装
-                window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
-                    detail: { cell: targetCell },
-                }));
+                void (async () => {
+                    const tempBranchText = await showBranchConfirmDialog();
+                    if (!tempBranchText) return;
+            
+                    if (typeof window.STJAddBranchChoiceAndEntry === 'function') {
+                        await window.STJAddBranchChoiceAndEntry(targetCell, tempBranchText);
+                        return;
+                    }
+            
+                    window.dispatchEvent(new CustomEvent('stj-cell-menu-branch', {
+                        detail: { cell: targetCell, text: tempBranchText },
+                    }));
+                })();
             }
         });
 
