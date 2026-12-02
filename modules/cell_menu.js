@@ -5,6 +5,7 @@
 
     const MENU_ID = 'stj_cell_context_menu';
     const STYLE_ID = 'stj-cell-context-menu-style';
+    const CONFIRM_ID = 'stj_cell_delete_confirm_dialog';
     const CENTER_GAP_PX = 100;
 
     let currentTargetCell = null;
@@ -21,48 +22,273 @@
         if (!cell) return 'このセル';
         const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
         const raw = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
-        const cleaned = String(raw).replace(/\s+/g, ' ').trim();
-        return cleaned ? `「${cleaned.slice(0, 40)}」` : 'このセル';
+        let cleaned = String(raw).replace(/\s+/g, ' ').trim();
+        cleaned = cleaned.replace(/^プレビュー\s+/, '').trim();
+        return cleaned ? `「${cleaned.slice(0, 60)}」` : 'このセル';
     }
 
-    function deleteCellDirectly(cell) {
-        if (!cell) return false;
-        if (isAnyCellModalOpen()) return false;
+    function showDeleteConfirmDialog(label) {
+        return new Promise((resolve) => {
+            const existing = document.getElementById(CONFIRM_ID);
+            if (existing) existing.remove();
 
-        const label = getCellLabelForConfirm(cell);
-        const confirmed = window.confirm(`${label} を削除しますか？`);
-        if (!confirmed) return false;
+            const backdrop = document.createElement('div');
+            backdrop.id = CONFIRM_ID;
+            backdrop.style.cssText = [
+                'position: fixed',
+                'inset: 0',
+                'z-index: 40000',
+                'display: flex',
+                'align-items: center',
+                'justify-content: center',
+                'background: rgba(0, 0, 0, 0.72)',
+                'padding: 16px',
+            ].join(';');
 
-        // 1. セル要素自体に紐づく削除ボタン／アクション要素があればクリック
-        const inlineDeleteBtn = cell.querySelector(
-            '.stj-cell-delete, .stj-delete-btn, [data-action="delete"], button[title*="削除"], button[title*="Delete"]'
-        );
-        if (inlineDeleteBtn) {
-            inlineDeleteBtn.click();
-            return true;
-        }
+            const box = document.createElement('div');
+            box.style.cssText = [
+                'min-width: 340px',
+                'max-width: 600px',
+                'padding: 24px 28px',
+                'background: #1a202c',
+                'color: #ffffff',
+                'border: 2px solid #f56565',
+                'border-radius: 10px',
+                'box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85)',
+                'display: flex',
+                'flex-direction: column',
+                'gap: 14px',
+                'text-align: center',
+            ].join(';');
 
-        // 2. stj_editor.js 側で公開されている直接削除APIがあれば利用
-        const cellKey = cell.dataset?.cellKey || cell.dataset?.keyword || cell.dataset?.entryUid || null;
+            const mainMsg = document.createElement('div');
+            mainMsg.textContent = `${label} を削除しますか？`;
+            mainMsg.style.cssText = [
+                'font-size: calc(var(--exp-scale, 1) * 26px)',
+                'font-weight: 900',
+                'line-height: 1.4',
+                'color: #fff5f5',
+                'word-break: break-word',
+            ].join(';');
+
+            const subMsg = document.createElement('div');
+            subMsg.textContent = '（「はい」を押すと削除を実行します）';
+            subMsg.style.cssText = [
+                'font-size: calc(var(--exp-scale, 1) * 18px)',
+                'font-weight: 700',
+                'line-height: 1.4',
+                'color: #fed7d7',
+            ].join(';');
+
+            const btnRow = document.createElement('div');
+            btnRow.style.cssText = [
+                'display: flex',
+                'justify-content: center',
+                'gap: 16px',
+                'margin-top: 8px',
+            ].join(';');
+
+            const yesBtn = document.createElement('button');
+            yesBtn.type = 'button';
+            yesBtn.textContent = 'はい';
+            yesBtn.style.cssText = [
+                'padding: 10px 28px',
+                'font-size: calc(var(--exp-scale, 1) * 18px)',
+                'font-weight: 900',
+                'background: #c53030',
+                'color: #ffffff',
+                'border: 2px solid #feb2b2',
+                'border-radius: 6px',
+                'cursor: pointer',
+            ].join(';');
+
+            const noBtn = document.createElement('button');
+            noBtn.type = 'button';
+            noBtn.textContent = 'キャンセル';
+            noBtn.style.cssText = [
+                'padding: 10px 24px',
+                'font-size: calc(var(--exp-scale, 1) * 16px)',
+                'font-weight: 700',
+                'background: #4a5568',
+                'color: #edf2f7',
+                'border: 1px solid #a0aec0',
+                'border-radius: 6px',
+                'cursor: pointer',
+            ].join(';');
+
+            const cleanup = (result) => {
+                window.removeEventListener('keydown', onKeyDown, true);
+                backdrop.remove();
+                resolve(result);
+            };
+
+            const onKeyDown = (e) => {
+                if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cleanup(false);
+                } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cleanup(true);
+                }
+            };
+
+            yesBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                cleanup(true);
+            });
+
+            noBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                cleanup(false);
+            });
+
+            backdrop.addEventListener('pointerdown', (e) => {
+                if (e.target === backdrop) {
+                    e.stopPropagation();
+                    cleanup(false);
+                }
+            });
+
+            window.addEventListener('keydown', onKeyDown, true);
+
+            btnRow.appendChild(yesBtn);
+            btnRow.appendChild(noBtn);
+            box.appendChild(mainMsg);
+            box.appendChild(subMsg);
+            box.appendChild(btnRow);
+            backdrop.appendChild(box);
+            document.body.appendChild(backdrop);
+
+            yesBtn.focus();
+        });
+    }
+    
+    function extractCellIdentifiers(cell) {
+        if (!cell) return {};
+        const ds = cell.dataset || {};
+        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
+        const cleanedLabel = String(rawText)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^プレビュー\s+/, '')
+            .trim();
+    
+        return {
+            uid: ds.uid || ds.entryUid || ds.entryId || null,
+            comment: ds.comment || null,
+            keyword: ds.keyword || ds.cellKey || null,
+            label: cleanedLabel || null,
+        };
+    }
+    
+    async function removeEntryFromWorldInfoData(identifiers, cell) {
+        const ctx = typeof window.SillyTavern?.getContext === 'function'
+            ? window.SillyTavern.getContext()
+            : null;
+    
+        const worldInfoGlobal = window.world_info || ctx?.worldInfo || null;
+        const saveFn = typeof window.saveWorldInfo === 'function'
+            ? window.saveWorldInfo
+            : (typeof ctx?.saveWorldInfo === 'function' ? ctx.saveWorldInfo : null);
+    
+        // 1. stj_editor.js 側で公開されている直接削除関数があれば優先利用
         if (typeof window.STJDeleteCellDirectly === 'function') {
-            window.STJDeleteCellDirectly(cell, cellKey);
-            return true;
+            const handled = await window.STJDeleteCellDirectly(cell, identifiers);
+            if (handled !== false) return true;
         }
-
-        // 3. カスタムイベント通知（stj_editor.js 側のリスナーでデータ・DOMを削除）
+    
+        // 2. カスタムイベントで stj_editor.js 側にデータ削除を委譲
         const event = new CustomEvent('stj-cell-menu-delete', {
-            detail: { cell, cellKey, direct: true },
+            detail: { cell, identifiers, direct: true },
             cancelable: true,
         });
         const notCanceled = window.dispatchEvent(event);
-
-        // リスナー側で削除済みでなければ DOM から除去し関連更新イベントを発火
-        if (notCanceled && cell.parentElement) {
+        if (!notCanceled) {
+            return true;
+        }
+    
+        // 3. world_info オブジェクト（lorebooks / entries）から該当エントリを検索して削除・保存
+        if (!worldInfoGlobal) return false;
+    
+        const books = [];
+        if (Array.isArray(worldInfoGlobal.lorebooks)) {
+            for (const lb of worldInfoGlobal.lorebooks) {
+                if (lb && typeof lb === 'object') books.push(lb);
+            }
+        }
+        if (worldInfoGlobal.entries && typeof worldInfoGlobal.entries === 'object') {
+            books.push(worldInfoGlobal);
+        }
+    
+        let deletedAny = false;
+        const targetBookName = cell?.dataset?.book || cell?.dataset?.world || null;
+    
+        for (const book of books) {
+            if (targetBookName && book.name && book.name !== targetBookName) continue;
+            if (!book.entries || typeof book.entries !== 'object') continue;
+    
+            const entriesList = Array.isArray(book.entries)
+                ? book.entries.map((entry, idx) => [String(idx), entry])
+                : Object.entries(book.entries);
+    
+            for (const [key, entry] of entriesList) {
+                if (!entry || typeof entry !== 'object') continue;
+    
+                const entryUid = entry.uid != null ? String(entry.uid) : null;
+                const entryComment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
+                const entryKeys = Array.isArray(entry.key)
+                    ? entry.key.map((k) => String(k).trim())
+                    : (typeof entry.key === 'string' ? entry.key.split(',').map((k) => k.trim()) : []);
+    
+                const matched =
+                    (identifiers.uid && (entryUid === String(identifiers.uid) || String(key) === String(identifiers.uid))) ||
+                    (identifiers.comment && entryComment === String(identifiers.comment).trim()) ||
+                    (identifiers.keyword && entryKeys.includes(String(identifiers.keyword).trim())) ||
+                    (identifiers.label && (entryComment === identifiers.label || entryKeys.includes(identifiers.label)));
+    
+                if (matched) {
+                    if (Array.isArray(book.entries)) {
+                        const idxNum = Number(key);
+                        if (Number.isInteger(idxNum) && idxNum >= 0) {
+                            book.entries.splice(idxNum, 1);
+                        }
+                    } else {
+                        delete book.entries[key];
+                    }
+                    deletedAny = true;
+                }
+            }
+    
+            if (deletedAny && typeof saveFn === 'function' && book.name) {
+                await saveFn(book.name, book, true);
+            }
+        }
+    
+        return deletedAny;
+    }
+    
+    async function deleteCellDirectly(cell) {
+        if (!cell) return false;
+        if (isAnyCellModalOpen()) return false;
+    
+        const label = getCellLabelForConfirm(cell);
+        const confirmed = await showDeleteConfirmDialog(label);
+        if (!confirmed) return false;
+    
+        const identifiers = extractCellIdentifiers(cell);
+        await removeEntryFromWorldInfoData(identifiers, cell);
+    
+        if (cell.parentElement) {
             const parentContainer = cell.parentElement;
             cell.remove();
             parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
         }
-
+    
         return true;
     }
 
@@ -164,7 +390,7 @@
             if (!targetCell) return;
 
             if (action === 'delete') {
-                deleteCellDirectly(targetCell);
+                void deleteCellDirectly(targetCell);
                 return;
             }
 
