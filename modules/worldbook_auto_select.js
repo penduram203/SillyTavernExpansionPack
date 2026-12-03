@@ -341,6 +341,7 @@ console.log('[WBAutoSelect] 📦 v8.6 module loading (payload auto-sync, no trac
     async function _selfHealAfterUpdate() {
         if (_getSettings().commentToKeySync === false) return;
         if (_creating.size > 0) return;
+        if (_newEntryWatch || _pendingNewEntryUids.size > 0) return;
 
         const worldName = _getCurrentEditorWorldName();
         if (!worldName) return;
@@ -1203,29 +1204,63 @@ function _applyCommentAndKeyDefault(entryEl, assignedName) {
         })();
     }
 
+    function _getKnownWorldEntryUids(worldName) {
+        const uids = new Set();
+        if (!worldName) return uids;
+    
+        const sources = [];
+        try {
+            const ctx = getSTContext();
+            if (ctx?.world_info?.[worldName]?.entries) {
+                sources.push(ctx.world_info[worldName].entries);
+            }
+        } catch (_) { /* ignore */ }
+        try {
+            if (window.world_info?.[worldName]?.entries) {
+                sources.push(window.world_info[worldName].entries);
+            }
+        } catch (_) { /* ignore */ }
+    
+        for (const entries of sources) {
+            if (!entries || typeof entries !== 'object') continue;
+            for (const k of Object.keys(entries)) {
+                const e = entries[k];
+                const uid = String(e?.uid ?? k).trim();
+                if (uid) uids.add(uid);
+            }
+        }
+        return uids;
+    }
+    
     function _startNewEntryWatch() {
         if (_getSettings().newEntryDefaults === false) return;
         if (_creating.size > 0) return;
-
+    
         _stopNewEntryWatch();
         const snap = _snapshotEntryUids();
+        const worldName = _getCurrentEditorWorldName();
+        const knownUids = new Set(snap.set);
+        for (const uid of _getKnownWorldEntryUids(worldName)) {
+            knownUids.add(uid);
+        }
+    
         const watch = {
             startedAt: Date.now(),
-            knownUids: snap.set,
+            knownUids,
             maxKnown: snap.max,
             timer: null,
             busy: false,
         };
         _newEntryWatch = watch;
-
+    
         const listContainer = document.querySelector('#world_popup_entries_list') || document.body;
         try {
             _newEntryObserver = new MutationObserver(() => {
                 _inspectWatchCandidates(watch);
             });
             _newEntryObserver.observe(listContainer, { childList: true, subtree: true });
-        } catch (e) { /* ignore */ }
-
+        } catch (_) { /* ignore */ }
+    
         watch.timer = setInterval(() => {
             if (_newEntryWatch !== watch) {
                 clearInterval(watch.timer);
@@ -1233,10 +1268,9 @@ function _applyCommentAndKeyDefault(entryEl, assignedName) {
             }
             _inspectWatchCandidates(watch);
         }, NEW_ENTRY_POLL_MS);
-
+    
         _inspectWatchCandidates(watch);
     }
-
     function installNewEntryDefaults() {
         if (window.__wbAutoSelectNewEntryInstalled) return;
         window.__wbAutoSelectNewEntryInstalled = true;
