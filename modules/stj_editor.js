@@ -9173,32 +9173,49 @@ function _stjCleanupDeletedRecords() {
         }
     }
 
+    function resolveNewEntryFailedText() {
+        try {
+            if (typeof _t === 'function') {
+                return _t('stj.toast.newentryfailed', '新規エントリの作成に失敗しました');
+            }
+            if (typeof window._t === 'function') {
+                return window._t('stj.toast.newentryfailed', '新規エントリの作成に失敗しました');
+            }
+            if (typeof window.i18n?.t === 'function') {
+                return window.i18n.t('stj.toast.newentryfailed') || '新規エントリの作成に失敗しました';
+            }
+        } catch (_) {
+            // フォールバックへ進む
+        }
+        return '新規エントリの作成に失敗しました';
+    }
+    
     async function waitForNewCell(beforeUids, beforeCount, worldName, charName, timeoutMs = 8000) {
         const startedAt = Date.now();
         let syncRequested = false;
-
+    
         while (Date.now() - startedAt < timeoutMs) {
             const cells = getCells();
             const hasNewUid = cells.some(cell => {
                 const uid = readCellUid(cell);
                 return uid && !beforeUids.has(uid);
             });
-
+    
             if (hasNewUid || cells.length > beforeCount) {
                 return true;
             }
-
-            if (!syncRequested) {
+    
+            if (!syncRequested && Date.now() - startedAt >= 1200) {
+                syncRequested = true;
                 if (charName && typeof syncEditorWithLatestLorebook === 'function') {
                     await syncEditorWithLatestLorebook(charName).catch(() => {});
                 }
                 requestLorebookSync(worldName);
-                syncRequested = true;
             }
-
-            await new Promise(resolve => setTimeout(resolve, 80));
+    
+            await new Promise(resolve => setTimeout(resolve, 100));
         }
-
+    
         return false;
     }
 
@@ -9265,7 +9282,7 @@ function _stjCleanupDeletedRecords() {
             }
         } catch (err) {
             console.error('[STJ Editor] 新規エントリ作成エラー:', err);
-            showError(_t('stj.toast.newentryfailed', '新規エントリの作成に失敗しました'));
+            showError(resolveNewEntryFailedText());
         } finally {
             hideCreatingOverlay();
             delete button.dataset.creating;
