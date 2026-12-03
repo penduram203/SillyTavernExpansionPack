@@ -15,6 +15,7 @@
     }    
 
     let currentTargetCell = null;
+    window.__stjBranchNameGuard = window.__stjBranchNameGuard || new Map();
     let pendingBranchDraft = null;
     let pendingNewEntryNameTimer = null;
 
@@ -903,26 +904,27 @@
                 .filter(Boolean);
     
             const saved = await saveWorldInfoEntries(worldName, entries);
-    
+            
             if (!saved) {
                 console.warn('[STJ Branch] 名前変更の保存に失敗しました');
-                await wait(400);
-                continue;
+                return false;
             }
-    
-            await forceSyncStWorldInfoCache(worldName);
-    
-            const verified = await waitForEntryName(worldName, uid, expectedName, 3000);
-    
-            if (verified) {
-                console.log(
-                    `[STJ Branch] 新規エントリ名を適用: uid=${uid}, name="${expectedName}"`
-                );
-    
-                scheduleBranchNameGuard(worldName, uid, expectedName);
-    
-                return true;
+            
+            registerBranchNameGuard(worldName, uid, expectedName);
+            
+            try {
+                if (typeof window.STJEditor?.forceSyncCache === 'function') {
+                    await window.STJEditor.forceSyncCache(worldName);
+                }
+            } catch (error) {
+                console.warn('[STJ Branch] STキャッシュ同期エラー:', error);
             }
+            
+            console.log(
+                `[STJ Branch] 新規エントリ名を適用: uid=${uid}, name="${expectedName}"`
+            );
+            
+            return true;
     
             console.warn(
                 `[STJ Branch] 名前変更が反映されませんでした (${attempt}/5): uid=${uid}`
@@ -1549,7 +1551,86 @@
             return false;
         }
     }
+
+    function installBranchNameEditInterceptor() {
+        if (window.__stjBranchNameEditInterceptorInstalled) {
+            return;
+        }
     
+        window.__stjBranchNameEditInterceptorInstalled = true;
+    
+        const originalFetch = window.fetch;
+    
+        window.fetch = async function (url, options = {}) {
+            try {
+                const requestUrl = String(url || '');
+    
+                if (
+                    requestUrl.includes('/api/worldinfo/edit') &&
+                    options?.method?.toUpperCase() === 'POST' &&
+                    typeof options?.body === 'string'
+                ) {
+                    const parsed = JSON.parse(options.body);
+                    const worldName = parsed?.name;
+                    const entries = parsed?.data?.entries;
+    
+                    if (worldName && entries && typeof entries === 'object') {
+                        let changed = false;
+    
+                        for (const entry of Object.values(entries)) {
+                            const uid = String(entry?.uid ?? '');
+    
+                            if (!uid) continue;
+    
+                            const expectedName = window.__stjBranchNameGuard.get(
+                                `${worldName}::${uid}`
+                            );
+    
+                            if (!expectedName) continue;
+    
+                            const currentName = String(entry?.comment ?? '').trim();
+    
+                            if (currentName !== expectedName) {
+                                entry.comment = expectedName;
+                                entry.key = expectedName
+                                    .split(',')
+                                    .map((part) => part.trim())
+                                    .filter(Boolean);
+                                changed = true;
+                            }
+                        }
+    
+                        if (changed) {
+                            console.log(
+                                '[STJ Branch] 保存前に分岐エントリ名を保護しました'
+                            );
+    
+                            options.body = JSON.stringify(parsed);
+                        }
+                    }
+                }
+            } catch (error) {
+                console.warn('[STJ Branch] 名前保護インターセプターエラー:', error);
+            }
+    
+            return originalFetch.call(this, url, options);
+        };
+    }
+    
+    function registerBranchNameGuard(worldName, uid, expectedName) {
+        if (!worldName || !uid || !expectedName) return;
+    
+        window.__stjBranchNameGuard.set(
+            `${worldName}::${String(uid)}`,
+            String(expectedName).trim()
+        );
+    
+        console.log(
+            `[STJ Branch] 名前保護を登録: uid=${uid}, name="${expectedName}"`
+        );
+    }
+    
+    installBranchNameEditInterceptor();
     window.STJCellMenu = {
         show: showMenuAt,
         hide: hideMenu,
