@@ -41,7 +41,7 @@
         window.__stjPendingNewEntryName = '';
     }
 
-    function applyNameAndKeyToNewEntry(worldName, uid, entryEl, rawName) {
+    async function applyNameAndKeyToNewEntry(worldName, uid, entryEl, rawName) {
         const name = String(rawName ?? '').trim();
         if (!name) return false;
 
@@ -485,16 +485,202 @@
         };
     }
 
+    async function waitForNewLorebookEntry(beforeCount, timeoutMs = 10000) {
+        const startedAt = Date.now();
+    
+        while (Date.now() - startedAt < timeoutMs) {
+            const currentCount = document.querySelectorAll(
+                '#world_popup .world_entry[uid]'
+            ).length;
+    
+            if (currentCount > beforeCount) {
+                await new Promise((resolve) => setTimeout(resolve, 250));
+                return true;
+            }
+    
+            await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+    
+        return false;
+    }
+    
+    async function applyNameToLatestCreatedEntry(rawName, sourceInfo) {
+        const name = String(rawName ?? '').trim();
+    
+        if (!name) {
+            return false;
+        }
+    
+        const worldName =
+            sourceInfo?.worldName ||
+            window.LorebookExpansion?.getChoicesWorldName?.() ||
+            window.LorebookExpansion?.getCurrentWorldName?.() ||
+            null;
+    
+        const entries = await getLatestWorldInfoEntries(worldName);
+    
+        if (!entries) {
+            console.warn('[STJ Branch] 新規エントリ適用用のロアブック取得に失敗しました');
+            return false;
+        }
+    
+        const latestEntry = findLatestCreatedEntry(entries, name);
+    
+        if (!latestEntry) {
+            console.warn('[STJ Branch] 新規作成エントリを特定できませんでした');
+            return false;
+        }
+    
+        const uid = String(
+            latestEntry.uid ??
+            latestEntry.id ??
+            Object.keys(entries).find((key) => entries[key] === latestEntry) ??
+            ''
+        ).trim();
+    
+        if (!uid) {
+            console.warn('[STJ Branch] 新規作成エントリの UID が取得できませんでした');
+            return false;
+        }
+    
+        await applyNameAndKeyToNewEntry(worldName, uid, null, name);
+    
+        await persistWorldInfo(worldName);
+    
+        window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
+    
+        return true;
+    }
+    
+    async function getLatestWorldInfoEntries(worldName) {
+        if (!worldName) return null;
+    
+        const ctx = window.SillyTavern?.getContext?.();
+        const headers =
+            typeof ctx?.getRequestHeaders === 'function'
+                ? ctx.getRequestHeaders()
+                : { 'Content-Type': 'application/json' };
+    
+        try {
+            const response = await fetch('/api/worldinfo/get', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ name: worldName }),
+                cache: 'no-store',
+            });
+    
+            if (response.ok) {
+                const data = await response.json();
+    
+                if (data?.entries && Object.keys(data.entries).length > 0) {
+                    return data.entries;
+                }
+            }
+        } catch (error) {
+            console.warn('[STJ Branch] ロアブック取得エラー:', error);
+        }
+    
+        return (
+            window.world_info?.[worldName]?.entries ||
+            ctx?.world_info?.[worldName]?.entries ||
+            null
+        );
+    }
+    
+    function findLatestCreatedEntry(entries, name) {
+        const normalizedTarget = normalizeBranchEntryName(name);
+        const list = Array.isArray(entries) ? entries : Object.values(entries);
+    
+        const candidates = list
+            .filter((entry) => {
+                const comment = String(entry?.comment ?? '').trim();
+                const keys = Array.isArray(entry?.key)
+                    ? entry.key
+                    : Array.isArray(entry?.keys)
+                        ? entry.keys
+                        : [];
+    
+                return (
+                    normalizeBranchEntryName(comment) === normalizedTarget ||
+                    keys.some(
+                        (key) =>
+                            normalizeBranchEntryName(String(key ?? '')) ===
+                            normalizedTarget
+                    )
+                );
+            })
+            .sort((a, b) => Number(b?.uid ?? 0) - Number(a?.uid ?? 0));
+    
+        return candidates[0] || null;
+    }
+    
+    function normalizeBranchEntryName(value) {
+        return String(value ?? '')
+            .normalize('NFKC')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+    
+    async function persistWorldInfo(worldName) {
+        const ctx = window.SillyTavern?.getContext?.();
+    
+        try {
+            if (typeof window.saveWorldInfo === 'function') {
+                await window.saveWorldInfo(worldName, null, true);
+                return;
+            }
+    
+            if (typeof ctx?.saveWorldInfo === 'function') {
+                await ctx.saveWorldInfo(worldName);
+                return;
+            }
+    
+            const mod = await window.LorebookExpansion?.getWorldInfoModule?.();
+    
+            if (mod?.saveWorldInfo) {
+                await mod.saveWorldInfo(worldName, true);
+            }
+        } catch (error) {
+            console.warn('[STJ Branch] ロアブック保存エラー:', error);
+        }
+    }
+    
     async function createEmptyLorebookEntry(sourceInfo) {
         if (window.__stjCreatingNewEntry) {
             return false;
         }
-
+    
+        const cleanText = String(
+            window.__stjPendingNewEntryName ||
+            sourceInfo?.pendingText ||
+            ''
+        ).trim();
+    
+        if (!cleanText) {
+            console.warn('[STJ Branch] 新規エントリ名が空のため、名前適用をスキップします');
+        }
+    
         const popupNewBtn = document.getElementById('world_popup_new');
+    
         if (popupNewBtn && typeof popupNewBtn.click === 'function') {
             window.__stjCreatingNewEntry = true;
+    
             try {
+                const beforeCount = document.querySelectorAll(
+                    '#world_popup .world_entry[uid]'
+                ).length;
+    
                 popupNewBtn.click();
+    
+                const created = await waitForNewLorebookEntry(beforeCount, 10000);
+    
+                if (!created) {
+                    console.warn('[STJ Branch] 新規ロアブックエントリの作成を確認できませんでした');
+                    return false;
+                }
+    
+                await applyNameToLatestCreatedEntry(cleanText, sourceInfo);
+    
                 return true;
             } finally {
                 setTimeout(() => {
@@ -502,11 +688,11 @@
                 }, 500);
             }
         }
-
+    
         if (typeof window.STJCreateEmptyWorldEntry === 'function') {
             return await window.STJCreateEmptyWorldEntry(sourceInfo);
         }
-
+    
         return false;
     }
 
@@ -570,28 +756,43 @@
             console.warn('[STJ Branch] 二重実行を防止しました');
             return;
         }
+    
         isApplyingBranchDraft = true;
-
+    
         try {
             const cleanText = String(text ?? '').trim();
+    
+            if (!cleanText) return;
+    
             setPendingNewEntryName(cleanText);
-
+    
             const draft = {
                 text: cleanText,
                 createdAt: Date.now(),
                 source: sourceInfo,
             };
+    
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
-
+    
+            await createEmptyLorebookEntry({
+                ...sourceInfo,
+                pendingText: cleanText,
+            });
+    
             await appendChoiceToLorebookData(cleanText, sourceInfo);
-            triggerChoiceAddForCell(sourceInfo?.sourceCell, cleanText, sourceInfo);
-
-            await createEmptyLorebookEntry(sourceInfo);
-
-            window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
-                detail: draft,
-            }));
+    
+            triggerChoiceAddForCell(
+                sourceInfo?.sourceCell,
+                cleanText,
+                sourceInfo
+            );
+    
+            window.dispatchEvent(
+                new CustomEvent('stj-cell-menu-branch-confirmed', {
+                    detail: draft,
+                })
+            );
         } finally {
             setTimeout(() => {
                 isApplyingBranchDraft = false;
