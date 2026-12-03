@@ -6,9 +6,11 @@
     const MENU_ID = 'stj_cell_context_menu';
     const STYLE_ID = 'stj-cell-context-menu-style';
     const CONFIRM_ID = 'stj_cell_delete_confirm_dialog';
+    const BRANCH_DIALOG_ID = 'stj_branch_input_dialog';
     const CENTER_GAP_PX = 100;
 
     let currentTargetCell = null;
+    let pendingBranchDraft = null;
 
     function isAnyCellModalOpen() {
         const cellModal = document.getElementById('stj_cell_modal');
@@ -26,244 +28,26 @@
         cleaned = cleaned.replace(/^プレビュー\s+/, '').trim();
         return cleaned ? `「${cleaned.slice(0, 60)}」` : 'このセル';
     }
-    
-    const BRANCH_DIALOG_ID = 'stj_branch_input_dialog';
-    let pendingBranchDraft = null;
-    
-    function getBranchSourceInfo(cell) {
-        const ds = cell?.dataset || {};
-        const kwInput = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
-        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '';
+
+    function extractCellIdentifiers(cell) {
+        if (!cell) return {};
+        const ds = cell.dataset || {};
+        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
         const cleanedLabel = String(rawText)
             .replace(/\s+/g, ' ')
             .trim()
             .replace(/^プレビュー\s+/, '')
             .trim();
-    
-        const lbeApi = window.LorebookExpansion || null;
-        const worldName =
-            (typeof lbeApi?.getChoicesWorldName === 'function' ? lbeApi.getChoicesWorldName() : null) ||
-            (typeof lbeApi?.getCurrentWorldName === 'function' ? lbeApi.getCurrentWorldName() : null) ||
-            ds.world ||
-            null;
-    
+
         return {
-            sourceCell: cell,
             uid: ds.uid || ds.entryUid || ds.entryId || null,
             comment: ds.comment || null,
-            keyword: ds.keyword || ds.cellKey || cleanedLabel || null,
-            sourceLabel: cleanedLabel || null,
-            worldName,
+            keyword: ds.keyword || ds.cellKey || null,
+            label: cleanedLabel || null,
         };
     }
-    
-    function storePendingBranchDraft(text, sourceInfo) {
-        const draft = {
-            text,
-            createdAt: Date.now(),
-            source: sourceInfo,
-        };
-        pendingBranchDraft = draft;
-        window.STJPendingBranchDraft = draft;
-    
-        // Lorebook_Expansion.js 側へ次段階（③）用のフック通知（現時点では保存のみ・他処理は未実行）
-        window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
-            detail: draft,
-        }));
-    }
-    
-    function openBranchInputDialog(cell) {
-        if (isAnyCellModalOpen()) return;
-    
-        const existing = document.getElementById(BRANCH_DIALOG_ID);
-        if (existing) existing.remove();
-    
-        const sourceInfo = getBranchSourceInfo(cell);
-    
-        const backdrop = document.createElement('div');
-        backdrop.id = BRANCH_DIALOG_ID;
-        backdrop.style.cssText = [
-            'position: fixed',
-            'inset: 0',
-            'z-index: 40000',
-            'display: flex',
-            'align-items: center',
-            'justify-content: center',
-            'background: rgba(0, 0, 0, 0.72)',
-            'padding: 16px',
-        ].join(';');
-    
-        const box = document.createElement('div');
-        box.style.cssText = [
-            'min-width: 360px',
-            'max-width: 620px',
-            'width: 100%',
-            'padding: 24px 28px',
-            'background: #1a202c',
-            'color: #ffffff',
-            'border: 2px solid #63b3ed',
-            'border-radius: 10px',
-            'box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85)',
-            'display: flex',
-            'flex-direction: column',
-            'gap: 14px',
-        ].join(';');
-    
-        const titleEl = document.createElement('div');
-        titleEl.textContent = '分岐テキスト入力';
-        titleEl.style.cssText = [
-            'font-size: calc(var(--exp-scale, 1) * 20px)',
-            'font-weight: 800',
-            'color: #ebf8ff',
-        ].join(';');
-    
-        const inputEl = document.createElement('input');
-        inputEl.type = 'text';
-        inputEl.placeholder = '分岐テキストを入力してください';
-        inputEl.value = pendingBranchDraft?.text || '';
-        inputEl.style.cssText = [
-            'width: 100%',
-            'box-sizing: border-box',
-            'padding: 10px 12px',
-            'font-size: calc(var(--exp-scale, 1) * 18px)',
-            'font-weight: 600',
-            'color: #ffffff',
-            'background: #2d3748',
-            'border: 2px solid #90cdf4',
-            'border-radius: 6px',
-            'outline: none',
-        ].join(';');
-    
-        const errorMsgEl = document.createElement('div');
-        errorMsgEl.style.cssText = [
-            'display: none',
-            'font-size: calc(var(--exp-scale, 1) * 15px)',
-            'font-weight: 800',
-            'color: #feb2b2',
-            'background: rgba(155, 44, 44, 0.35)',
-            'border: 1px solid #fc8181',
-            'border-radius: 6px',
-            'padding: 6px 10px',
-        ].join(';');
-    
-        const confirmTextEl = document.createElement('div');
-        confirmTextEl.textContent = 'このテキストで新規選択肢エントリを追加しますか？';
-        confirmTextEl.style.cssText = [
-            'font-size: calc(var(--exp-scale, 1) * 18px)',
-            'font-weight: 800',
-            'line-height: 1.4',
-            'color: #fff5f5',
-            'text-align: center',
-            'margin-top: 4px',
-        ].join(';');
-    
-        const btnRow = document.createElement('div');
-        btnRow.style.cssText = [
-            'display: flex',
-            'justify-content: center',
-            'gap: 16px',
-            'margin-top: 6px',
-        ].join(';');
-    
-        const yesBtn = document.createElement('button');
-        yesBtn.type = 'button';
-        yesBtn.textContent = 'はい';
-        yesBtn.style.cssText = [
-            'padding: 10px 28px',
-            'font-size: calc(var(--exp-scale, 1) * 18px)',
-            'font-weight: 900',
-            'background: #2b6cb0',
-            'color: #ffffff',
-            'border: 2px solid #90cdf4',
-            'border-radius: 6px',
-            'cursor: pointer',
-        ].join(';');
-    
-        const noBtn = document.createElement('button');
-        noBtn.type = 'button';
-        noBtn.textContent = 'いいえ';
-        noBtn.style.cssText = [
-            'padding: 10px 24px',
-            'font-size: calc(var(--exp-scale, 1) * 16px)',
-            'font-weight: 700',
-            'background: #4a5568',
-            'color: #edf2f7',
-            'border: 1px solid #a0aec0',
-            'border-radius: 6px',
-            'cursor: pointer',
-        ].join(';');
-    
-        const closeDialog = () => {
-            window.removeEventListener('keydown', onKeyDown, true);
-            backdrop.remove();
-        };
-    
-        const handleYes = () => {
-            const text = inputEl.value.trim();
-            if (!text) {
-                errorMsgEl.textContent = 'テキストが空白です';
-                errorMsgEl.style.display = 'block';
-                inputEl.focus();
-                return;
-            }
-    
-            errorMsgEl.style.display = 'none';
-            storePendingBranchDraft(text, sourceInfo);
-            closeDialog();
-        };
-    
-        const onKeyDown = (e) => {
-            if (e.key === 'Escape') {
-                e.preventDefault();
-                e.stopPropagation();
-                closeDialog();
-            } else if (e.key === 'Enter' && document.activeElement === inputEl) {
-                e.preventDefault();
-                e.stopPropagation();
-                handleYes();
-            }
-        };
-    
-        inputEl.addEventListener('input', () => {
-            if (errorMsgEl.style.display !== 'none' && inputEl.value.trim()) {
-                errorMsgEl.style.display = 'none';
-            }
-        });
-    
-        yesBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            handleYes();
-        });
-    
-        noBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            closeDialog();
-        });
-    
-        backdrop.addEventListener('pointerdown', (e) => {
-            if (e.target === backdrop) {
-                e.stopPropagation();
-                closeDialog();
-            }
-        });
-    
-        window.addEventListener('keydown', onKeyDown, true);
-    
-        btnRow.appendChild(yesBtn);
-        btnRow.appendChild(noBtn);
-        box.appendChild(titleEl);
-        box.appendChild(inputEl);
-        box.appendChild(errorMsgEl);
-        box.appendChild(confirmTextEl);
-        box.appendChild(btnRow);
-        backdrop.appendChild(box);
-        document.body.appendChild(backdrop);
-    
-        inputEl.focus();
-    }
-    
+
     function showDeleteConfirmDialog(label) {
         return new Promise((resolve) => {
             const existing = document.getElementById(CONFIRM_ID);
@@ -403,133 +187,351 @@
             yesBtn.focus();
         });
     }
-    
-    function extractCellIdentifiers(cell) {
-        if (!cell) return {};
-        const ds = cell.dataset || {};
-        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
-        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '';
-        const cleanedLabel = String(rawText)
-            .replace(/\s+/g, ' ')
-            .trim()
-            .replace(/^プレビュー\s+/, '')
-            .trim();
-    
-        return {
-            uid: ds.uid || ds.entryUid || ds.entryId || null,
-            comment: ds.comment || null,
-            keyword: ds.keyword || ds.cellKey || null,
-            label: cleanedLabel || null,
-        };
-    }
-    
-    async function removeEntryFromWorldInfoData(identifiers, cell) {
-        const ctx = typeof window.SillyTavern?.getContext === 'function'
-            ? window.SillyTavern.getContext()
-            : null;
-    
-        const worldInfoGlobal = window.world_info || ctx?.worldInfo || null;
-        const saveFn = typeof window.saveWorldInfo === 'function'
-            ? window.saveWorldInfo
-            : (typeof ctx?.saveWorldInfo === 'function' ? ctx.saveWorldInfo : null);
-    
-        // 1. stj_editor.js 側で公開されている直接削除関数があれば優先利用
-        if (typeof window.STJDeleteCellDirectly === 'function') {
-            const handled = await window.STJDeleteCellDirectly(cell, identifiers);
-            if (handled !== false) return true;
-        }
-    
-        // 2. カスタムイベントで stj_editor.js 側にデータ削除を委譲
-        const event = new CustomEvent('stj-cell-menu-delete', {
-            detail: { cell, identifiers, direct: true },
-            cancelable: true,
-        });
-        const notCanceled = window.dispatchEvent(event);
-        if (!notCanceled) {
-            return true;
-        }
-    
-        // 3. world_info オブジェクト（lorebooks / entries）から該当エントリを検索して削除・保存
-        if (!worldInfoGlobal) return false;
-    
-        const books = [];
-        if (Array.isArray(worldInfoGlobal.lorebooks)) {
-            for (const lb of worldInfoGlobal.lorebooks) {
-                if (lb && typeof lb === 'object') books.push(lb);
-            }
-        }
-        if (worldInfoGlobal.entries && typeof worldInfoGlobal.entries === 'object') {
-            books.push(worldInfoGlobal);
-        }
-    
-        let deletedAny = false;
-        const targetBookName = cell?.dataset?.book || cell?.dataset?.world || null;
-    
-        for (const book of books) {
-            if (targetBookName && book.name && book.name !== targetBookName) continue;
-            if (!book.entries || typeof book.entries !== 'object') continue;
-    
-            const entriesList = Array.isArray(book.entries)
-                ? book.entries.map((entry, idx) => [String(idx), entry])
-                : Object.entries(book.entries);
-    
-            for (const [key, entry] of entriesList) {
-                if (!entry || typeof entry !== 'object') continue;
-    
-                const entryUid = entry.uid != null ? String(entry.uid) : null;
-                const entryComment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                const entryKeys = Array.isArray(entry.key)
-                    ? entry.key.map((k) => String(k).trim())
-                    : (typeof entry.key === 'string' ? entry.key.split(',').map((k) => k.trim()) : []);
-    
-                const matched =
-                    (identifiers.uid && (entryUid === String(identifiers.uid) || String(key) === String(identifiers.uid))) ||
-                    (identifiers.comment && entryComment === String(identifiers.comment).trim()) ||
-                    (identifiers.keyword && entryKeys.includes(String(identifiers.keyword).trim())) ||
-                    (identifiers.label && (entryComment === identifiers.label || entryKeys.includes(identifiers.label)));
-    
-                if (matched) {
-                    if (Array.isArray(book.entries)) {
-                        const idxNum = Number(key);
-                        if (Number.isInteger(idxNum) && idxNum >= 0) {
-                            book.entries.splice(idxNum, 1);
-                        }
-                    } else {
-                        delete book.entries[key];
-                    }
-                    deletedAny = true;
-                }
-            }
-    
-            if (deletedAny && typeof saveFn === 'function' && book.name) {
-                await saveFn(book.name, book, true);
-            }
-        }
-    
-        return deletedAny;
-    }
-    
+
     async function deleteCellDirectly(cell) {
         if (!cell) return false;
         if (isAnyCellModalOpen()) return false;
-    
+
         const label = getCellLabelForConfirm(cell);
         const confirmed = await showDeleteConfirmDialog(label);
         if (!confirmed) return false;
-    
+
         const identifiers = extractCellIdentifiers(cell);
-    
+
         if (typeof window.STJDeleteCellDirectly === 'function') {
             await window.STJDeleteCellDirectly(cell, identifiers);
         }
-    
+
         if (cell.parentElement) {
             const parentContainer = cell.parentElement;
             cell.remove();
             parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
         }
-    
+
         return true;
+    }
+
+    function getBranchSourceInfo(cell) {
+        const ds = cell?.dataset || {};
+        const kwInput = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '';
+        const cleanedLabel = String(rawText)
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^プレビュー\s+/, '')
+            .trim();
+
+        const lbeApi = window.LorebookExpansion || null;
+        const worldName =
+            (typeof lbeApi?.getChoicesWorldName === 'function' ? lbeApi.getChoicesWorldName() : null) ||
+            (typeof lbeApi?.getCurrentWorldName === 'function' ? lbeApi.getCurrentWorldName() : null) ||
+            ds.world ||
+            null;
+
+        return {
+            sourceCell: cell,
+            uid: ds.uid || ds.entryUid || ds.entryId || null,
+            comment: ds.comment || null,
+            keyword: ds.keyword || ds.cellKey || cleanedLabel || null,
+            sourceLabel: cleanedLabel || null,
+            worldName,
+        };
+    }
+
+    function findChoiceAddButtonForCell(cell) {
+        if (!cell) return null;
+
+        // 1. セル要素内または近傍の .lbe-section から .lbe-choice-add を探す
+        const directInCell = cell.querySelector('.lbe-choice-add');
+        if (directInCell) return directInCell;
+
+        // 2. セルの uid / comment / keyword から対応する .world_entry を特定して探す
+        const ds = cell.dataset || {};
+        const uid = ds.uid || ds.entryUid || ds.entryId || null;
+        const comment = ds.comment || null;
+        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
+        const label = String(kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .replace(/^プレビュー\s+/, '')
+            .trim();
+
+        const entries = Array.from(document.querySelectorAll(
+            '#stj_cell_modal_entry_host .world_entry, #world_popup .world_entry, .world_entry'
+        ));
+
+        for (const entryEl of entries) {
+            const entryUid = entryEl.getAttribute('uid') || entryEl.dataset?.uid || null;
+            const commentInput = entryEl.querySelector('textarea[name="comment"], input[name="comment"]');
+            const keyInput = entryEl.querySelector('textarea[name="key"], input[name="key"]');
+            const commentVal = (commentInput?.value || '').trim();
+            const keyVal = (keyInput?.value || '').trim();
+
+            const matched =
+                (uid && entryUid && String(entryUid) === String(uid)) ||
+                (comment && commentVal === comment.trim()) ||
+                (label && (commentVal === label || keyVal.split(',').map((s) => s.trim()).includes(label)));
+
+            if (matched) {
+                const btn = entryEl.querySelector('.lbe-choice-add');
+                if (btn) return btn;
+            }
+        }
+
+        // 3. フォールバックとして表示中／最初の .lbe-choice-add を返す
+        const allBtns = Array.from(document.querySelectorAll('.lbe-choice-add'));
+        for (const btn of allBtns) {
+            const rect = btn.getBoundingClientRect();
+            const cs = window.getComputedStyle(btn);
+            if (rect.width > 0 && rect.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden') {
+                return btn;
+            }
+        }
+        return allBtns[0] || null;
+    }
+
+    function triggerChoiceAddForCell(cell, text) {
+        const btn = findChoiceAddButtonForCell(cell);
+        if (!btn) {
+            console.warn('[STJ Cell Menu] .lbe-choice-add ボタンが見つかりません');
+            return false;
+        }
+
+        try {
+            btn.focus({ preventScroll: true });
+        } catch (_) { /* ignore */ }
+
+        try {
+            btn.click();
+        } catch (_) { /* ignore */ }
+
+        if (window.$) {
+            try {
+                window.$(btn).trigger('click');
+            } catch (_) { /* ignore */ }
+        }
+
+        // 追加された最新の選択肢入力欄にテキストを反映
+        setTimeout(() => {
+            const scope = btn.closest('.lbe-choices-editor, .lbe-section, .world_entry') || document;
+            const inputs = Array.from(scope.querySelectorAll('.lbe-choice-input'));
+            const lastInput = inputs[inputs.length - 1];
+            if (lastInput && !lastInput.value) {
+                lastInput.value = text;
+                lastInput.dispatchEvent(new Event('input', { bubbles: true }));
+                lastInput.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }, 30);
+
+        return true;
+    }
+
+    function storePendingBranchDraft(text, sourceInfo) {
+        const draft = {
+            text,
+            createdAt: Date.now(),
+            source: sourceInfo,
+        };
+        pendingBranchDraft = draft;
+        window.STJPendingBranchDraft = draft;
+
+        triggerChoiceAddForCell(sourceInfo?.sourceCell, text);
+
+        window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
+            detail: draft,
+        }));
+    }
+
+    function openBranchInputDialog(cell) {
+        if (isAnyCellModalOpen()) return;
+
+        const existing = document.getElementById(BRANCH_DIALOG_ID);
+        if (existing) existing.remove();
+
+        const sourceInfo = getBranchSourceInfo(cell);
+
+        const backdrop = document.createElement('div');
+        backdrop.id = BRANCH_DIALOG_ID;
+        backdrop.style.cssText = [
+            'position: fixed',
+            'inset: 0',
+            'z-index: 40000',
+            'display: flex',
+            'align-items: center',
+            'justify-content: center',
+            'background: rgba(0, 0, 0, 0.72)',
+            'padding: 16px',
+        ].join(';');
+
+        const box = document.createElement('div');
+        box.style.cssText = [
+            'min-width: 360px',
+            'max-width: 620px',
+            'width: 100%',
+            'padding: 24px 28px',
+            'background: #1a202c',
+            'color: #ffffff',
+            'border: 2px solid #63b3ed',
+            'border-radius: 10px',
+            'box-shadow: 0 16px 48px rgba(0, 0, 0, 0.85)',
+            'display: flex',
+            'flex-direction: column',
+            'gap: 14px',
+        ].join(';');
+
+        const titleEl = document.createElement('div');
+        titleEl.textContent = '分岐テキスト入力';
+        titleEl.style.cssText = [
+            'font-size: calc(var(--exp-scale, 1) * 20px)',
+            'font-weight: 800',
+            'color: #ebf8ff',
+        ].join(';');
+
+        const inputEl = document.createElement('input');
+        inputEl.type = 'text';
+        inputEl.placeholder = '分岐テキストを入力してください';
+        inputEl.value = '';
+        inputEl.style.cssText = [
+            'width: 100%',
+            'box-sizing: border-box',
+            'padding: 10px 12px',
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 600',
+            'color: #ffffff',
+            'background: #2d3748',
+            'border: 2px solid #90cdf4',
+            'border-radius: 6px',
+            'outline: none',
+        ].join(';');
+
+        const errorMsgEl = document.createElement('div');
+        errorMsgEl.style.cssText = [
+            'display: none',
+            'font-size: calc(var(--exp-scale, 1) * 15px)',
+            'font-weight: 800',
+            'color: #feb2b2',
+            'background: rgba(155, 44, 44, 0.35)',
+            'border: 1px solid #fc8181',
+            'border-radius: 6px',
+            'padding: 6px 10px',
+        ].join(';');
+
+        const confirmTextEl = document.createElement('div');
+        confirmTextEl.textContent = 'このテキストで新規選択肢エントリを追加しますか？';
+        confirmTextEl.style.cssText = [
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 800',
+            'line-height: 1.4',
+            'color: #fff5f5',
+            'text-align: center',
+            'margin-top: 4px',
+        ].join(';');
+
+        const btnRow = document.createElement('div');
+        btnRow.style.cssText = [
+            'display: flex',
+            'justify-content: center',
+            'gap: 16px',
+            'margin-top: 6px',
+        ].join(';');
+
+        const yesBtn = document.createElement('button');
+        yesBtn.type = 'button';
+        yesBtn.textContent = 'はい';
+        yesBtn.style.cssText = [
+            'padding: 10px 28px',
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 900',
+            'background: #2b6cb0',
+            'color: #ffffff',
+            'border: 2px solid #90cdf4',
+            'border-radius: 6px',
+            'cursor: pointer',
+        ].join(';');
+
+        const noBtn = document.createElement('button');
+        noBtn.type = 'button';
+        noBtn.textContent = 'いいえ';
+        noBtn.style.cssText = [
+            'padding: 10px 24px',
+            'font-size: calc(var(--exp-scale, 1) * 16px)',
+            'font-weight: 700',
+            'background: #4a5568',
+            'color: #edf2f7',
+            'border: 1px solid #a0aec0',
+            'border-radius: 6px',
+            'cursor: pointer',
+        ].join(';');
+
+        const closeDialog = () => {
+            window.removeEventListener('keydown', onKeyDown, true);
+            backdrop.remove();
+        };
+
+        const handleYes = () => {
+            const text = inputEl.value.trim();
+            if (!text) {
+                errorMsgEl.textContent = 'テキストが空白です';
+                errorMsgEl.style.display = 'block';
+                inputEl.focus();
+                return;
+            }
+
+            errorMsgEl.style.display = 'none';
+            storePendingBranchDraft(text, sourceInfo);
+            closeDialog();
+        };
+
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeDialog();
+            } else if (e.key === 'Enter' && document.activeElement === inputEl) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleYes();
+            }
+        };
+
+        inputEl.addEventListener('input', () => {
+            if (errorMsgEl.style.display !== 'none' && inputEl.value.trim()) {
+                errorMsgEl.style.display = 'none';
+            }
+        });
+
+        yesBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            handleYes();
+        });
+
+        noBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            closeDialog();
+        });
+
+        backdrop.addEventListener('pointerdown', (e) => {
+            if (e.target === backdrop) {
+                e.stopPropagation();
+                closeDialog();
+            }
+        });
+
+        window.addEventListener('keydown', onKeyDown, true);
+
+        btnRow.appendChild(yesBtn);
+        btnRow.appendChild(noBtn);
+        box.appendChild(titleEl);
+        box.appendChild(inputEl);
+        box.appendChild(errorMsgEl);
+        box.appendChild(confirmTextEl);
+        box.appendChild(btnRow);
+        backdrop.appendChild(box);
+        document.body.appendChild(backdrop);
+
+        inputEl.focus();
     }
 
     function injectMenuStyles() {
