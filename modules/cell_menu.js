@@ -8,9 +8,97 @@
     const CONFIRM_ID = 'stj_cell_delete_confirm_dialog';
     const BRANCH_DIALOG_ID = 'stj_branch_input_dialog';
     const CENTER_GAP_PX = 100;
+    const PENDING_NEW_ENTRY_NAME_TTL_MS = 5000;
 
     let currentTargetCell = null;
     let pendingBranchDraft = null;
+    let pendingNewEntryNameTimer = null;
+
+    function setPendingNewEntryName(rawName) {
+        const cleaned = String(rawName ?? '').trim();
+        if (pendingNewEntryNameTimer) {
+            clearTimeout(pendingNewEntryNameTimer);
+            pendingNewEntryNameTimer = null;
+        }
+        if (!cleaned) {
+            window.__stjPendingNewEntryName = '';
+            return;
+        }
+        window.__stjPendingNewEntryName = cleaned;
+        pendingNewEntryNameTimer = setTimeout(() => {
+            if (window.__stjPendingNewEntryName === cleaned) {
+                window.__stjPendingNewEntryName = '';
+            }
+            pendingNewEntryNameTimer = null;
+        }, PENDING_NEW_ENTRY_NAME_TTL_MS);
+    }
+
+    function clearPendingNewEntryName() {
+        if (pendingNewEntryNameTimer) {
+            clearTimeout(pendingNewEntryNameTimer);
+            pendingNewEntryNameTimer = null;
+        }
+        window.__stjPendingNewEntryName = '';
+    }
+
+    function applyNameAndKeyToNewEntry(worldName, uid, entryEl, rawName) {
+        const name = String(rawName ?? '').trim();
+        if (!name) return false;
+
+        const keyArr = name.split(',').map((s) => s.trim()).filter(Boolean);
+        const resolvedWorld =
+            worldName ||
+            window.LorebookExpansion?.getChoicesWorldName?.() ||
+            window.LorebookExpansion?.getCurrentWorldName?.() ||
+            null;
+
+        const wiCandidates = [
+            window.SillyTavern?.getContext?.()?.world_info,
+            window.world_info,
+        ].filter(Boolean);
+
+        for (const wi of wiCandidates) {
+            if (!resolvedWorld || !wi[resolvedWorld]?.entries) continue;
+            const entries = wi[resolvedWorld].entries;
+            const target =
+                (uid !== null && uid !== undefined && uid !== ''
+                    ? (entries[uid] ||
+                        entries[Number(uid)] ||
+                        Object.values(entries).find((e) => e && String(e.uid) === String(uid)))
+                    : null) || null;
+
+            if (target && typeof target === 'object') {
+                target.comment = name;
+                target.key = keyArr;
+            }
+        }
+
+        const resolvedEntryEl =
+            entryEl ||
+            (uid !== null && uid !== undefined && uid !== ''
+                ? document.querySelector(`.world_entry[uid="${CSS.escape(String(uid))}"]`)
+                : null);
+
+        if (resolvedEntryEl) {
+            const commentEl = resolvedEntryEl.querySelector('textarea[name="comment"], input[name="comment"]');
+            if (commentEl) {
+                commentEl.value = name;
+                commentEl.dispatchEvent(new Event('input', { bubbles: true }));
+                commentEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+
+            const keyEl = resolvedEntryEl.querySelector('textarea[name="key"], input[name="key"]');
+            if (keyEl) {
+                keyEl.value = name;
+                keyEl.dispatchEvent(new Event('input', { bubbles: true }));
+                keyEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+
+        return true;
+    }
+
+    window.STJApplyNameAndKeyToNewEntry = applyNameAndKeyToNewEntry;
 
     function isAnyCellModalOpen() {
         const cellModal = document.getElementById('stj_cell_modal');
@@ -259,7 +347,6 @@
     function findChoiceAddButtonForCell(cell, sourceInfo) {
         const keys = getCellSearchKeys(cell, sourceInfo);
 
-        // 1. 現在の DOM 上にある対象セル（最新参照）から直接探す
         const liveCells = Array.from(document.querySelectorAll(
             '.stj-keyword-item, .stj-standalone-cell-item, .stj-special-item'
         ));
@@ -285,7 +372,6 @@
             if (insideBtn) return insideBtn;
         }
 
-        // 2. 対応する .world_entry から .lbe-choice-add を探す
         const entries = Array.from(document.querySelectorAll(
             '#stj_cell_modal_entry_host .world_entry, #stj_cell_modal .world_entry, #world_popup .world_entry, .world_entry'
         ));
@@ -305,7 +391,6 @@
             }
         }
 
-        // 3. 画面上に存在する .lbe-choice-add を返す
         const allBtns = Array.from(document.querySelectorAll('.lbe-choice-add'));
         for (const btn of allBtns) {
             const rect = btn.getBoundingClientRect();
@@ -370,31 +455,6 @@
         return true;
     }
 
-    async function createEmptyLorebookEntry(sourceInfo) {
-        if (window.__stjCreatingNewEntry) {
-            return false;
-        }
-    
-        const popupNewBtn = document.getElementById('world_popup_new');
-        if (popupNewBtn && typeof popupNewBtn.click === 'function') {
-            window.__stjCreatingNewEntry = true;
-            try {
-                popupNewBtn.click();
-                return true;
-            } finally {
-                setTimeout(() => {
-                    window.__stjCreatingNewEntry = false;
-                }, 500);
-            }
-        }
-    
-        if (typeof window.STJCreateEmptyWorldEntry === 'function') {
-            return await window.STJCreateEmptyWorldEntry(sourceInfo);
-        }
-    
-        return false;
-    }
-
     function resolveCellUidAndMeta(cell) {
         const ds = cell?.dataset || {};
         const uidAttr =
@@ -408,7 +468,7 @@
             cell?.closest?.('[uid], [data-uid], [data-entry-uid]')?.getAttribute?.('data-uid') ||
             cell?.closest?.('[uid], [data-uid], [data-entry-uid]')?.getAttribute?.('data-entry-uid') ||
             null;
-    
+
         const kwInput = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
         const rawText = kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '';
         const cleanedLabel = String(rawText)
@@ -416,7 +476,7 @@
             .trim()
             .replace(/^プレビュー\s+/, '')
             .trim();
-    
+
         return {
             uid: uidAttr ? String(uidAttr).trim() : null,
             comment: ds.comment || null,
@@ -424,7 +484,32 @@
             label: cleanedLabel || null,
         };
     }
-    
+
+    async function createEmptyLorebookEntry(sourceInfo) {
+        if (window.__stjCreatingNewEntry) {
+            return false;
+        }
+
+        const popupNewBtn = document.getElementById('world_popup_new');
+        if (popupNewBtn && typeof popupNewBtn.click === 'function') {
+            window.__stjCreatingNewEntry = true;
+            try {
+                popupNewBtn.click();
+                return true;
+            } finally {
+                setTimeout(() => {
+                    window.__stjCreatingNewEntry = false;
+                }, 500);
+            }
+        }
+
+        if (typeof window.STJCreateEmptyWorldEntry === 'function') {
+            return await window.STJCreateEmptyWorldEntry(sourceInfo);
+        }
+
+        return false;
+    }
+
     let isApplyingBranchDraft = false;
 
     async function appendChoiceToLorebookData(text, sourceInfo) {
@@ -433,37 +518,37 @@
             console.warn('[STJ Branch] window.LorebookExpansion が利用できません');
             return false;
         }
-    
+
         const meta = resolveCellUidAndMeta(sourceInfo?.sourceCell);
         const worldName =
             sourceInfo?.worldName ||
             (typeof lbe.getChoicesWorldName === 'function' ? lbe.getChoicesWorldName() : null) ||
             (typeof lbe.getCurrentWorldName === 'function' ? lbe.getCurrentWorldName() : null);
-    
+
         const uid = sourceInfo?.uid ?? meta.uid;
         if (!worldName || uid === null || uid === undefined || uid === '') {
             console.warn('[STJ Branch] worldName または uid が特定できません:', { worldName, uid, meta });
             return false;
         }
-    
+
         const entryObj = sourceInfo?.entry || {
             uid: /^\d+$/.test(String(uid)) ? Number(uid) : uid,
             comment: sourceInfo?.comment || meta.comment || meta.label || '',
             key: (sourceInfo?.keyword || meta.keyword) ? [sourceInfo?.keyword || meta.keyword] : [],
             keys: (sourceInfo?.keyword || meta.keyword) ? [sourceInfo?.keyword || meta.keyword] : [],
         };
-    
+
         const currentData = lbe.getDataFor(worldName, uid, entryObj) || {};
         const nextChoices = Array.isArray(currentData.choices) ? [...currentData.choices] : [];
         const cleanText = String(text ?? '').trim();
         if (!cleanText) return false;
         nextChoices.push(cleanText);
-    
+
         lbe.setDataFor(worldName, uid, entryObj, {
             ...currentData,
             choices: nextChoices,
         });
-    
+
         if (typeof lbe.saveSettings === 'function') {
             await Promise.resolve(lbe.saveSettings()).catch(() => {});
         } else if (typeof window.SillyTavern?.getContext === 'function') {
@@ -472,11 +557,11 @@
                 ctx.saveSettingsDebounced();
             }
         }
-    
+
         if (typeof lbe.clearWorldInfoEntriesCache === 'function') {
             lbe.clearWorldInfoEntriesCache(worldName);
         }
-    
+
         return true;
     }
 
@@ -488,19 +573,20 @@
         isApplyingBranchDraft = true;
 
         try {
+            const cleanText = String(text ?? '').trim();
+            setPendingNewEntryName(cleanText);
+
             const draft = {
-                text,
+                text: cleanText,
                 createdAt: Date.now(),
                 source: sourceInfo,
             };
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
 
-            // 1. 対象セルのエントリへ選択肢を追加（DOMボタンがある場合はそちらも同期）
-            await appendChoiceToLorebookData(text, sourceInfo);
-            triggerChoiceAddForCell(sourceInfo?.sourceCell, text, sourceInfo);
+            await appendChoiceToLorebookData(cleanText, sourceInfo);
+            triggerChoiceAddForCell(sourceInfo?.sourceCell, cleanText, sourceInfo);
 
-            // 2. 新規エントリ作成（1回のみ）
             await createEmptyLorebookEntry(sourceInfo);
 
             window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
@@ -901,5 +987,8 @@
         show: showMenuAt,
         hide: hideMenu,
         getTargetCell: () => currentTargetCell,
+        setPendingNewEntryName,
+        clearPendingNewEntryName,
+        applyNameAndKeyToNewEntry,
     };
 })();
