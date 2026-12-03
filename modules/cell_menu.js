@@ -687,7 +687,9 @@
                     (entry) => String(entry?.uid ?? '')
                 )
             );
-    
+
+            await forceSyncStWorldInfoCache(worldName);
+            await wait(300);
             popupNewBtn.click();
     
             const createdUid = await waitForCreatedEntryUid(
@@ -773,52 +775,165 @@
         return null;
     }
 
-    async function renameCreatedEntry(worldName, uid, branchText) {
-        const entries = await fetchWorldInfoEntries(worldName);
-    
-        if (!entries) {
-            console.warn('[STJ Branch] 名前変更用ロアブック取得に失敗しました');
-            return false;
-        }
-    
-        let targetKey = null;
-        let targetEntry = null;
-    
-        for (const [key, entry] of Object.entries(entries)) {
-            if (String(entry?.uid ?? '') === String(uid)) {
-                targetKey = key;
-                targetEntry = entry;
-                break;
+    async function forceSyncStWorldInfoCache(worldName) {
+        try {
+            if (typeof window.STJEditor?.forceSyncCache === 'function') {
+                await window.STJEditor.forceSyncCache(worldName);
             }
-        }
     
-        if (!targetEntry) {
-            console.warn('[STJ Branch] 名前変更対象エントリが見つかりません:', uid);
+            const ctx = window.SillyTavern?.getContext?.();
+    
+            if (ctx?.eventSource && ctx?.eventTypes?.WORLDINFO_UPDATED) {
+                ctx.eventSource.emit(
+                    ctx.eventTypes.WORLDINFO_UPDATED,
+                    worldName,
+                    null
+                );
+            }
+    
+            window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
+    
+            return true;
+        } catch (error) {
+            console.warn('[STJ Branch] ST キャッシュ同期エラー:', error);
             return false;
         }
-    
-        targetEntry.comment = branchText;
-        targetEntry.key = branchText
-            .split(',')
-            .map((part) => part.trim())
-            .filter(Boolean);
-    
-        const saved = await saveWorldInfoEntries(worldName, entries);
-    
-        if (!saved) {
-            console.warn('[STJ Branch] 名前変更の保存に失敗しました');
-            return false;
-        }
-    
-        window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
-    
-        console.log(
-            `[STJ Branch] 新規エントリ名を適用: uid=${uid}, name="${branchText}"`
-        );
-    
-        return true;
     }
-
+    
+    async function waitForEntryName(worldName, uid, expectedName, timeoutMs = 3000) {
+        const startedAt = Date.now();
+    
+        while (Date.now() - startedAt < timeoutMs) {
+            const entries = await fetchWorldInfoEntries(worldName);
+            const entry = Object.values(entries || {}).find(
+                (item) => String(item?.uid ?? '') === String(uid)
+            );
+    
+            if (
+                entry &&
+                String(entry.comment ?? '').trim() === expectedName &&
+                (entry.key || []).some(
+                    (key) => String(key ?? '').trim() === expectedName
+                )
+            ) {
+                return true;
+            }
+    
+            await wait(200);
+        }
+    
+        return false;
+    }
+    
+    function scheduleBranchNameGuard(worldName, uid, expectedName) {
+        const delays = [300, 1000, 2000];
+    
+        for (const delay of delays) {
+            setTimeout(async () => {
+                try {
+                    const entries = await fetchWorldInfoEntries(worldName);
+                    const entry = Object.values(entries || {}).find(
+                        (item) => String(item?.uid ?? '') === String(uid)
+                    );
+    
+                    if (!entry) return;
+    
+                    const currentName = String(entry.comment ?? '').trim();
+    
+                    if (currentName === expectedName) {
+                        return;
+                    }
+    
+                    console.warn(
+                        `[STJ Branch] エントリ名が ${currentName} へ戻ったため再適用します: uid=${uid}`
+                    );
+    
+                    entry.comment = expectedName;
+                    entry.key = expectedName
+                        .split(',')
+                        .map((part) => part.trim())
+                        .filter(Boolean);
+    
+                    await saveWorldInfoEntries(worldName, entries);
+                    await forceSyncStWorldInfoCache(worldName);
+                } catch (error) {
+                    console.warn('[STJ Branch] 名前ガードエラー:', error);
+                }
+            }, delay);
+        }
+    }
+    
+    async function renameCreatedEntry(worldName, uid, branchText) {
+        if (!worldName || !uid || !branchText) {
+            return false;
+        }
+    
+        const expectedName = String(branchText).trim();
+    
+        for (let attempt = 1; attempt <= 5; attempt++) {
+            const entries = await fetchWorldInfoEntries(worldName);
+    
+            if (!entries) {
+                console.warn('[STJ Branch] 名前変更用ロアブック取得に失敗しました');
+                await wait(400);
+                continue;
+            }
+    
+            let targetKey = null;
+            let targetEntry = null;
+    
+            for (const [key, entry] of Object.entries(entries)) {
+                if (String(entry?.uid ?? '') === String(uid)) {
+                    targetKey = key;
+                    targetEntry = entry;
+                    break;
+                }
+            }
+    
+            if (!targetEntry) {
+                console.warn('[STJ Branch] 名前変更対象エントリが見つかりません:', uid);
+                await wait(400);
+                continue;
+            }
+    
+            targetEntry.comment = expectedName;
+            targetEntry.key = expectedName
+                .split(',')
+                .map((part) => part.trim())
+                .filter(Boolean);
+    
+            const saved = await saveWorldInfoEntries(worldName, entries);
+    
+            if (!saved) {
+                console.warn('[STJ Branch] 名前変更の保存に失敗しました');
+                await wait(400);
+                continue;
+            }
+    
+            await forceSyncStWorldInfoCache(worldName);
+    
+            const verified = await waitForEntryName(worldName, uid, expectedName, 3000);
+    
+            if (verified) {
+                console.log(
+                    `[STJ Branch] 新規エントリ名を適用: uid=${uid}, name="${expectedName}"`
+                );
+    
+                scheduleBranchNameGuard(worldName, uid, expectedName);
+    
+                return true;
+            }
+    
+            console.warn(
+                `[STJ Branch] 名前変更が反映されませんでした (${attempt}/5): uid=${uid}`
+            );
+    
+            await wait(500);
+        }
+    
+        return false;
+    }
+    
     async function saveWorldInfoEntries(worldName, entries) {
         const ctx = window.SillyTavern?.getContext?.();
         const headers =
@@ -1400,6 +1515,34 @@
             }
     
             console.log('[STJ Branch] JSON editor refreshed after branch creation');
+
+            for (const delay of [500, 1500, 2500]) {
+                setTimeout(async () => {
+                    try {
+                        await forceSyncStWorldInfoCache(worldName);
+            
+                        const charName =
+                            document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
+                            window.STJEditor?.detectCharacterNameFromDOM?.() ||
+                            null;
+            
+                        if (charName && typeof window.STJEditor?.syncEditorWithLatestLorebook === 'function') {
+                            await window.STJEditor.syncEditorWithLatestLorebook(charName);
+                        }
+            
+                        if (typeof window.STJEditor?.runLiveTest === 'function') {
+                            window.STJEditor.runLiveTest();
+                        }
+            
+                        if (typeof window.STJEditor?.stjScheduleTreeLayout === 'function') {
+                            window.STJEditor.stjScheduleTreeLayout();
+                        }
+                    } catch (error) {
+                        console.warn('[STJ Branch] 遅延 editor refresh error:', error);
+                    }
+                }, delay);
+            }
+            
             return true;
         } catch (error) {
             console.warn('[STJ Branch] JSON editor refresh failed:', error);
