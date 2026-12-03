@@ -290,7 +290,7 @@
         return allBtns[0] || null;
     }
 
-    function triggerChoiceAddForCell(cell, text) {
+    function triggerChoiceAddForCell(cell) {
         const btn = findChoiceAddButtonForCell(cell);
         if (!btn) {
             console.warn('[STJ Cell Menu] .lbe-choice-add ボタンが見つかりません');
@@ -311,18 +311,6 @@
             } catch (_) { /* ignore */ }
         }
 
-        // 追加された最新の選択肢入力欄にテキストを反映
-        setTimeout(() => {
-            const scope = btn.closest('.lbe-choices-editor, .lbe-section, .world_entry') || document;
-            const inputs = Array.from(scope.querySelectorAll('.lbe-choice-input'));
-            const lastInput = inputs[inputs.length - 1];
-            if (lastInput && !lastInput.value) {
-                lastInput.value = text;
-                lastInput.dispatchEvent(new Event('input', { bubbles: true }));
-                lastInput.dispatchEvent(new Event('change', { bubbles: true }));
-            }
-        }, 30);
-
         return true;
     }
 
@@ -335,7 +323,7 @@
         pendingBranchDraft = draft;
         window.STJPendingBranchDraft = draft;
 
-        triggerChoiceAddForCell(sourceInfo?.sourceCell, text);
+        triggerChoiceAddForCell(sourceInfo?.sourceCell);
 
         window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
             detail: draft,
