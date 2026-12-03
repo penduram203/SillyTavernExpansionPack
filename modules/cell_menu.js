@@ -292,21 +292,11 @@
 
     let choiceAddCallSeq = 0;
 
-    function triggerChoiceAddForCell(cell) {
+    function triggerChoiceAddForCell(cell, text) {
         const callId = ++choiceAddCallSeq;
         const btn = findChoiceAddButtonForCell(cell);
         const editor = btn?.closest('.lbe-choices-editor') || null;
         const beforeInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
-
-        console.log(`[STJ Branch Debug #${callId}] triggerChoiceAddForCell start`, {
-            hasCell: Boolean(cell),
-            cellClass: cell?.className || null,
-            foundBtn: Boolean(btn),
-            btnClass: btn?.className || null,
-            beforeChoiceInputs: beforeInputs,
-            hasJQuery: Boolean(window.$),
-            stack: new Error().stack?.split('\n').slice(1, 5).map(s => s.trim()),
-        });
 
         if (!btn) {
             console.warn(`[STJ Branch Debug #${callId}] .lbe-choice-add ボタンが見つかりません`);
@@ -315,35 +305,33 @@
 
         try {
             btn.focus({ preventScroll: true });
-        } catch (err) {
-            console.warn(`[STJ Branch Debug #${callId}] focus error:`, err);
-        }
+        } catch (_) { /* ignore */ }
 
-        // まずはネイティブ click() のみ実行（jQuery trigger('click') との二重発火を防止）
         try {
             btn.click();
-            console.log(`[STJ Branch Debug #${callId}] btn.click() dispatched`);
         } catch (err) {
             console.warn(`[STJ Branch Debug #${callId}] btn.click() error:`, err);
+            return false;
         }
 
-        requestAnimationFrame(() => {
-            const afterRafInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
-            console.log(`[STJ Branch Debug #${callId}] after RAF choiceInputs:`, {
-                before: beforeInputs,
-                after: afterRafInputs,
-                diff: beforeInputs >= 0 && afterRafInputs >= 0 ? afterRafInputs - beforeInputs : null,
-            });
-        });
+        const applyTextToNewChoice = () => {
+            const scope = editor || btn.closest('.lbe-section, .world_entry') || document;
+            const inputs = Array.from(scope.querySelectorAll('.lbe-choice-input'));
+            const targetInput = inputs[inputs.length - 1];
+            if (!targetInput) return false;
 
-        setTimeout(() => {
-            const afterTimeoutInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
-            console.log(`[STJ Branch Debug #${callId}] after 100ms choiceInputs:`, {
-                before: beforeInputs,
-                after: afterTimeoutInputs,
-                diff: beforeInputs >= 0 && afterTimeoutInputs >= 0 ? afterTimeoutInputs - beforeInputs : null,
+            targetInput.value = text;
+            targetInput.dispatchEvent(new Event('input', { bubbles: true }));
+            targetInput.dispatchEvent(new Event('change', { bubbles: true }));
+            return true;
+        };
+
+        // 同期生成直後または次フレームで追加された入力欄に代入
+        if (!applyTextToNewChoice()) {
+            requestAnimationFrame(() => {
+                applyTextToNewChoice();
             });
-        }, 100);
+        }
 
         return true;
     }
@@ -357,15 +345,7 @@
         pendingBranchDraft = draft;
         window.STJPendingBranchDraft = draft;
 
-        console.log('[STJ Branch Debug] storePendingBranchDraft', {
-            text,
-            worldName: sourceInfo?.worldName || null,
-            uid: sourceInfo?.uid || null,
-            comment: sourceInfo?.comment || null,
-            keyword: sourceInfo?.keyword || null,
-        });
-
-        triggerChoiceAddForCell(sourceInfo?.sourceCell);
+        triggerChoiceAddForCell(sourceInfo?.sourceCell, text);
 
         window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
             detail: draft,
