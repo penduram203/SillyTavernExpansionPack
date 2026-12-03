@@ -290,26 +290,60 @@
         return allBtns[0] || null;
     }
 
+    let choiceAddCallSeq = 0;
+
     function triggerChoiceAddForCell(cell) {
+        const callId = ++choiceAddCallSeq;
         const btn = findChoiceAddButtonForCell(cell);
+        const editor = btn?.closest('.lbe-choices-editor') || null;
+        const beforeInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
+
+        console.log(`[STJ Branch Debug #${callId}] triggerChoiceAddForCell start`, {
+            hasCell: Boolean(cell),
+            cellClass: cell?.className || null,
+            foundBtn: Boolean(btn),
+            btnClass: btn?.className || null,
+            beforeChoiceInputs: beforeInputs,
+            hasJQuery: Boolean(window.$),
+            stack: new Error().stack?.split('\n').slice(1, 5).map(s => s.trim()),
+        });
+
         if (!btn) {
-            console.warn('[STJ Cell Menu] .lbe-choice-add ボタンが見つかりません');
+            console.warn(`[STJ Branch Debug #${callId}] .lbe-choice-add ボタンが見つかりません`);
             return false;
         }
 
         try {
             btn.focus({ preventScroll: true });
-        } catch (_) { /* ignore */ }
+        } catch (err) {
+            console.warn(`[STJ Branch Debug #${callId}] focus error:`, err);
+        }
 
+        // まずはネイティブ click() のみ実行（jQuery trigger('click') との二重発火を防止）
         try {
             btn.click();
-        } catch (_) { /* ignore */ }
-
-        if (window.$) {
-            try {
-                window.$(btn).trigger('click');
-            } catch (_) { /* ignore */ }
+            console.log(`[STJ Branch Debug #${callId}] btn.click() dispatched`);
+        } catch (err) {
+            console.warn(`[STJ Branch Debug #${callId}] btn.click() error:`, err);
         }
+
+        requestAnimationFrame(() => {
+            const afterRafInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
+            console.log(`[STJ Branch Debug #${callId}] after RAF choiceInputs:`, {
+                before: beforeInputs,
+                after: afterRafInputs,
+                diff: beforeInputs >= 0 && afterRafInputs >= 0 ? afterRafInputs - beforeInputs : null,
+            });
+        });
+
+        setTimeout(() => {
+            const afterTimeoutInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
+            console.log(`[STJ Branch Debug #${callId}] after 100ms choiceInputs:`, {
+                before: beforeInputs,
+                after: afterTimeoutInputs,
+                diff: beforeInputs >= 0 && afterTimeoutInputs >= 0 ? afterTimeoutInputs - beforeTimeoutInputs : null,
+            });
+        }, 100);
 
         return true;
     }
@@ -322,6 +356,14 @@
         };
         pendingBranchDraft = draft;
         window.STJPendingBranchDraft = draft;
+
+        console.log('[STJ Branch Debug] storePendingBranchDraft', {
+            text,
+            worldName: sourceInfo?.worldName || null,
+            uid: sourceInfo?.uid || null,
+            comment: sourceInfo?.comment || null,
+            keyword: sourceInfo?.keyword || null,
+        });
 
         triggerChoiceAddForCell(sourceInfo?.sourceCell);
 
