@@ -9220,48 +9220,45 @@ function _stjCleanupDeletedRecords() {
     }
 
     async function handleNewEntryClick(button) {
-        if (button.dataset.creating === '1') return;
-
+        if (button.dataset.creating === '1' || window.__stjCreatingNewEntry) return;
+    
         if (isDialogOpen()) {
             console.warn('[STJ Editor] セルモーダルが開いているため新規エントリ作成を中止しました');
             return;
         }
-
+    
         const worldName = resolveActiveWorldName();
         const charName =
             document.getElementById('stj_char_name_display')?.textContent?.trim() ||
             detectCharacterNameFromDOM() ||
             '';
-
+    
+        window.__stjCreatingNewEntry = true;
         button.disabled = true;
         button.dataset.creating = '1';
         showCreatingOverlay();
-
+    
         try {
-            // 1. 新規作成前にキャッシュをサーバー状態へ同期（削除済みエントリの復活防止）
             if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
                 await window.STJEditor.forceSyncCache(worldName).catch(e => {
                     console.warn('[STJ Editor] 新規作成前キャッシュ同期エラー:', e);
                 });
             }
-
-            // 2. 現在の編集内容を先にフラッシュ
+    
             if (typeof flushAutoSave === 'function') {
                 flushAutoSave();
             }
-
+    
             const beforeCells = getCells();
             const beforeUids = new Set(beforeCells.map(readCellUid).filter(Boolean));
             const beforeCount = beforeCells.length;
-
-            // 3. ST 公式の新規エントリ作成ボタンをクリック
+    
             const newEntryBtn = document.getElementById('world_popup_new');
             if (!newEntryBtn) {
                 throw new Error('world_popup_new ボタンが見つかりません');
             }
             newEntryBtn.click();
-
-            // 4. 新規セルの出現を待機
+    
             const appeared = await waitForNewCell(
                 beforeUids,
                 beforeCount,
@@ -9269,12 +9266,11 @@ function _stjCleanupDeletedRecords() {
                 charName,
                 8000
             );
-
+    
             if (!appeared && charName && typeof syncEditorWithLatestLorebook === 'function') {
                 await syncEditorWithLatestLorebook(charName).catch(() => {});
             }
-
-            // ★ 修正: 正しい ID (#stj_export_modal) を参照
+    
             const editor = document.getElementById('stj_export_modal');
             if (editor && editor.style.display === 'block') {
                 if (typeof runLiveTest === 'function') runLiveTest();
@@ -9287,9 +9283,27 @@ function _stjCleanupDeletedRecords() {
             hideCreatingOverlay();
             delete button.dataset.creating;
             button.disabled = false;
+            window.__stjCreatingNewEntry = false;
         }
     }
 
+    function refreshEditorAfterChoiceChange(charName) {
+        const targetChar =
+            charName ||
+            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+            detectCharacterNameFromDOM() ||
+            '';
+    
+        if (targetChar && typeof syncEditorWithLatestLorebook === 'function') {
+            Promise.resolve(syncEditorWithLatestLorebook(targetChar)).catch(() => {});
+        }
+        const editor = document.getElementById('stj_export_modal');
+        if (editor && editor.style.display === 'block') {
+            if (typeof runLiveTest === 'function') runLiveTest();
+            if (typeof _stjScheduleTreeLayout === 'function') _stjScheduleTreeLayout();
+        }
+    }
+    
     function showError(message) {
         try {
             if (window.GicApi?.showBottomToast) {
