@@ -9190,9 +9190,8 @@ function _stjCleanupDeletedRecords() {
         return '新規エントリの作成に失敗しました';
     }
     
-    async function waitForNewCell(beforeUids, beforeCount, worldName, charName, timeoutMs = 8000) {
+    async function waitForNewCell(beforeUids, beforeCount, timeoutMs = 8000) {
         const startedAt = Date.now();
-        let syncRequested = false;
     
         while (Date.now() - startedAt < timeoutMs) {
             const cells = getCells();
@@ -9203,14 +9202,6 @@ function _stjCleanupDeletedRecords() {
     
             if (hasNewUid || cells.length > beforeCount) {
                 return true;
-            }
-    
-            if (!syncRequested && Date.now() - startedAt >= 1200) {
-                syncRequested = true;
-                if (charName && typeof syncEditorWithLatestLorebook === 'function') {
-                    await syncEditorWithLatestLorebook(charName).catch(() => {});
-                }
-                requestLorebookSync(worldName);
             }
     
             await new Promise(resolve => setTimeout(resolve, 100));
