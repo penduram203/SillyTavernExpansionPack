@@ -238,37 +238,66 @@
         };
     }
 
-    function findChoiceAddButtonForCell(cell) {
-        if (cell && typeof cell.querySelector === 'function') {
-            const directInCell = cell.querySelector('.lbe-choice-add');
-            if (directInCell) return directInCell;
-        }
-
+    function getCellSearchKeys(cell, sourceInfo) {
         const ds = cell?.dataset || {};
-        const uid = ds.uid || ds.entryUid || ds.entryId || null;
-        const comment = ds.comment || null;
         const kwInput = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
-        const label = String(kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '')
+        const rawText = kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '';
+        const cleaned = String(rawText)
             .replace(/\s+/g, ' ')
             .trim()
             .replace(/^プレビュー\s+/, '')
             .trim();
 
+        return {
+            uid: sourceInfo?.uid || ds.uid || ds.entryUid || ds.entryId || null,
+            comment: sourceInfo?.comment || ds.comment || null,
+            keyword: sourceInfo?.keyword || ds.keyword || ds.cellKey || null,
+            label: sourceInfo?.sourceLabel || cleaned || null,
+        };
+    }
+
+    function findChoiceAddButtonForCell(cell, sourceInfo) {
+        const keys = getCellSearchKeys(cell, sourceInfo);
+
+        // 1. 現在の DOM 上にある対象セル（最新参照）から直接探す
+        const liveCells = Array.from(document.querySelectorAll(
+            '.stj-keyword-item, .stj-standalone-cell-item, .stj-special-item'
+        ));
+        const matchedLiveCell =
+            (cell && cell.isConnected ? cell : null) ||
+            liveCells.find((el) => {
+                const eds = el.dataset || {};
+                const eUid = eds.uid || eds.entryUid || eds.entryId || null;
+                const eComment = eds.comment || null;
+                const eKw = eds.keyword || eds.cellKey || null;
+                const eTxt = (el.textContent || '').replace(/\s+/g, ' ').trim().replace(/^プレビュー\s+/, '').trim();
+                return (
+                    (keys.uid && eUid && String(eUid) === String(keys.uid)) ||
+                    (keys.comment && eComment === keys.comment) ||
+                    (keys.keyword && (eKw === keys.keyword || eTxt.includes(keys.keyword))) ||
+                    (keys.label && eTxt.includes(keys.label))
+                );
+            }) ||
+            null;
+
+        if (matchedLiveCell) {
+            const insideBtn = matchedLiveCell.querySelector('.lbe-choice-add');
+            if (insideBtn) return insideBtn;
+        }
+
+        // 2. 対応する .world_entry から .lbe-choice-add を探す
         const entries = Array.from(document.querySelectorAll(
             '#stj_cell_modal_entry_host .world_entry, #stj_cell_modal .world_entry, #world_popup .world_entry, .world_entry'
         ));
-
         for (const entryEl of entries) {
             const entryUid = entryEl.getAttribute('uid') || entryEl.dataset?.uid || null;
-            const commentInput = entryEl.querySelector('textarea[name="comment"], input[name="comment"]');
-            const keyInput = entryEl.querySelector('textarea[name="key"], input[name="key"]');
-            const commentVal = (commentInput?.value || '').trim();
-            const keyVal = (keyInput?.value || '').trim();
+            const commentVal = (entryEl.querySelector('textarea[name="comment"], input[name="comment"]')?.value || '').trim();
+            const keyVal = (entryEl.querySelector('textarea[name="key"], input[name="key"]')?.value || '').trim();
 
             const matched =
-                (uid && entryUid && String(entryUid) === String(uid)) ||
-                (comment && commentVal === comment.trim()) ||
-                (label && (commentVal === label || keyVal.split(',').map((s) => s.trim()).includes(label)));
+                (keys.uid && entryUid && String(entryUid) === String(keys.uid)) ||
+                (keys.comment && commentVal === keys.comment.trim()) ||
+                (keys.label && (commentVal === keys.label || keyVal.split(',').map((s) => s.trim()).includes(keys.label)));
 
             if (matched) {
                 const btn = entryEl.querySelector('.lbe-choice-add');
@@ -276,6 +305,7 @@
             }
         }
 
+        // 3. 画面上に存在する .lbe-choice-add を返す
         const allBtns = Array.from(document.querySelectorAll('.lbe-choice-add'));
         for (const btn of allBtns) {
             const rect = btn.getBoundingClientRect();
@@ -289,13 +319,13 @@
 
     let choiceAddCallSeq = 0;
 
-    function triggerChoiceAddForCell(cell, text, retryCount = 0) {
+    function triggerChoiceAddForCell(cell, text, sourceInfo, retryCount = 0) {
         const callId = ++choiceAddCallSeq;
-        const btn = findChoiceAddButtonForCell(cell);
+        const btn = findChoiceAddButtonForCell(cell, sourceInfo);
 
         if (!btn) {
-            if (retryCount < 5) {
-                setTimeout(() => triggerChoiceAddForCell(cell, text, retryCount + 1), 80);
+            if (retryCount < 8) {
+                setTimeout(() => triggerChoiceAddForCell(cell, text, sourceInfo, retryCount + 1), 100);
                 return true;
             }
             console.warn(`[STJ Branch Debug #${callId}] .lbe-choice-add ボタンが見つかりません`);
@@ -317,7 +347,7 @@
         }
 
         const applyTextToNewChoice = () => {
-            const scope = editor || btn.closest('.lbe-section, .world_entry') || document;
+            const scope = btn.closest('.lbe-choices-editor, .lbe-section, .world_entry') || document;
             const inputs = Array.from(scope.querySelectorAll('.lbe-choice-input'));
             if (inputs.length <= beforeInputs && beforeInputs >= 0) return false;
             const targetInput = inputs[inputs.length - 1];
@@ -332,7 +362,7 @@
         if (!applyTextToNewChoice()) {
             requestAnimationFrame(() => {
                 if (!applyTextToNewChoice()) {
-                    setTimeout(() => applyTextToNewChoice(), 80);
+                    setTimeout(() => applyTextToNewChoice(), 100);
                 }
             });
         }
@@ -366,7 +396,7 @@
         pendingBranchDraft = draft;
         window.STJPendingBranchDraft = draft;
 
-        triggerChoiceAddForCell(sourceInfo?.sourceCell, text);
+        triggerChoiceAddForCell(sourceInfo?.sourceCell, text, sourceInfo);
         createEmptyLorebookEntry();
 
         window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
