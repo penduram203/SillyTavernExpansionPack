@@ -239,25 +239,23 @@
     }
 
     function findChoiceAddButtonForCell(cell) {
-        if (!cell) return null;
+        if (cell && typeof cell.querySelector === 'function') {
+            const directInCell = cell.querySelector('.lbe-choice-add');
+            if (directInCell) return directInCell;
+        }
 
-        // 1. セル要素内または近傍の .lbe-section から .lbe-choice-add を探す
-        const directInCell = cell.querySelector('.lbe-choice-add');
-        if (directInCell) return directInCell;
-
-        // 2. セルの uid / comment / keyword から対応する .world_entry を特定して探す
-        const ds = cell.dataset || {};
+        const ds = cell?.dataset || {};
         const uid = ds.uid || ds.entryUid || ds.entryId || null;
         const comment = ds.comment || null;
-        const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
-        const label = String(kwInput?.value ?? kwInput?.textContent ?? cell.textContent ?? '')
+        const kwInput = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
+        const label = String(kwInput?.value ?? kwInput?.textContent ?? cell?.textContent ?? '')
             .replace(/\s+/g, ' ')
             .trim()
             .replace(/^プレビュー\s+/, '')
             .trim();
 
         const entries = Array.from(document.querySelectorAll(
-            '#stj_cell_modal_entry_host .world_entry, #world_popup .world_entry, .world_entry'
+            '#stj_cell_modal_entry_host .world_entry, #stj_cell_modal .world_entry, #world_popup .world_entry, .world_entry'
         ));
 
         for (const entryEl of entries) {
@@ -278,7 +276,6 @@
             }
         }
 
-        // 3. フォールバックとして表示中／最初の .lbe-choice-add を返す
         const allBtns = Array.from(document.querySelectorAll('.lbe-choice-add'));
         for (const btn of allBtns) {
             const rect = btn.getBoundingClientRect();
@@ -292,16 +289,21 @@
 
     let choiceAddCallSeq = 0;
 
-    function triggerChoiceAddForCell(cell, text) {
+    function triggerChoiceAddForCell(cell, text, retryCount = 0) {
         const callId = ++choiceAddCallSeq;
         const btn = findChoiceAddButtonForCell(cell);
-        const editor = btn?.closest('.lbe-choices-editor') || null;
-        const beforeInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
 
         if (!btn) {
+            if (retryCount < 5) {
+                setTimeout(() => triggerChoiceAddForCell(cell, text, retryCount + 1), 80);
+                return true;
+            }
             console.warn(`[STJ Branch Debug #${callId}] .lbe-choice-add ボタンが見つかりません`);
             return false;
         }
+
+        const editor = btn.closest('.lbe-choices-editor') || null;
+        const beforeInputs = editor ? editor.querySelectorAll('.lbe-choice-input').length : -1;
 
         try {
             btn.focus({ preventScroll: true });
@@ -317,6 +319,7 @@
         const applyTextToNewChoice = () => {
             const scope = editor || btn.closest('.lbe-section, .world_entry') || document;
             const inputs = Array.from(scope.querySelectorAll('.lbe-choice-input'));
+            if (inputs.length <= beforeInputs && beforeInputs >= 0) return false;
             const targetInput = inputs[inputs.length - 1];
             if (!targetInput) return false;
 
@@ -326,122 +329,35 @@
             return true;
         };
 
-        // 同期生成直後または次フレームで追加された入力欄に代入
         if (!applyTextToNewChoice()) {
             requestAnimationFrame(() => {
-                applyTextToNewChoice();
+                if (!applyTextToNewChoice()) {
+                    setTimeout(() => applyTextToNewChoice(), 80);
+                }
             });
         }
 
         return true;
     }
 
-    async function createEmptyLorebookEntry(sourceInfo) {
-        // 1. World Info 画面の新規エントリ作成ボタンが利用できる場合は優先してクリック
+    function createEmptyLorebookEntry() {
         const createBtn = document.querySelector(
-            '#world_create_new_entry, #create_world_entry, [data-i18n="New Entry"]'
+            '#world_create_new_entry, #create_world_entry, .world_info_create_entry'
         );
         if (createBtn && typeof createBtn.click === 'function') {
             try {
                 createBtn.click();
                 return true;
             } catch (err) {
-                console.warn('[STJ Branch] createBtn.click() failed, fallback to API:', err);
+                console.warn('[STJ Branch] createBtn.click() failed:', err);
             }
         }
 
-        // 2. フォールバック: /api/worldinfo/get & /api/worldinfo/edit で空の新規エントリを1件追加
-        const lbeApi = window.LorebookExpansion || null;
-        const worldName =
-            sourceInfo?.worldName ||
-            (typeof lbeApi?.getChoicesWorldName === 'function' ? lbeApi.getChoicesWorldName() : null) ||
-            (typeof lbeApi?.getCurrentWorldName === 'function' ? lbeApi.getCurrentWorldName() : null) ||
-            null;
-
-        if (!worldName) {
-            console.warn('[STJ Branch] 対象ワールド名が特定できないため新規エントリ作成をスキップしました');
-            return false;
-        }
-
-        try {
-            const headers = typeof window.getRequestHeaders === 'function'
-                ? window.getRequestHeaders()
-                : { 'Content-Type': 'application/json' };
-
-            const getRes = await fetch('/api/worldinfo/get', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ name: worldName }),
-            });
-            if (!getRes.ok) {
-                console.warn('[STJ Branch] /api/worldinfo/get failed:', getRes.status);
-                return false;
-            }
-
-            const worldData = await getRes.json();
-            if (!worldData || typeof worldData !== 'object') return false;
-            if (!worldData.entries || typeof worldData.entries !== 'object') {
-                worldData.entries = {};
-            }
-
-            const existingUids = Object.keys(worldData.entries)
-                .map((k) => Number(k))
-                .filter((n) => Number.isFinite(n));
-            const nextUid = existingUids.length > 0 ? Math.max(...existingUids) + 1 : 0;
-
-            worldData.entries[String(nextUid)] = {
-                uid: nextUid,
-                key: [],
-                keysecondary: [],
-                comment: '',
-                content: '',
-                constant: false,
-                vectorized: false,
-                selective: true,
-                selectiveLogic: 0,
-                addMemo: true,
-                order: 100,
-                position: 0,
-                disable: false,
-                excludeRecursion: false,
-                preventRecursion: false,
-                delayUntilRecursion: false,
-                probability: 100,
-                useProbability: true,
-                depth: 4,
-                group: '',
-                groupOverride: false,
-                groupWeight: 100,
-                scanDepth: null,
-                caseSensitive: null,
-                matchWholeWords: null,
-                useGroupScoring: null,
-                automationId: '',
-                role: null,
-                sticky: 0,
-                cooldown: 0,
-                delay: 0,
-                displayIndex: nextUid,
-            };
-
-            const editRes = await fetch('/api/worldinfo/edit', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ name: worldName, data: worldData }),
-            });
-            if (!editRes.ok) {
-                console.warn('[STJ Branch] /api/worldinfo/edit failed:', editRes.status);
-                return false;
-            }
-
-            return true;
-        } catch (err) {
-            console.error('[STJ Branch] 新規エントリ作成エラー:', err);
-            return false;
-        }
+        console.warn('[STJ Branch] 新規エントリ作成ボタンが見つかりません（403回避のため直接API呼び出しは行いません）');
+        return false;
     }
 
-    async function storePendingBranchDraft(text, sourceInfo) {
+    function storePendingBranchDraft(text, sourceInfo) {
         const draft = {
             text,
             createdAt: Date.now(),
@@ -451,7 +367,7 @@
         window.STJPendingBranchDraft = draft;
 
         triggerChoiceAddForCell(sourceInfo?.sourceCell, text);
-        await createEmptyLorebookEntry(sourceInfo);
+        createEmptyLorebookEntry();
 
         window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
             detail: draft,
