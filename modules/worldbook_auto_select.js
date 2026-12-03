@@ -1232,6 +1232,41 @@ function _applyCommentAndKeyDefault(entryEl, assignedName) {
         return uids;
     }
     
+    function _collectAllKnownUids(worldName) {
+        const uids = new Set();
+    
+        for (const el of _getEntryElements()) {
+            const uid = String(el.getAttribute('uid') || el.getAttribute('data-uid') || '').trim();
+            if (uid) uids.add(uid);
+        }
+    
+        if (worldName) {
+            const sources = [];
+            try {
+                const ctx = getSTContext();
+                if (ctx?.world_info?.[worldName]?.entries) {
+                    sources.push(ctx.world_info[worldName].entries);
+                }
+            } catch (_) { /* ignore */ }
+            try {
+                if (window.world_info?.[worldName]?.entries) {
+                    sources.push(window.world_info[worldName].entries);
+                }
+            } catch (_) { /* ignore */ }
+    
+            for (const entries of sources) {
+                if (!entries || typeof entries !== 'object') continue;
+                for (const k of Object.keys(entries)) {
+                    const e = entries[k];
+                    const uid = String(e?.uid ?? k).trim();
+                    if (uid) uids.add(uid);
+                }
+            }
+        }
+    
+        return uids;
+    }
+    
     function _startNewEntryWatch() {
         if (_getSettings().newEntryDefaults === false) return;
         if (_creating.size > 0) return;
@@ -1239,10 +1274,7 @@ function _applyCommentAndKeyDefault(entryEl, assignedName) {
         _stopNewEntryWatch();
         const snap = _snapshotEntryUids();
         const worldName = _getCurrentEditorWorldName();
-        const knownUids = new Set(snap.set);
-        for (const uid of _getKnownWorldEntryUids(worldName)) {
-            knownUids.add(uid);
-        }
+        const knownUids = _collectAllKnownUids(worldName);
     
         const watch = {
             startedAt: Date.now(),
@@ -1271,6 +1303,7 @@ function _applyCommentAndKeyDefault(entryEl, assignedName) {
     
         _inspectWatchCandidates(watch);
     }
+    
     function installNewEntryDefaults() {
         if (window.__wbAutoSelectNewEntryInstalled) return;
         window.__wbAutoSelectNewEntryInstalled = true;
