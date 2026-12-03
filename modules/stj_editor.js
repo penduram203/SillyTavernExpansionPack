@@ -3284,6 +3284,8 @@ setTimeout(forceCleanGhostDom, 2500);
     ) {
         if (!worldName || !preDeleteServerEntries) return false;
     
+        const ctx = getSTContext();
+    
         try {
             const response = await fetch('/api/worldinfo/get', {
                 method: 'POST',
@@ -3374,6 +3376,35 @@ setTimeout(forceCleanGhostDom, 2500);
         const worldName = getCharacterWorldInfoName();
     
         if (!worldName || !uid) {
+
+            const ctx = getSTContext();
+            
+            let preDeleteServerEntries = null;
+            
+            try {
+                if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
+                    const response = await fetch('/api/worldinfo/get', {
+                        method: 'POST',
+                        headers: typeof ctx?.getRequestHeaders === 'function'
+                            ? ctx.getRequestHeaders()
+                            : { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name: worldName }),
+                        cache: 'no-store',
+                    });
+            
+                    if (response.ok) {
+                        const data = await response.json();
+            
+                        if (data?.entries) {
+                            preDeleteServerEntries = structuredClone(data.entries);
+                            await window.STJEditor.forceSyncCache(worldName);
+                        }
+                    }
+                }
+            } catch (error) {
+                console.warn('[STJ Editor] 削除前のサーバー同期に失敗:', error);
+            }
+            
             window.toastr?.warning?.(_t('stj.delete.missing_info', 'エントリ情報が取得できません'));
             return false;
         }
@@ -3654,41 +3685,6 @@ setTimeout(forceCleanGhostDom, 2500);
             const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
     
             if (officialDeleteBtn) {
-
-                const worldName = getCharacterWorldInfoName();
-                
-                let preDeleteServerEntries = null;
-                
-                if (worldName) {
-                    try {
-                        const response = await fetch('/api/worldinfo/get', {
-                            method: 'POST',
-                            headers: typeof ctx?.getRequestHeaders === 'function'
-                                ? ctx.getRequestHeaders()
-                                : { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ name: worldName }),
-                            cache: 'no-store',
-                        });
-                
-                        if (response.ok) {
-                            const data = await response.json();
-                
-                            if (data?.entries) {
-                                preDeleteServerEntries = structuredClone(data.entries);
-                                try {
-                                    if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
-                                        await window.STJEditor.forceSyncCache(worldName);
-                                    }
-                                } catch (error) {
-                                    console.warn('[STJ Editor] 削除前の同期エラー:', error);
-                                }
-                            }
-                        }
-                    } catch (error) {
-                        console.warn('[STJ Editor] 削除前のサーバー同期に失敗:', error);
-                    }
-                }
-                
                 officialDeleteBtn.click();
                 if (window.$) {
                     try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
@@ -3721,18 +3717,17 @@ setTimeout(forceCleanGhostDom, 2500);
                 '';
     
             const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
-    
+
+            if (worldName && preDeleteServerEntries) {
+                await restoreNonDeletedEntryNames(
+                    worldName,
+                    preDeleteServerEntries,
+                    uid
+                );
+            }
+            
             if (charName) {
                 await syncEditorWithLatestLorebook(charName);
-
-                if (worldName && preDeleteServerEntries) {
-                    await restoreNonDeletedEntryNames(
-                        worldName,
-                        preDeleteServerEntries,
-                        uid
-                    );
-                }
-                
                 scheduleUnifiedBundleExport(charName, 800);
             }
     
