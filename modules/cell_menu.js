@@ -281,26 +281,115 @@
         });
     }
 
+    function cleanupBranchGuardForCell(identifiers) {
+        if (!identifiers) return;
+    
+        const worldName =
+            window.LorebookExpansion?.getChoicesWorldName?.() ||
+            window.LorebookExpansion?.getCurrentWorldName?.() ||
+            null;
+    
+        if (!worldName) return;
+    
+        const uid = identifiers?.uid;
+    
+        if (uid) {
+            window.__stjBranchNameGuard.delete(`${worldName}::${String(uid)}`);
+        }
+    
+        const keyword = identifiers?.keyword || identifiers?.comment;
+    
+        if (keyword) {
+            for (const [key, guard] of window.__stjBranchNameGuard.entries()) {
+                if (
+                    key.startsWith(`${worldName}::`) &&
+                    guard?.name === String(keyword).trim()
+                ) {
+                    window.__stjBranchNameGuard.delete(key);
+                }
+            }
+        }
+        console.log('[STJ Branch] 削除されたエントリの名前保護を解除しました');
+
+        try {
+            if (uid) {
+                window.LorebookExpansion?.removeEntryData?.(
+                    worldName,
+                    String(uid)
+                );
+            }
+        
+            if (keyword) {
+                window.LorebookExpansion?.removeEntryData?.(
+                    worldName,
+                    String(keyword).trim()
+                );
+            }
+        } catch (error) {
+            console.warn('[STJ Branch] LEX データ削除エラー:', error);
+        }
+        
+        try {
+            const ctx = window.SillyTavern?.getContext?.();
+            const char =
+                ctx?.characters?.[ctx?.characterId] ||
+                ctx?.character;
+        
+            const ext = char?.data?.extensions?.imagedisplayextension;
+        
+            if (ext && typeof ext === 'object' && keyword) {
+                const key = String(keyword).trim();
+        
+                if (Object.prototype.hasOwnProperty.call(ext, key)) {
+                    delete ext[key];
+        
+                    window.CharStore?.saveCharacterExtension?.(
+                        'imagedisplayextension',
+                        ext,
+                        true
+                    );
+        
+                    window.dispatchEvent(
+                        new CustomEvent('lbe-image-map-updated', {
+                            detail: {
+                                charName: char?.name,
+                                imageMap: ext,
+                            },
+                        })
+                    );
+                }
+            }
+        } catch (error) {
+            console.warn('[STJ Branch] 画像マッピング削除エラー:', error);
+        }        
+    }
+    
     async function deleteCellDirectly(cell) {
         if (!cell) return false;
-        if (isAnyCellModalOpen()) return false;
-
+    
+        if (isAnyCellModalOpen) return false;
+    
         const label = getCellLabelForConfirm(cell);
         const confirmed = await showDeleteConfirmDialog(label);
+    
         if (!confirmed) return false;
-
+    
         const identifiers = extractCellIdentifiers(cell);
-
+    
         if (typeof window.STJDeleteCellDirectly === 'function') {
             await window.STJDeleteCellDirectly(cell, identifiers);
         }
-
+    
+        cleanupBranchGuardForCell(identifiers);
+    
         if (cell.parentElement) {
             const parentContainer = cell.parentElement;
             cell.remove();
-            parentContainer.dispatchEvent(new Event('change', { bubbles: true }));
+            parentContainer.dispatchEvent(
+                new Event('change', { bubbles: true })
+            );
         }
-
+    
         return true;
     }
 
@@ -1579,18 +1668,33 @@
     
                         for (const entry of Object.values(entries)) {
                             const uid = String(entry?.uid ?? '');
-    
+                        
                             if (!uid) continue;
-    
-                            const expectedName = window.__stjBranchNameGuard.get(
-                                `${worldName}::${uid}`
-                            );
-    
-                            if (!expectedName) continue;
-    
+                        
+                            const guardKey = `${worldName}::${uid}`;
+                            const guard = window.__stjBranchNameGuard.get(guardKey);
+                        
+                            if (!guard) continue;
+                        
+                            if (Date.now() - guard.registeredAt > 60000) {
+                                window.__stjBranchNameGuard.delete(guardKey);
+                                continue;
+                            }
+                        
+                            const expectedName = guard.name;
                             const currentName = String(entry?.comment ?? '').trim();
-    
-                            if (currentName !== expectedName) {
+                        
+                            const isFreshAutoName =
+                                !currentName ||
+                                /^new_\d+$/.test(currentName);
+                        
+                            const isAlreadyCorrect = currentName === expectedName;
+                        
+                            if (!isFreshAutoName && !isAlreadyCorrect) {
+                                continue;
+                            }
+                        
+                            if (!isAlreadyCorrect) {
                                 entry.comment = expectedName;
                                 entry.key = expectedName
                                     .split(',')
@@ -1620,10 +1724,12 @@
     function registerBranchNameGuard(worldName, uid, expectedName) {
         if (!worldName || !uid || !expectedName) return;
     
-        window.__stjBranchNameGuard.set(
-            `${worldName}::${String(uid)}`,
-            String(expectedName).trim()
-        );
+        const key = `${worldName}::${String(uid)}`;
+    
+        window.__stjBranchNameGuard.set(key, {
+            name: String(expectedName).trim(),
+            registeredAt: Date.now(),
+        });
     
         console.log(
             `[STJ Branch] 名前保護を登録: uid=${uid}, name="${expectedName}"`
