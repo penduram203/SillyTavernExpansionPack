@@ -112,17 +112,29 @@
             return false;
         }
     
-        const visibleByClass = cellModal.classList.contains('visible');
-        const bodyActive = document.body.classList.contains('stj-cell-modal-active');
+        const computedStyle = window.getComputedStyle(cellModal);
+        const rect = cellModal.getBoundingClientRect();
     
-        const styleDisplay = cellModal.style.display;
-        const visibleByStyle =
-            !!styleDisplay &&
-            styleDisplay !== 'none' &&
-            styleDisplay !== '';
+        const isVisible =
+            computedStyle.display !== 'none' &&
+            computedStyle.visibility !== 'hidden' &&
+            Number.parseFloat(computedStyle.opacity || '1') > 0 &&
+            rect.width > 0 &&
+            rect.height > 0;
     
-        return (visibleByClass || visibleByStyle) && bodyActive;
+        if (isVisible) {
+            console.log('[STJ Branch Debug] セル編集モーダルは表示中です', {
+                display: computedStyle.display,
+                visibility: computedStyle.visibility,
+                opacity: computedStyle.opacity,
+                width: rect.width,
+                height: rect.height,
+            });
+        }
+    
+        return isVisible;
     }
+    
     function getCellLabelForConfirm(cell) {
         if (!cell) return 'このセル';
         const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
