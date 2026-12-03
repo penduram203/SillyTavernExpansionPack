@@ -3277,6 +3277,89 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
+    async function restoreNonDeletedEntryNames(
+        worldName,
+        preDeleteServerEntries,
+        deletedUid
+    ) {
+        if (!worldName || !preDeleteServerEntries) return false;
+    
+        try {
+            const response = await fetch('/api/worldinfo/get', {
+                method: 'POST',
+                headers: typeof ctx?.getRequestHeaders === 'function'
+                    ? ctx.getRequestHeaders()
+                    : { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: worldName }),
+                cache: 'no-store',
+            });
+    
+            if (!response.ok) return false;
+    
+            const data = await response.json();
+            const currentEntries = data?.entries;
+    
+            if (!currentEntries) return false;
+    
+            let changed = false;
+    
+            for (const [key, previousEntry] of Object.entries(preDeleteServerEntries)) {
+                const previousUid = String(previousEntry?.uid ?? key);
+    
+                if (previousUid === String(deletedUid)) {
+                    continue;
+                }
+    
+                const currentEntry = currentEntries[key];
+    
+                if (!currentEntry) {
+                    continue;
+                }
+    
+                const previousName = String(previousEntry?.comment ?? '').trim();
+                const currentName = String(currentEntry?.comment ?? '').trim();
+    
+                if (previousName && currentName !== previousName) {
+                    currentEntry.comment = previousName;
+                    currentEntry.key = previousName
+                        .split(',')
+                        .map((part) => part.trim())
+                        .filter(Boolean);
+                    changed = true;
+                }
+            }
+    
+            if (!changed) {
+                return true;
+            }
+    
+            const saveResponse = await fetch('/api/worldinfo/edit', {
+                method: 'POST',
+                headers: typeof ctx?.getRequestHeaders === 'function'
+                    ? ctx.getRequestHeaders()
+                    : { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: worldName,
+                    data: { entries: currentEntries },
+                }),
+            });
+    
+            if (!saveResponse.ok) {
+                console.warn('[STJ Editor] 削除後のエントリ名復元に失敗しました');
+                return false;
+            }
+    
+            await forceSyncSTCacheWithServer(worldName);
+    
+            console.log('[STJ Editor] 削除後のエントリ名を復元しました');
+    
+            return true;
+        } catch (error) {
+            console.warn('[STJ Editor] 削除後のエントリ名復元エラー:', error);
+            return false;
+        }
+    }
+    
     async function executeCellEntryDeletion(cell, { closeModalIfOpen = true } = {}) {
         if (!cell) return false;
     
@@ -3565,6 +3648,35 @@ setTimeout(forceCleanGhostDom, 2500);
             const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
     
             if (officialDeleteBtn) {
+
+                const worldName = getCharacterWorldInfoName();
+                
+                let preDeleteServerEntries = null;
+                
+                if (worldName) {
+                    try {
+                        const response = await fetch('/api/worldinfo/get', {
+                            method: 'POST',
+                            headers: typeof ctx?.getRequestHeaders === 'function'
+                                ? ctx.getRequestHeaders()
+                                : { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ name: worldName }),
+                            cache: 'no-store',
+                        });
+                
+                        if (response.ok) {
+                            const data = await response.json();
+                
+                            if (data?.entries) {
+                                preDeleteServerEntries = structuredClone(data.entries);
+                                await forceSyncSTCacheWithServer(worldName);
+                            }
+                        }
+                    } catch (error) {
+                        console.warn('[STJ Editor] 削除前のサーバー同期に失敗:', error);
+                    }
+                }
+                
                 officialDeleteBtn.click();
                 if (window.$) {
                     try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
@@ -3600,6 +3712,15 @@ setTimeout(forceCleanGhostDom, 2500);
     
             if (charName) {
                 await syncEditorWithLatestLorebook(charName);
+
+                if (worldName && preDeleteServerEntries) {
+                    await restoreNonDeletedEntryNames(
+                        worldName,
+                        preDeleteServerEntries,
+                        uid
+                    );
+                }
+                
                 scheduleUnifiedBundleExport(charName, 800);
             }
     
@@ -9293,6 +9414,8 @@ function _stjCleanupDeletedRecords() {
             if (!newEntryBtn) {
                 throw new Error('world_popup_new ボタンが見つかりません');
             }
+            await forceSyncSTCacheWithServer(worldName);
+            await new Promise((resolve) => setTimeout(resolve, 300));
             newEntryBtn.click();
     
             const appeared = await waitForNewCell(
