@@ -4878,13 +4878,40 @@ setTimeout(forceCleanGhostDom, 2500);
 
     function updateCellPreview(cell) {
         if (!cell) return;
+    
         const previewEl = cell.querySelector('.stj-image-preview');
+    
         if (!previewEl) return;
-        const charName = document.getElementById('stj_char_name_display')?.textContent || '';
+    
+        window.__stjPreviewIdSeq = window.__stjPreviewIdSeq || 0;
+        window.__stjPreviewIdSeq += 1;
+    
+        previewEl.id = `stjpreview-${Date.now()}-${window.__stjPreviewIdSeq}`;
+    
+        const charName = document.getElementById('stjcharnamedisplay')?.textContent;
         const images = getCellImages(cell);
-        updateImagePreview(previewEl.id, charName, images.join(','));
+    
+        updateImagePreview(
+            previewEl.id,
+            charName,
+            images.join(','),
+            0
+        );
     }
 
+    function refreshAllCellPreviews(delay = 150) {
+        setTimeout(() => {
+            document
+                .querySelectorAll(
+                    '#stjkeywordscontainer .stj-keyword-item, #stjkeywordscontainer .stj-special-item'
+                )
+                .forEach((cell) => {
+                    if (!cell.isConnected) return;
+                    updateCellPreview(cell);
+                });
+        }, delay);
+    }    
+    
     function handleCellDropFromPath(cell, path) {
         cell = resolveDropTargetCell(cell);
         if (!cell || !path) return;
@@ -5262,6 +5289,9 @@ setTimeout(forceCleanGhostDom, 2500);
             const existingMap = cleanedMap;
 
             populateFormFromImageMap(existingMap);
+            refreshAllCellPreviews(200);
+            setTimeout(() => refreshAllCellPreviews(600), 600);
+            
             try { saveData({ silent: true }); } catch (e) { /* ignore */ }
         }
 
@@ -8039,13 +8069,14 @@ async function waitForNewStandaloneCell(beforeUids, beforeCount, timeoutMs = 500
             lastError = err;
         }
 
-        const cells = getStandaloneCellElements();
-        const hasNewUid = cells.some(cell => {
+        const hasNewUid = cells.some((cell) => {
             const uid = getCellUid(cell);
             return uid && !beforeUids.has(uid);
         });
-
-        if (hasNewUid || cells.length > beforeCount) {
+        
+        if (hasNewUid && cells.length > beforeCount) {
+            refreshAllCellPreviews(150);
+            setTimeout(() => refreshAllCellPreviews(400), 400);
             return true;
         }
 
@@ -9366,6 +9397,14 @@ function _stjCleanupDeletedRecords() {
             if (typeof _stjScheduleTreeLayout === 'function') _stjScheduleTreeLayout();
         }
     }
+
+    window.addEventListener(
+        'stj-cell-menu-branch-confirmed',
+        () => {
+            refreshAllCellPreviews(200);
+            setTimeout(() => refreshAllCellPreviews(700), 700);
+        }
+    );
     
     function showError(message) {
         try {
@@ -9388,4 +9427,13 @@ function _stjCleanupDeletedRecords() {
 
         handleNewEntryClick(button);
     }, true);
+
+    window.addEventListener(
+        'stj-cell-menu-branch-confirmed',
+        () => {
+            refreshAllCellPreviews(200);
+            setTimeout(() => refreshAllCellPreviews(700), 700);
+        }
+    );    
+    
 })();
