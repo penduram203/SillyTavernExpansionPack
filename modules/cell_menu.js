@@ -826,7 +826,7 @@
     }
     
     function scheduleBranchNameGuard(worldName, uid, expectedName) {
-        const delays = [300, 1000, 2000];
+        const delays = [300, 800, 1500, 2500, 4000];
     
         for (const delay of delays) {
             setTimeout(async () => {
