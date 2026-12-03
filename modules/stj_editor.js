@@ -3349,7 +3349,13 @@ setTimeout(forceCleanGhostDom, 2500);
                 return false;
             }
     
-            await forceSyncSTCacheWithServer(worldName);
+            try {
+                if (typeof window.STJEditor?.forceSyncCache === 'function') {
+                    await window.STJEditor.forceSyncCache(worldName);
+                }
+            } catch (error) {
+                console.warn('[STJ Editor] 削除後の同期エラー:', error);
+            }
     
             console.log('[STJ Editor] 削除後のエントリ名を復元しました');
     
@@ -3669,7 +3675,13 @@ setTimeout(forceCleanGhostDom, 2500);
                 
                             if (data?.entries) {
                                 preDeleteServerEntries = structuredClone(data.entries);
-                                await forceSyncSTCacheWithServer(worldName);
+                                try {
+                                    if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
+                                        await window.STJEditor.forceSyncCache(worldName);
+                                    }
+                                } catch (error) {
+                                    console.warn('[STJ Editor] 削除前の同期エラー:', error);
+                                }
                             }
                         }
                     } catch (error) {
@@ -9396,16 +9408,9 @@ function _stjCleanupDeletedRecords() {
         showCreatingOverlay();
     
         try {
-            if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
-                await window.STJEditor.forceSyncCache(worldName).catch(e => {
-                    console.warn('[STJ Editor] 新規作成前キャッシュ同期エラー:', e);
-                });
-            }
-    
             if (typeof flushAutoSave === 'function') {
                 flushAutoSave();
             }
-    
             const beforeCells = getCells();
             const beforeUids = new Set(beforeCells.map(readCellUid).filter(Boolean));
             const beforeCount = beforeCells.length;
@@ -9414,8 +9419,14 @@ function _stjCleanupDeletedRecords() {
             if (!newEntryBtn) {
                 throw new Error('world_popup_new ボタンが見つかりません');
             }
-            await forceSyncSTCacheWithServer(worldName);
-            await new Promise((resolve) => setTimeout(resolve, 300));
+            try {
+                if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
+                    await window.STJEditor.forceSyncCache(worldName);
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                }
+            } catch (error) {
+                console.warn('[STJ Editor] 新規エントリ作成前の同期エラー:', error);
+            }
             newEntryBtn.click();
     
             const appeared = await waitForNewCell(
