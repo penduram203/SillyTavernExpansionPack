@@ -106,13 +106,23 @@
     window.STJApplyNameAndKeyToNewEntry = applyNameAndKeyToNewEntry;
 
     function isAnyCellModalOpen() {
-        const cellModal = document.getElementById('stj_cell_modal');
-        if (cellModal && cellModal.style.display && cellModal.style.display !== 'none') {
-            return true;
+        const cellModal = document.getElementById('stjcellmodal');
+    
+        if (!cellModal) {
+            return false;
         }
-        return false;
+    
+        const visibleByClass = cellModal.classList.contains('visible');
+        const bodyActive = document.body.classList.contains('stj-cell-modal-active');
+    
+        const styleDisplay = cellModal.style.display;
+        const visibleByStyle =
+            !!styleDisplay &&
+            styleDisplay !== 'none' &&
+            styleDisplay !== '';
+    
+        return (visibleByClass || visibleByStyle) && bodyActive;
     }
-
     function getCellLabelForConfirm(cell) {
         if (!cell) return 'このセル';
         const kwInput = cell.querySelector('input[type="text"], textarea, .stj-keyword-text');
