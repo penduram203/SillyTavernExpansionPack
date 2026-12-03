@@ -4883,11 +4883,6 @@ setTimeout(forceCleanGhostDom, 2500);
     
         if (!previewEl) return;
     
-        window.__stjPreviewIdSeq = window.__stjPreviewIdSeq || 0;
-        window.__stjPreviewIdSeq += 1;
-    
-        previewEl.id = `stjpreview-${Date.now()}-${window.__stjPreviewIdSeq}`;
-    
         const charName = document.getElementById('stjcharnamedisplay')?.textContent;
         const images = getCellImages(cell);
     
@@ -4901,16 +4896,40 @@ setTimeout(forceCleanGhostDom, 2500);
 
     function refreshAllCellPreviews(delay = 150) {
         setTimeout(() => {
+            const charName = document
+                .getElementById('stjcharnamedisplay')
+                ?.textContent
+                ?.trim();
+    
+            if (!charName) {
+                console.warn(
+                    '[STJ Editor] refreshAllCellPreviews skipped: charName is empty'
+                );
+                return;
+            }
+    
             document
                 .querySelectorAll(
                     '#stjkeywordscontainer .stj-keyword-item, #stjkeywordscontainer .stj-special-item'
                 )
                 .forEach((cell) => {
                     if (!cell.isConnected) return;
+    
+                    const images = getCellImages(cell);
+    
+                    if (!images.length) return;
+    
                     updateCellPreview(cell);
                 });
         }, delay);
     }    
+
+    window.addEventListener(
+        'stj-cell-menu-branch-confirmed',
+        () => {
+            refreshAllCellPreviews(500);
+        }
+    );
     
     function handleCellDropFromPath(cell, path) {
         cell = resolveDropTargetCell(cell);
@@ -5289,9 +5308,6 @@ setTimeout(forceCleanGhostDom, 2500);
             const existingMap = cleanedMap;
 
             populateFormFromImageMap(existingMap);
-            refreshAllCellPreviews(200);
-            setTimeout(() => refreshAllCellPreviews(600), 600);
-            
             try { saveData({ silent: true }); } catch (e) { /* ignore */ }
         }
 
@@ -6054,9 +6070,14 @@ function _stjDrawConnections(container, positions, children) {
         };
 
         const imageNames = parseImageNames(rawValue);
-
-        if (!charName || imageNames.length === 0) {
-            removeMedia(); removeLoading();
+        
+        if (!charName) {
+            return;
+        }
+        
+        if (imageNames.length === 0) {
+            removeMedia();
+            removeLoading();
             attachVideoBadge(previewEl, false).catch(() => {});
             placeholderShowNormal();
             delete previewEl.dataset.currentIndex;
@@ -8075,8 +8096,7 @@ async function waitForNewStandaloneCell(beforeUids, beforeCount, timeoutMs = 500
         });
         
         if (hasNewUid && cells.length > beforeCount) {
-            refreshAllCellPreviews(150);
-            setTimeout(() => refreshAllCellPreviews(400), 400);
+            refreshAllCellPreviews(300);
             return true;
         }
 
@@ -9397,14 +9417,6 @@ function _stjCleanupDeletedRecords() {
             if (typeof _stjScheduleTreeLayout === 'function') _stjScheduleTreeLayout();
         }
     }
-
-    window.addEventListener(
-        'stj-cell-menu-branch-confirmed',
-        () => {
-            refreshAllCellPreviews(200);
-            setTimeout(() => refreshAllCellPreviews(700), 700);
-        }
-    );
     
     function showError(message) {
         try {
