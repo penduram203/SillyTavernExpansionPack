@@ -10,6 +10,10 @@
     const CENTER_GAP_PX = 100;
     const PENDING_NEW_ENTRY_NAME_TTL_MS = 5000;
 
+    function wait(ms) {
+        return new Promise((resolve) => setTimeout(resolve, ms));
+    }    
+
     let currentTargetCell = null;
     let pendingBranchDraft = null;
     let pendingNewEntryNameTimer = null;
@@ -666,7 +670,12 @@
         window.__stjCreatingNewEntry = true;
     
         try {
-            const worldName = await resolveBranchWorldName(sourceInfo);
+            const worldName =
+                sourceInfo?.worldName ||
+                window.LorebookExpansion?.getChoicesWorldName?.() ||
+                window.LorebookExpansion?.getCurrentWorldName?.() ||
+                null;
+    
             if (!worldName) {
                 console.warn('[STJ Branch] ワールド名を特定できません');
                 return false;
@@ -932,7 +941,7 @@
     
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
-    
+
             await createEmptyLorebookEntry({
                 ...sourceInfo,
                 pendingText: cleanText,
