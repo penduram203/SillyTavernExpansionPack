@@ -8920,6 +8920,51 @@ if (addBtn) {
                     return { ok: false, error: String(e) };
                 }
             },
+
+            runLiveTest: () => {
+                try {
+                    if (typeof runLiveTest === 'function') {
+                        runLiveTest();
+                    }
+                } catch (error) {
+                    console.warn('[STJ Editor] runLiveTest error:', error);
+                }
+            },
+            
+            stjScheduleTreeLayout: () => {
+                try {
+                    if (typeof stjScheduleTreeLayout === 'function') {
+                        stjScheduleTreeLayout();
+                    }
+                } catch (error) {
+                    console.warn('[STJ Editor] stjScheduleTreeLayout error:', error);
+                }
+            },
+            
+            detectCharacterNameFromDOM: () => {
+                try {
+                    if (typeof detectCharacterNameFromDOM === 'function') {
+                        return detectCharacterNameFromDOM();
+                    }
+                } catch (error) {
+                    console.warn('[STJ Editor] detectCharacterNameFromDOM error:', error);
+                }
+            
+                return null;
+            },
+            
+            syncEditorWithLatestLorebook: async (charName) => {
+                try {
+                    if (typeof syncEditorWithLatestLorebook === 'function') {
+                        return await syncEditorWithLatestLorebook(charName);
+                    }
+                } catch (error) {
+                    console.warn('[STJ Editor] syncEditorWithLatestLorebook error:', error);
+                }
+            
+                return false;
+            },
+            
             restoreAllKeys: async function () {
                 const charName = detectCharacterNameFromDOM();
                 if (!charName) return { ok: false, message: 'no charName' };
