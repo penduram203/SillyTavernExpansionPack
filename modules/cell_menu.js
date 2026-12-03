@@ -648,7 +648,7 @@
             console.warn('[STJ Branch] ロアブック保存エラー:', error);
         }
     }
-    
+        
     async function createEmptyLorebookEntry(sourceInfo) {
         if (window.__stjCreatingNewEntry) {
             return false;
@@ -701,7 +701,7 @@
                 return false;
             }
     
-            await wait(500);
+            await wait(800);
     
             if (branchText) {
                 await renameCreatedEntry(worldName, createdUid, branchText);
@@ -941,17 +941,34 @@
     
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
-
-            await createEmptyLorebookEntry({
+    
+            const createdUid = await createEmptyLorebookEntry({
                 ...sourceInfo,
                 pendingText: cleanText,
             });
     
             await appendChoiceToLorebookData(cleanText, sourceInfo);
     
+            triggerChoiceAddForCell(
+                sourceInfo?.sourceCell,
+                cleanText,
+                sourceInfo
+            );
+    
+            const worldName =
+                sourceInfo?.worldName ||
+                window.LorebookExpansion?.getChoicesWorldName?.() ||
+                window.LorebookExpansion?.getCurrentWorldName?.() ||
+                null;
+    
+            await refreshStjEditorAfterBranch(worldName);
+    
             window.dispatchEvent(
                 new CustomEvent('stj-cell-menu-branch-confirmed', {
-                    detail: draft,
+                    detail: {
+                        ...draft,
+                        createdUid,
+                    },
                 })
             );
         } finally {
@@ -1345,6 +1362,51 @@
 
     window.addEventListener('resize', hideMenu);
 
+    async function refreshStjEditorAfterBranch(worldName) {
+        try {
+            if (!worldName) {
+                worldName =
+                    window.LorebookExpansion?.getChoicesWorldName?.() ||
+                    window.LorebookExpansion?.getCurrentWorldName?.() ||
+                    null;
+            }
+    
+            if (!worldName) {
+                console.warn('[STJ Branch] editor refresh skipped: no world name');
+                return false;
+            }
+    
+            window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
+    
+            if (typeof window.STJEditor?.forceSyncCache === 'function') {
+                await window.STJEditor.forceSyncCache(worldName);
+            }
+    
+            const charName =
+                document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
+                window.STJEditor?.detectCharacterNameFromDOM?.() ||
+                null;
+    
+            if (charName && typeof window.STJEditor?.syncEditorWithLatestLorebook === 'function') {
+                await window.STJEditor.syncEditorWithLatestLorebook(charName);
+            }
+    
+            if (typeof window.STJEditor?.runLiveTest === 'function') {
+                window.STJEditor.runLiveTest();
+            }
+    
+            if (typeof window.STJEditor?.stjScheduleTreeLayout === 'function') {
+                window.STJEditor.stjScheduleTreeLayout();
+            }
+    
+            console.log('[STJ Branch] JSON editor refreshed after branch creation');
+            return true;
+        } catch (error) {
+            console.warn('[STJ Branch] JSON editor refresh failed:', error);
+            return false;
+        }
+    }
+    
     window.STJCellMenu = {
         show: showMenuAt,
         hide: hideMenu,
