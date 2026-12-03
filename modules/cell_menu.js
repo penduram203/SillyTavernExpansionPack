@@ -486,21 +486,80 @@
         }
     }
 
-    async function storePendingBranchDraft(text, sourceInfo) {
-        const draft = {
-            text,
-            createdAt: Date.now(),
-            source: sourceInfo,
+    let isApplyingBranchDraft = false;
+
+    async function appendChoiceToLorebookData(text, sourceInfo) {
+        const lbe = window.LorebookExpansion;
+        if (!lbe || typeof lbe.getDataFor !== 'function' || typeof lbe.setDataFor !== 'function') {
+            console.warn('[STJ Branch] window.LorebookExpansion が利用できません');
+            return false;
+        }
+
+        const worldName =
+            sourceInfo?.worldName ||
+            (typeof lbe.getChoicesWorldName === 'function' ? lbe.getChoicesWorldName() : null) ||
+            (typeof lbe.getCurrentWorldName === 'function' ? lbe.getCurrentWorldName() : null);
+
+        const uid = sourceInfo?.uid ?? sourceInfo?.sourceCell?.dataset?.uid ?? null;
+        if (!worldName || uid === null || uid === undefined || uid === '') {
+            console.warn('[STJ Branch] worldName または uid が特定できません:', { worldName, uid });
+            return false;
+        }
+
+        const entryObj = sourceInfo?.entry || {
+            uid: /^\d+$/.test(String(uid)) ? Number(uid) : uid,
+            comment: sourceInfo?.comment || '',
+            key: sourceInfo?.keyword ? [sourceInfo.keyword] : [],
+            keys: sourceInfo?.keyword ? [sourceInfo.keyword] : [],
         };
-        pendingBranchDraft = draft;
-        window.STJPendingBranchDraft = draft;
 
-        triggerChoiceAddForCell(sourceInfo?.sourceCell, text, sourceInfo);
-        await createEmptyLorebookEntry(sourceInfo);
+        const currentData = lbe.getDataFor(worldName, uid, entryObj);
+        const nextChoices = Array.isArray(currentData.choices) ? [...currentData.choices] : [];
+        nextChoices.push(String(text ?? '').trim());
 
-        window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
-            detail: draft,
-        }));
+        lbe.setDataFor(worldName, uid, entryObj, {
+            ...currentData,
+            choices: nextChoices,
+        });
+
+        if (typeof lbe.clearWorldInfoEntriesCache === 'function') {
+            lbe.clearWorldInfoEntriesCache(worldName);
+        }
+
+        return true;
+    }
+
+    async function storePendingBranchDraft(text, sourceInfo) {
+        if (isApplyingBranchDraft) {
+            console.warn('[STJ Branch] 二重実行を防止しました');
+            return;
+        }
+        isApplyingBranchDraft = true;
+
+        try {
+            const draft = {
+                text,
+                createdAt: Date.now(),
+                source: sourceInfo,
+            };
+            pendingBranchDraft = draft;
+            window.STJPendingBranchDraft = draft;
+
+            // 1. 対象セルのエントリへ選択肢を追加（DOMボタンがある場合はそちらも同期）
+            await appendChoiceToLorebookData(text, sourceInfo);
+            triggerChoiceAddForCell(sourceInfo?.sourceCell, text, sourceInfo);
+
+            // 2. 新規エントリ作成（1回のみ）
+            await createEmptyLorebookEntry(sourceInfo);
+
+            window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
+                detail: draft,
+            }));
+        } finally {
+            setTimeout(() => {
+                isApplyingBranchDraft = false;
+            }, 300);
+        }
     }
 
     function openBranchInputDialog(cell) {
