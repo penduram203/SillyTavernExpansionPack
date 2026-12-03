@@ -453,17 +453,31 @@
     }
     
     async function deleteCellDirectly(cell) {
-        if (!cell) return false;
+        console.log('[STJ Branch Debug] セル削除ボタンが押されました', cell);
     
-        if (isAnyCellModalOpen) return false;
+        if (!cell) {
+            console.warn('[STJ Branch Debug] 削除対象セルがありません');
+            return false;
+        }
+    
+        if (isAnyCellModalOpen) {
+            console.warn('[STJ Branch Debug] セル編集モーダルが開いているため削除を中止しました');
+            return false;
+        }
     
         const label = getCellLabelForConfirm(cell);
     
+        console.log('[STJ Branch Debug] 削除確認ダイアログを表示します', label);
+    
         const confirmed = await showDeleteConfirmDialog(label);
+    
+        console.log('[STJ Branch Debug] 削除確認結果:', confirmed);
     
         if (!confirmed) return false;
     
         const identifiers = extractCellIdentifiers(cell);
+    
+        console.log('[STJ Branch Debug] 削除対象情報:', identifiers);
     
         if (typeof window.STJDeleteCellDirectly === 'function') {
             await window.STJDeleteCellDirectly(cell, identifiers);
@@ -472,7 +486,7 @@
         try {
             cleanupBranchGuardForCell(identifiers);
         } catch (error) {
-            console.warn('[STJ Branch] 削除後の名前保護解除エラー:', error);
+            console.warn('[STJ Branch Debug] 名前保護解除エラー:', error);
         }
     
         if (cell.parentElement) {
