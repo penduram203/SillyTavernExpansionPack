@@ -363,6 +363,94 @@
             console.warn('[STJ Branch] 画像マッピング削除エラー:', error);
         }        
     }
+
+    function cleanupBranchGuardForCell(identifiers) {
+        if (!identifiers) return;
+    
+        const worldName =
+            window.LorebookExpansion?.getChoicesWorldName?.() ||
+            window.LorebookExpansion?.getCurrentWorldName?.() ||
+            null;
+    
+        if (!worldName) return;
+    
+        const uid = identifiers?.uid;
+    
+        if (uid) {
+            window.__stjBranchNameGuard?.delete(
+                `${worldName}::${String(uid)}`
+            );
+        }
+    
+        const keyword = identifiers?.keyword || identifiers?.comment;
+    
+        if (keyword) {
+            const cleanedKeyword = String(keyword).trim();
+    
+            for (const [key, guard] of window.__stjBranchNameGuard?.entries() || []) {
+                if (
+                    key.startsWith(`${worldName}::`) &&
+                    guard?.name === cleanedKeyword
+                ) {
+                    window.__stjBranchNameGuard.delete(key);
+                }
+            }
+        }
+    
+        try {
+            if (uid) {
+                window.LorebookExpansion?.removeEntryData?.(
+                    worldName,
+                    String(uid)
+                );
+            }
+    
+            if (keyword) {
+                window.LorebookExpansion?.removeEntryData?.(
+                    worldName,
+                    cleanedKeyword
+                );
+            }
+        } catch (error) {
+            console.warn('[STJ Branch] LEX データ削除エラー:', error);
+        }
+    
+        try {
+            const ctx = window.SillyTavern?.getContext?.();
+            const char =
+                ctx?.characters?.[ctx?.characterId] ||
+                ctx?.character;
+    
+            const ext = char?.data?.extensions?.imagedisplayextension;
+    
+            if (ext && typeof ext === 'object' && keyword) {
+                const key = cleanedKeyword;
+    
+                if (Object.prototype.hasOwnProperty.call(ext, key)) {
+                    delete ext[key];
+    
+                    window.CharStore?.saveCharacterExtension?.(
+                        'imagedisplayextension',
+                        ext,
+                        true
+                    );
+    
+                    window.dispatchEvent(
+                        new CustomEvent('lbe-image-map-updated', {
+                            detail: {
+                                charName: char?.name,
+                                imageMap: ext,
+                            },
+                        })
+                    );
+                }
+            }
+        } catch (error) {
+            console.warn('[STJ Branch] 画像マッピング削除エラー:', error);
+        }
+    
+        console.log('[STJ Branch] 削除されたエントリの名前保護を解除しました');
+    }
     
     async function deleteCellDirectly(cell) {
         if (!cell) return false;
@@ -370,6 +458,7 @@
         if (isAnyCellModalOpen) return false;
     
         const label = getCellLabelForConfirm(cell);
+    
         const confirmed = await showDeleteConfirmDialog(label);
     
         if (!confirmed) return false;
@@ -380,11 +469,17 @@
             await window.STJDeleteCellDirectly(cell, identifiers);
         }
     
-        cleanupBranchGuardForCell(identifiers);
+        try {
+            cleanupBranchGuardForCell(identifiers);
+        } catch (error) {
+            console.warn('[STJ Branch] 削除後の名前保護解除エラー:', error);
+        }
     
         if (cell.parentElement) {
             const parentContainer = cell.parentElement;
+    
             cell.remove();
+    
             parentContainer.dispatchEvent(
                 new Event('change', { bubbles: true })
             );
