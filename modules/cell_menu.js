@@ -482,11 +482,6 @@
             return false;
         }
     
-        if (isAnyCellModalOpen) {
-            console.warn('[STJ Branch Debug] セル編集モーダルが開いているため削除を中止しました');
-            return false;
-        }
-    
         const label = getCellLabelForConfirm(cell);
     
         console.log('[STJ Branch Debug] 削除確認ダイアログを表示します', label);
@@ -495,7 +490,9 @@
     
         console.log('[STJ Branch Debug] 削除確認結果:', confirmed);
     
-        if (!confirmed) return false;
+        if (!confirmed) {
+            return false;
+        }
     
         const identifiers = extractCellIdentifiers(cell);
     
