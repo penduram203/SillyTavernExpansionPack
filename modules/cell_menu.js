@@ -336,6 +336,128 @@
         return true;
     }
 
+    async function createLorebookEntryForBranch(text, sourceInfo) {
+        const cleanText = String(text || '').trim();
+        if (!cleanText) return { ok: false, reason: 'empty_text' };
+
+        const lbeApi = window.LorebookExpansion || null;
+        const stjApi = window.STJEditor || null;
+
+        const worldName =
+            sourceInfo?.worldName ||
+            (typeof lbeApi?.getChoicesWorldName === 'function' ? lbeApi.getChoicesWorldName() : null) ||
+            (typeof lbeApi?.getCurrentWorldName === 'function' ? lbeApi.getCurrentWorldName() : null) ||
+            (typeof stjApi?.getCurrentWorldName === 'function' ? stjApi.getCurrentWorldName() : null) ||
+            null;
+
+        const entryPayload = {
+            key: [cleanText],
+            keysecondary: [],
+            comment: cleanText,
+            content: '',
+            constant: false,
+            selective: true,
+            order: 100,
+            position: 0,
+            disable: false,
+            excludeRecursion: false,
+            preventRecursion: false,
+            delayUntilRecursion: false,
+            probability: 100,
+            useProbability: true,
+            depth: 4,
+            group: '',
+            groupOverride: false,
+            groupWeight: 100,
+            scanDepth: null,
+            caseSensitive: null,
+            matchWholeWords: null,
+            useGroupScoring: null,
+            automationId: '',
+            role: 0,
+            sticky: 0,
+            cooldown: 0,
+            delay: 0,
+        };
+
+        try {
+            // 1. STJEditor 側に新規エントリ作成・保存ヘルパーがあれば優先利用
+            if (stjApi && typeof stjApi.createNewLorebookEntry === 'function') {
+                const created = await stjApi.createNewLorebookEntry(worldName, entryPayload, sourceInfo);
+                return { ok: true, worldName, created };
+            }
+
+            // 2. LorebookExpansion 側に新規エントリ作成ヘルパーがあれば利用
+            if (lbeApi && typeof lbeApi.createEntry === 'function') {
+                const created = await lbeApi.createEntry(worldName, entryPayload, sourceInfo);
+                return { ok: true, worldName, created };
+            }
+
+            // 3. SillyTavern の /api/worldinfo/get & /api/worldinfo/edit を使って新規 UID を採番して保存
+            if (worldName) {
+                const getRes = await fetch('/api/worldinfo/get', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    cache: 'no-store',
+                    body: JSON.stringify({ name: worldName }),
+                });
+
+                if (getRes.ok) {
+                    const worldData = await getRes.json();
+                    const rawEntries = worldData?.entries || {};
+                    const entriesObj = Array.isArray(rawEntries)
+                        ? Object.fromEntries(rawEntries.map((e, idx) => [String(e?.uid ?? idx), e]))
+                        : { ...rawEntries };
+
+                    const numericUids = Object.keys(entriesObj)
+                        .map((k) => Number(k))
+                        .filter((n) => Number.isFinite(n) && n >= 0);
+                    const nextUid = numericUids.length > 0 ? Math.max(...numericUids) + 1 : 0;
+
+                    entriesObj[String(nextUid)] = {
+                        uid: nextUid,
+                        ...entryPayload,
+                    };
+
+                    const editRes = await fetch('/api/worldinfo/edit', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            name: worldName,
+                            data: { entries: entriesObj },
+                        }),
+                    });
+
+                    if (editRes.ok) {
+                        if (typeof window.loadWorldInfo === 'function') {
+                            try {
+                                await window.loadWorldInfo(worldName);
+                            } catch (_) { /* ignore */ }
+                        }
+                        window.dispatchEvent(new CustomEvent('stj-lorebook-entry-created', {
+                            detail: {
+                                worldName,
+                                uid: nextUid,
+                                text: cleanText,
+                                source: sourceInfo,
+                            },
+                        }));
+                        return { ok: true, worldName, uid: nextUid };
+                    }
+                }
+            }
+
+            console.warn('[STJ Cell Menu] 新規ロアブックエントリを作成できませんでした（worldName 未取得または API 不在）', {
+                worldName,
+                cleanText,
+            });
+            return { ok: false, reason: 'no_world_or_api' };
+        } catch (err) {
+            console.error('[STJ Cell Menu] 新規ロアブックエントリ作成エラー:', err);
+            return { ok: false, reason: 'exception', error: err };
+        }
+    }
+
     function storePendingBranchDraft(text, sourceInfo) {
         const draft = {
             text,
@@ -347,9 +469,12 @@
 
         triggerChoiceAddForCell(sourceInfo?.sourceCell, text);
 
-        window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
-            detail: draft,
-        }));
+        void createLorebookEntryForBranch(text, sourceInfo).then((result) => {
+            draft.newEntryResult = result;
+            window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
+                detail: draft,
+            }));
+        });
     }
 
     function openBranchInputDialog(cell) {
