@@ -341,7 +341,7 @@
             console.log(`[STJ Branch Debug #${callId}] after 100ms choiceInputs:`, {
                 before: beforeInputs,
                 after: afterTimeoutInputs,
-                diff: beforeInputs >= 0 && afterTimeoutInputs >= 0 ? afterTimeoutInputs - beforeTimeoutInputs : null,
+                diff: beforeInputs >= 0 && afterTimeoutInputs >= 0 ? afterTimeoutInputs - beforeInputs : null,
             });
         }, 100);
 
