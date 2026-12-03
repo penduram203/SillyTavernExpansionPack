@@ -370,24 +370,123 @@
         return true;
     }
 
-    function createEmptyLorebookEntry() {
-        const createBtn = document.querySelector(
-            '#world_create_new_entry, #create_world_entry, .world_info_create_entry'
-        );
-        if (createBtn && typeof createBtn.click === 'function') {
+    async function createEmptyLorebookEntry(sourceInfo) {
+        // 1. ロアブック編集画面の #world_popup_new ボタンがあればクリック
+        const popupNewBtn = document.getElementById('world_popup_new');
+        if (popupNewBtn && typeof popupNewBtn.click === 'function') {
             try {
-                createBtn.click();
-                return true;
-            } catch (err) {
-                console.warn('[STJ Branch] createBtn.click() failed:', err);
+                popupNewBtn.focus({ preventScroll: true });
+            } catch (_) { /* ignore */ }
+            popupNewBtn.click();
+            if (window.$) {
+                try {
+                    window.$(popupNewBtn).trigger('click');
+                } catch (_) { /* ignore */ }
             }
+            return true;
         }
 
-        console.warn('[STJ Branch] 新規エントリ作成ボタンが見つかりません（403回避のため直接API呼び出しは行いません）');
-        return false;
+        // 2. stj_editor.js 側で公開されている新規エントリ作成関数があれば利用
+        if (typeof window.STJCreateEmptyWorldEntry === 'function') {
+            return await window.STJCreateEmptyWorldEntry(sourceInfo);
+        }
+
+        // 3. SillyTavern の world-info.js モジュール経由で新規エントリを追加・保存
+        const lbeApi = window.LorebookExpansion || null;
+        const worldName =
+            sourceInfo?.worldName ||
+            (typeof lbeApi?.getChoicesWorldName === 'function' ? lbeApi.getChoicesWorldName() : null) ||
+            (typeof lbeApi?.getCurrentWorldName === 'function' ? lbeApi.getCurrentWorldName() : null) ||
+            null;
+
+        if (!worldName) {
+            console.warn('[STJ Branch] 対象ワールド名が特定できないため新規エントリ作成をスキップしました');
+            return false;
+        }
+
+        try {
+            const wiMod = typeof lbeApi?.getWorldInfoModule === 'function'
+                ? await lbeApi.getWorldInfoModule()
+                : await import('../../../../world-info.js');
+
+            if (!wiMod) {
+                console.warn('[STJ Branch] world-info.js モジュールを取得できません');
+                return false;
+            }
+
+            if (typeof wiMod.createNewWorldInfoEntry === 'function') {
+                await wiMod.createNewWorldInfoEntry(worldName);
+                return true;
+            }
+
+            const book = wiMod.world_info?.[worldName] || window.world_info?.[worldName];
+            if (!book) {
+                console.warn(`[STJ Branch] world_info["${worldName}"] が見つかりません`);
+                return false;
+            }
+
+            if (!book.entries || typeof book.entries !== 'object') {
+                book.entries = {};
+            }
+
+            const existingUids = Object.keys(book.entries)
+                .map((k) => Number(k))
+                .filter((n) => Number.isFinite(n));
+            const nextUid = existingUids.length > 0 ? Math.max(...existingUids) + 1 : 0;
+
+            book.entries[String(nextUid)] = {
+                uid: nextUid,
+                key: [],
+                keysecondary: [],
+                comment: '',
+                content: '',
+                constant: false,
+                vectorized: false,
+                selective: true,
+                selectiveLogic: 0,
+                addMemo: true,
+                order: 100,
+                position: 0,
+                disable: false,
+                excludeRecursion: false,
+                preventRecursion: false,
+                delayUntilRecursion: false,
+                probability: 100,
+                useProbability: true,
+                depth: 4,
+                group: '',
+                groupOverride: false,
+                groupWeight: 100,
+                scanDepth: null,
+                caseSensitive: null,
+                matchWholeWords: null,
+                useGroupScoring: null,
+                automationId: '',
+                role: null,
+                sticky: 0,
+                cooldown: 0,
+                delay: 0,
+                displayIndex: nextUid,
+            };
+
+            if (typeof wiMod.saveWorldInfo === 'function') {
+                await wiMod.saveWorldInfo(worldName, book, true);
+            } else if (typeof window.saveWorldInfo === 'function') {
+                await window.saveWorldInfo(worldName, book, true);
+            }
+
+            if (typeof lbeApi?.clearWorldInfoEntriesCache === 'function') {
+                lbeApi.clearWorldInfoEntriesCache(worldName);
+            }
+
+            return true;
+        } catch (err) {
+            console.error('[STJ Branch] world-info.js 経由の新規エントリ作成エラー:', err);
+            return false;
+        }
     }
 
-    function storePendingBranchDraft(text, sourceInfo) {
+    async function storePendingBranchDraft(text, sourceInfo) {
         const draft = {
             text,
             createdAt: Date.now(),
@@ -397,7 +496,7 @@
         window.STJPendingBranchDraft = draft;
 
         triggerChoiceAddForCell(sourceInfo?.sourceCell, text, sourceInfo);
-        createEmptyLorebookEntry();
+        await createEmptyLorebookEntry(sourceInfo);
 
         window.dispatchEvent(new CustomEvent('stj-cell-menu-branch-confirmed', {
             detail: draft,
