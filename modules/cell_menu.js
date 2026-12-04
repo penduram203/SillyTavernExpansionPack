@@ -880,9 +880,17 @@
     
         const popupNewBtn = document.getElementById('world_popup_new');
     
-        if (!popupNewBtn || typeof popupNewBtn.click !== 'function') {
-            console.warn('[STJ Branch] #world_popup_new が見つかりません');
-            return false;
+        if (popupNewBtn && typeof popupNewBtn.click === 'function') {
+            window.stjCreatingNewEntry = true;
+        
+            try {
+                popupNewBtn.click();
+                return true;
+            } finally {
+                setTimeout(() => {
+                    window.stjCreatingNewEntry = false;
+                }, 500);
+            }
         }
     
         window.__stjCreatingNewEntry = true;
