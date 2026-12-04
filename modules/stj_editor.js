@@ -2752,6 +2752,10 @@ setTimeout(forceCleanGhostDom, 2500);
                     console.log('[STJ Editor] character.data を権威ソースとして使用（extensionSettings フォールバック無効）');
                 }
                 await syncEditorWithLatestLorebook(effectiveCharName);
+                refreshAllCellPreviews(200);
+                setTimeout(() => {
+                    refreshAllCellPreviews(800);
+                }, 800);
                 setupPreviewListeners();
                 runLiveTest();
                 syncStandaloneContainerTopState();
