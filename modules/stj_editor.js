@@ -25,6 +25,7 @@
     const THUMB_SUFFIX = '_thum.png';
     const THUMB_EXIST_CACHE_TTL_MS = 60000;
     const _stjThumbUrlCache = new Map();
+    const stjPreviewImageCache = new Map();
     const _stjThumbExistCache = new Map();
 
     let stjModalEl = null;
@@ -6318,45 +6319,96 @@ setTimeout(forceCleanGhostDom, 2500);
             removeLoading(); placeholderHide();
         } else {
             let displaySrc = fullPath;
-            if (/\.(gif|png)$/i.test(origFileName)) {
-                try {
-                    if (window.GicApi?.getStaticFrameUrl) {
-                        const staticUrl = await window.GicApi.getStaticFrameUrl(origFileName, charName);
-                        if (_previewLoadGen.get(previewEl) !== myGen) { removeLoading(); return; }
-                        if (staticUrl) displaySrc = staticUrl;
-                    }
-                } catch (e) { /* ignore */ }
-            }
-
-            const img = new Image();
-            img.src = displaySrc;
-            img.alt = fileName;
-            let decodeOk = false;
+        
             try {
-                if (typeof img.decode === 'function') {
-                    await img.decode();
-                    decodeOk = true;
-                } else {
-                    await new Promise((resolve, reject) => {
-                        img.onload = () => { decodeOk = true; resolve(); };
-                        img.onerror = () => reject(new Error('load failed'));
-                    });
+                if (window.GicApi?.getStaticFrameUrl) {
+                    const staticUrl = await window.GicApi.getStaticFrameUrl(
+                        origFileName,
+                        charName
+                    );
+        
+                    if (previewLoadGen.get(previewEl) !== myGen) {
+                        return;
+                    }
+        
+                    if (staticUrl) {
+                        displaySrc = staticUrl;
+                    }
                 }
-            } catch (e) { decodeOk = false; }
-            if (_previewLoadGen.get(previewEl) !== myGen) { removeLoading(); return; }
-            if (!decodeOk) {
-                removeLoading();
-                attachVideoBadge(previewEl, false).catch(() => {});
-                placeholderShowError();
-                previewEl.dataset.currentPath = '__missing__';
+            } catch (error) {
+                console.warn(
+                    '[STJ Editor] getStaticFrameUrl failed:',
+                    error
+                );
+            }
+        
+            if (previewLoadGen.get(previewEl) !== myGen) {
                 return;
             }
-            img.style.width = '100%'; img.style.height = '100%';
-            img.style.objectFit = 'contain'; img.style.display = 'block';
+        
+            const cacheKey = `${charName}:${displaySrc}`;
+            let objectUrl = stjPreviewImageCache.get(cacheKey);
+        
+            if (!objectUrl) {
+                try {
+                    const response = await fetch(displaySrc, {
+                        cache: 'force-cache'
+                    });
+        
+                    if (previewLoadGen.get(previewEl) !== myGen) {
+                        return;
+                    }
+        
+                    if (response.ok) {
+                        const blob = await response.blob();
+                        objectUrl = URL.createObjectURL(blob);
+                        stjPreviewImageCache.set(cacheKey, objectUrl);
+                    }
+                } catch (error) {
+                    console.warn(
+                        '[STJ Editor] preview image cache failed:',
+                        error
+                    );
+                }
+            }
+        
+            if (previewLoadGen.get(previewEl) !== myGen) {
+                return;
+            }
+        
+            const finalSrc = objectUrl || displaySrc;
+        
+            const img = new Image();
+            img.src = finalSrc;
+        
+            try {
+                await img.decode();
+            } catch (error) {
+                console.warn(
+                    '[STJ Editor] image decode failed:',
+                    error
+                );
+            }
+        
+            if (previewLoadGen.get(previewEl) !== myGen) {
+                return;
+            }
+        
+            img.style.width = '100%';
+            img.style.height = '100%';
+            img.style.objectFit = 'contain';
+            img.style.display = 'block';
+            img.style.backgroundColor = 'transparent';
+        
             previewEl.appendChild(img);
-            attachVideoBadge(previewEl, false, origFileName, charName).catch(() => {});
+        
+            attachVideoBadge(previewEl, false, origFileName, charName).catch(
+                () => {}
+            );
+        
             previewEl.dataset.currentPath = fullPath;
-            removeLoading(); placeholderHide();
+            removeLoading();
+            placeholderHide();
         }
     }
 
