@@ -9675,18 +9675,31 @@ function _stjCleanupDeletedRecords() {
             const beforeUids = new Set(beforeCells.map(readCellUid).filter(Boolean));
             const beforeCount = beforeCells.length;
     
-            const newEntryBtn = document.getElementById('world_popup_new');
+            let newEntryBtn = document.getElementById('world_popup_new');
+            
             if (!newEntryBtn) {
-                throw new Error('world_popup_new ボタンが見つかりません');
-            }
-            try {
-                if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
-                    await window.STJEditor.forceSyncCache(worldName);
-                    await new Promise((resolve) => setTimeout(resolve, 300));
+                const wiIcon = document.getElementById('world_drawer_icon');
+            
+                console.log('[STJ DEBUG] World Info drawer icon', {
+                    found: !!wiIcon,
+                });
+            
+                if (!wiIcon) {
+                    throw new Error('World Info drawer icon not found');
                 }
-            } catch (error) {
-                console.warn('[STJ Editor] 新規エントリ作成前の同期エラー:', error);
+            
+                wiIcon.click();
+            
+                for (let i = 0; i < 30 && !newEntryBtn; i++) {
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                    newEntryBtn = document.getElementById('world_popup_new');
+                }
             }
+            
+            if (!newEntryBtn) {
+                throw new Error('world_popup_new button not found');
+            }
+            
             newEntryBtn.click();
     
             const appeared = await waitForNewCell(
