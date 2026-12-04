@@ -59,6 +59,7 @@
     
     // ===== エディタ初期化中フラグ =====
     let _editorLoading = false;
+    const previewLoadGen = new WeakMap();
     const _explicitlyDeletedKeys = new Set();
 
     const STJ_MIGRATION_META_NS = 'image_display_extension_meta';
@@ -6144,15 +6145,13 @@ setTimeout(forceCleanGhostDom, 2500);
         });
     }
 
-    const _previewLoadGen = new WeakMap();
-
     async function updateImagePreview(previewId, charName, rawValue, targetIndex = 0) {
         const previewEl = document.getElementById(previewId);
         if (!previewEl) return;
         previewEl.style.position = 'relative';
 
-        const myGen = (_previewLoadGen.get(previewEl) || 0) + 1;
-        _previewLoadGen.set(previewEl, myGen);
+        const myGen = (previewLoadGen.get(previewEl) || 0) + 1;
+        previewLoadGen.set(previewEl, myGen);
 
         let placeholder = previewEl.querySelector(':scope > .stj-preview-text');
         if (!placeholder) {
@@ -6222,7 +6221,7 @@ setTimeout(forceCleanGhostDom, 2500);
         const origFileName = resolveThumbToOriginal(fileName);
 
         const fullPath = await detectImageExtension(charName, fileName);
-        if (_previewLoadGen.get(previewEl) !== myGen) return;
+        if (previewLoadGen.get(previewEl) !== myGen) return;
 
         if (fullPath === null) {
             removeMedia(); removeLoading();
@@ -6254,7 +6253,7 @@ setTimeout(forceCleanGhostDom, 2500);
 
         if (isVideoUrl(fullPath)) {
             const thumbUrl = await ensureThumbForEditor(fileName, charName);
-            if (_previewLoadGen.get(previewEl) !== myGen) { removeLoading(); return; }
+            if (previewLoadGen.get(previewEl) !== myGen) { removeLoading(); return; }
             if (thumbUrl) {
                 const img = new Image();
                 img.src = thumbUrl;
@@ -6262,7 +6261,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     if (typeof img.decode === 'function') await img.decode();
                     else await new Promise((res, rej) => { img.onload = res; img.onerror = rej; });
                 } catch (e) { /* fall through to video */ }
-                if (_previewLoadGen.get(previewEl) === myGen) {
+                if (previewLoadGen.get(previewEl) === myGen) {
                     img.style.width = '100%'; img.style.height = '100%';
                     img.style.objectFit = 'contain'; img.style.display = 'block';
                     img.style.backgroundColor = 'transparent';
@@ -6302,7 +6301,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 video.addEventListener('error', finish, { once: true });
                 setTimeout(finish, 2500);
             });
-            if (_previewLoadGen.get(previewEl) !== myGen) { removeLoading(); return; }
+            if (previewLoadGen.get(previewEl) !== myGen) { removeLoading(); return; }
             if (video.readyState === 0) {
                 removeLoading();
                 attachVideoBadge(previewEl, false).catch(() => {});
