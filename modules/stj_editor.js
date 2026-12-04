@@ -9704,13 +9704,27 @@ function _stjCleanupDeletedRecords() {
             };
 
             const hasRenderedConnections = () => {
-                if (_stjTreeLayoutInFlight || _stjTreeLayoutPending || _stjTreeLayoutTimer) {
-                    return false;
+                try {
+                    const inFlight =
+                        (typeof _stjTreeLayoutInFlight !== 'undefined' && Boolean(_stjTreeLayoutInFlight)) ||
+                        Boolean(window._stjTreeLayoutInFlight);
+                    const pending =
+                        (typeof _stjTreeLayoutPending !== 'undefined' && Boolean(_stjTreeLayoutPending)) ||
+                        Boolean(window._stjTreeLayoutPending);
+                    const timer =
+                        (typeof _stjTreeLayoutTimer !== 'undefined' && Boolean(_stjTreeLayoutTimer)) ||
+                        Boolean(window._stjTreeLayoutTimer);
+
+                    if (inFlight || pending || timer) {
+                        return false;
+                    }
+                    const svg = container.querySelector(':scope > .stj-tree-svg');
+                    if (!svg) return false;
+                    const paths = svg.querySelectorAll('path');
+                    return paths.length > 0;
+                } catch (_) {
+                    return true;
                 }
-                const svg = container.querySelector(':scope > .stj-tree-svg');
-                if (!svg) return false;
-                const paths = svg.querySelectorAll('path');
-                return paths.length > 0;
             };
 
             if (hasRenderedConnections()) {
