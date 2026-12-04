@@ -2752,10 +2752,10 @@ setTimeout(forceCleanGhostDom, 2500);
                     console.log('[STJ Editor] character.data を権威ソースとして使用（extensionSettings フォールバック無効）');
                 }
                 await syncEditorWithLatestLorebook(effectiveCharName);
-                refreshAllCellPreviews(2000);
+                refreshAllCellPreviews(200);
                 setTimeout(() => {
-                    refreshAllCellPreviews(8000);
-                }, 8000);
+                    refreshAllCellPreviews(800);
+                }, 800);
                 setupPreviewListeners();
                 runLiveTest();
                 syncStandaloneContainerTopState();
@@ -4898,7 +4898,7 @@ setTimeout(forceCleanGhostDom, 2500);
         );
     }
 
-    function refreshAllCellPreviews(delay = 300) {
+    function refreshAllCellPreviews(delay = 150) {
         setTimeout(() => {
             const charName =
                 document
@@ -4920,9 +4920,14 @@ setTimeout(forceCleanGhostDom, 2500);
                 nameEl.textContent = charName;
             }
     
-            document
+            const scope =
+                document.getElementById('stj_export_modal') ||
+                document.getElementById('stjexportmodal') ||
+                document;
+    
+            scope
                 .querySelectorAll(
-                    '#stjkeywordscontainer .stj-keyword-item, #stjkeywordscontainer .stj-special-item'
+                    '.stj-keyword-item, .stj-special-item'
                 )
                 .forEach((cell) => {
                     if (!cell.isConnected) return;
@@ -4934,8 +4939,54 @@ setTimeout(forceCleanGhostDom, 2500);
                     updateCellPreview(cell);
                 });
         }, delay);
-    }   
+    }
 
+    function installStjExportModalPreviewRefresher() {
+        if (window.stjExportModalPreviewRefresherInstalled) {
+            return;
+        }
+    
+        const modal = document.getElementById('stj_export_modal');
+    
+        if (!modal) {
+            setTimeout(installStjExportModalPreviewRefresher, 500);
+            return;
+        }
+    
+        window.stjExportModalPreviewRefresherInstalled = true;
+    
+        const observer = new MutationObserver(() => {
+            const computedStyle = window.getComputedStyle(modal);
+    
+            if (computedStyle.display === 'none') {
+                return;
+            }
+    
+            console.log(
+                '[STJ Editor] stj_export_modal が表示されたためサムネイルを再描画します'
+            );
+    
+            refreshAllCellPreviews(100);
+            setTimeout(() => refreshAllCellPreviews(600), 600);
+            setTimeout(() => refreshAllCellPreviews(1500), 1500);
+        });
+    
+        observer.observe(modal, {
+            attributes: true,
+            attributeFilter: ['style', 'class']
+        });
+    
+        const computedStyle = window.getComputedStyle(modal);
+    
+        if (computedStyle.display !== 'none') {
+            refreshAllCellPreviews(100);
+            setTimeout(() => refreshAllCellPreviews(600), 600);
+            setTimeout(() => refreshAllCellPreviews(1500), 1500);
+        }
+    }
+    
+    installStjExportModalPreviewRefresher();
+    
     window.addEventListener(
         'stj-cell-menu-branch-confirmed',
         () => {
@@ -5590,7 +5641,7 @@ setTimeout(forceCleanGhostDom, 2500);
         return { positions, children };
     }
 
-function _stjDrawConnections(container, positions, children) {
+    function _stjDrawConnections(container, positions, children) {
         const old = container.querySelector(':scope > .stj-tree-svg');
         if (old) old.remove();
 
