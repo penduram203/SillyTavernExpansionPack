@@ -5012,7 +5012,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 );
             }
     
-            refreshAllCellPreviews(0);
+            
     
             setTimeout(() => refreshAllCellPreviews(300), 300);
             setTimeout(() => refreshAllCellPreviews(1000), 1000);
@@ -9799,9 +9799,25 @@ function _stjCleanupDeletedRecords() {
 
             await _stjWaitForBranchTreeRender(5000);
 
-            refreshAllCellPreviews(0);
+            const callRefreshPreviews = () => {
+                if (typeof refreshAllCellPreviews === 'function') {
+                    refreshAllCellPreviews(0);
+                } else if (typeof window.refreshAllCellPreviews === 'function') {
+                    window.refreshAllCellPreviews(0);
+                } else if (typeof window.STJEditor?.refreshAllCellPreviews === 'function') {
+                    window.STJEditor.refreshAllCellPreviews(0);
+                } else if (typeof updateCellPreview === 'function') {
+                    document
+                        .querySelectorAll('#stj_export_modal .stj-keyword-item, #stj_export_modal .stj-special-item, #stj_export_modal .stj-standalone-cell-item')
+                        .forEach((cell) => {
+                            try { updateCellPreview(cell); } catch (_) {}
+                        });
+                }
+            };
+
+            callRefreshPreviews();
             await new Promise((resolve) => setTimeout(resolve, 250));
-            refreshAllCellPreviews(0);
+            callRefreshPreviews();
  
             if (typeof runLiveTest === 'function') runLiveTest();
             await new Promise((resolve) => {
