@@ -1172,38 +1172,37 @@
             console.warn('[STJ Branch] 二重実行を防止しました');
             return;
         }
-     
+    
         isApplyingBranchDraft = true;
-        let lockAcquired = false;
-     
+    
         try {
             const cleanText = String(text ?? '').trim();
     
             if (!cleanText) return;
-
-            if (typeof window.showStjProcessLockOverlay === 'function') {
+            if (typeof window.startStjBranchProcessLock === 'function') {
+                window.startStjBranchProcessLock();
+            } else if (typeof window.showStjProcessLockOverlay === 'function') {
                 window.showStjProcessLockOverlay('分岐エントリ作成・ツリー反映中…');
-                lockAcquired = true;
             }
     
             setPendingNewEntryName(cleanText);
-     
+    
             const draft = {
                 text: cleanText,
                 createdAt: Date.now(),
                 source: sourceInfo,
             };
-     
+    
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
-     
+    
             const createdUid = await createEmptyLorebookEntry({
                 ...sourceInfo,
                 pendingText: cleanText,
             });
-     
+    
             await appendChoiceToLorebookData(cleanText, sourceInfo);
-     
+    
             triggerChoiceAddForCell(
                 sourceInfo?.sourceCell,
                 cleanText,
@@ -1215,9 +1214,9 @@
                 window.LorebookExpansion?.getChoicesWorldName?.() ||
                 window.LorebookExpansion?.getCurrentWorldName?.() ||
                 null;
-   
-            await refreshStjEditorAfterBranch(worldName);
     
+            await refreshStjEditorAfterBranch(worldName);
+     
             window.dispatchEvent(
                 new CustomEvent('stj-cell-menu-branch-confirmed', {
                     detail: {
@@ -1226,8 +1225,12 @@
                     },
                 })
             );
+
+            await wait(2600);
         } finally {
-            if (lockAcquired && typeof window.hideStjProcessLockOverlay === 'function') {
+            if (typeof window.stopStjBranchProcessLock === 'function') {
+                window.stopStjBranchProcessLock();
+            } else if (typeof window.hideStjProcessLockOverlay === 'function') {
                 window.hideStjProcessLockOverlay();
             }
             setTimeout(() => {
@@ -1372,7 +1375,9 @@
             }
 
             errorMsgEl.style.display = 'none';
-            if (typeof window.showStjProcessLockOverlay === 'function') {
+            if (typeof window.startStjBranchProcessLock === 'function') {
+                window.startStjBranchProcessLock();
+            } else if (typeof window.showStjProcessLockOverlay === 'function') {
                 window.showStjProcessLockOverlay('分岐エントリ作成・ツリー反映中…');
             }
             storePendingBranchDraft(text, sourceInfo);
