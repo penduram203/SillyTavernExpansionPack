@@ -9755,7 +9755,14 @@ function _stjCleanupDeletedRecords() {
                     : '分岐エントリ作成・ツリー反映中…'
             );
         }
- 
+
+        const safetyTimer = setTimeout(() => {
+            if (_stjBranchLockActive) {
+                _stjBranchLockActive = false;
+                window.hideStjProcessLockOverlay?.();
+            }
+        }, 8000);
+        
         try {
             const charName =
                 document.getElementById('stj_char_name_display')?.textContent?.trim() ||
@@ -9790,7 +9797,7 @@ function _stjCleanupDeletedRecords() {
                 }, 200);
             });
         } finally {
-
+            clearTimeout(safetyTimer);
             if (_stjBranchLockActive) {
                 _stjBranchLockActive = false;
                 window.hideStjProcessLockOverlay?.();
@@ -9807,12 +9814,23 @@ function _stjCleanupDeletedRecords() {
                 : '分岐エントリ作成・ツリー反映中…'
         );
     }
-
+    // 分岐追加ダイアログの「はい」ボタン／確定操作をキャプチャして即座に暗転開始
     document.addEventListener('click', (e) => {
-        const yesBtn = e.target?.closest?.(
-            '#stj_branch_confirm_yes, .stj-branch-confirm-yes, [data-stj-branch-confirm="yes"]'
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+
+        const yesBtn = target.closest(
+            '#stj_branch_confirm_yes, .stj-branch-confirm-yes, [data-stj-branch-confirm="yes"], #stj_confirm_dialog .stj-confirm-yes'
         );
-        if (!yesBtn) return;
+        const branchDialog = target.closest(
+            '#stj_branch_dialog, .stj-branch-dialog, [data-stj-branch-modal], #stj_confirm_dialog'
+        );
+        const isConfirmLikeButton =
+            branchDialog &&
+            target.closest('button, [role="button"]') &&
+            /はい|決定|作成|追加|ok|confirm/i.test((target.textContent || '').trim());
+
+        if (!yesBtn && !isConfirmLikeButton) return;
         startStjBranchProcessLock();
     }, true);
 
