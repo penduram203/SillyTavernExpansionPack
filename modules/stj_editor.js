@@ -4889,11 +4889,17 @@ setTimeout(forceCleanGhostDom, 2500);
     
         if (!previewEl) return;
     
-        const charName = document.getElementById('stjcharnamedisplay')?.textContent;
+        const charName =
+            document
+                .getElementById('stjcharnamedisplay')
+                ?.textContent
+                ?.trim() ||
+            detectCharacterNameFromDOM();
+    
         const images = getCellImages(cell);
     
         updateImagePreview(
-            previewEl.id,
+            previewEl,
             charName,
             images.join(','),
             0
@@ -6145,11 +6151,16 @@ setTimeout(forceCleanGhostDom, 2500);
         });
     }
 
-    async function updateImagePreview(previewId, charName, rawValue, targetIndex = 0) {
-        const previewEl = document.getElementById(previewId);
+    async function updateImagePreview(previewIdOrEl, charName, rawValue, targetIndex = 0) {
+        const previewEl =
+            typeof previewIdOrEl === 'string'
+                ? document.getElementById(previewIdOrEl)
+                : previewIdOrEl;
+    
         if (!previewEl) return;
+    
         previewEl.style.position = 'relative';
-
+    
         const myGen = (previewLoadGen.get(previewEl) || 0) + 1;
         previewLoadGen.set(previewEl, myGen);
 
