@@ -4897,7 +4897,7 @@ setTimeout(forceCleanGhostDom, 2500);
             0
         );
     }
-
+    
     function refreshAllCellPreviews(delay = 150) {
         setTimeout(() => {
             const charName =
@@ -4941,6 +4941,65 @@ setTimeout(forceCleanGhostDom, 2500);
         }, delay);
     }
 
+    let stjFirstOpenRecoveryRunning = false;
+    
+    async function recoverFirstOpenThumbnails() {
+        if (stjFirstOpenRecoveryRunning) return;
+    
+        stjFirstOpenRecoveryRunning = true;
+    
+        try {
+            let charName = '';
+    
+            for (let attempt = 0; attempt < 25; attempt++) {
+                charName =
+                    document
+                        .getElementById('stjcharnamedisplay')
+                        ?.textContent
+                        ?.trim() ||
+                    detectCharacterNameFromDOM();
+    
+                if (charName) {
+                    break;
+                }
+    
+                await new Promise((resolve) => setTimeout(resolve, 200));
+            }
+    
+            if (!charName) {
+                console.warn(
+                    '[STJ Editor] 初回サムネイル復旧を中止: charName を解決できません'
+                );
+                return;
+            }
+    
+            const nameEl = document.getElementById('stjcharnamedisplay');
+    
+            if (nameEl && !nameEl.textContent?.trim()) {
+                nameEl.textContent = charName;
+            }
+    
+            try {
+                await syncEditorWithLatestLorebook(charName);
+            } catch (error) {
+                console.warn(
+                    '[STJ Editor] 初回サムネイル復旧の同期エラー:',
+                    error
+                );
+            }
+    
+            refreshAllCellPreviews(0);
+    
+            setTimeout(() => refreshAllCellPreviews(300), 300);
+            setTimeout(() => refreshAllCellPreviews(1000), 1000);
+            setTimeout(() => refreshAllCellPreviews(2500), 2500);
+        } finally {
+            setTimeout(() => {
+                stjFirstOpenRecoveryRunning = false;
+            }, 3000);
+        }
+    }
+    
     function installStjExportModalPreviewRefresher() {
         if (window.stjExportModalPreviewRefresherInstalled) {
             return;
@@ -4955,34 +5014,31 @@ setTimeout(forceCleanGhostDom, 2500);
     
         window.stjExportModalPreviewRefresherInstalled = true;
     
-        const observer = new MutationObserver(() => {
-            const computedStyle = window.getComputedStyle(modal);
+        let lastVisible = false;
     
-            if (computedStyle.display === 'none') {
-                return;
+        const checkVisibility = () => {
+            const isVisible =
+                window.getComputedStyle(modal).display !== 'none';
+    
+            if (isVisible && !lastVisible) {
+                console.log(
+                    '[STJ Editor] stj_export_modal 表示を検出: 初回サムネイル復旧を開始します'
+                );
+    
+                recoverFirstOpenThumbnails();
             }
     
-            console.log(
-                '[STJ Editor] stj_export_modal が表示されたためサムネイルを再描画します'
-            );
+            lastVisible = isVisible;
+        };
     
-            refreshAllCellPreviews(100);
-            setTimeout(() => refreshAllCellPreviews(600), 600);
-            setTimeout(() => refreshAllCellPreviews(1500), 1500);
-        });
+        const observer = new MutationObserver(checkVisibility);
     
         observer.observe(modal, {
             attributes: true,
             attributeFilter: ['style', 'class']
         });
     
-        const computedStyle = window.getComputedStyle(modal);
-    
-        if (computedStyle.display !== 'none') {
-            refreshAllCellPreviews(100);
-            setTimeout(() => refreshAllCellPreviews(600), 600);
-            setTimeout(() => refreshAllCellPreviews(1500), 1500);
-        }
+        checkVisibility();
     }
     
     installStjExportModalPreviewRefresher();
