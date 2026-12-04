@@ -8353,9 +8353,7 @@ if (addBtn) {
 
         try {
             autoSave({ immediate: true });
-            console.log('[STJ DEBUG] before worldpopupnew click', {
-                worldPopupNew: !!newEntryBtn,
-            });
+
             const newEntryBtn = document.getElementById('world_popup_new');
             if (!newEntryBtn) {
                 throw new Error('world_popup_new button not found');
@@ -9432,92 +9430,6 @@ function _stjCleanupDeletedRecords() {
         return '新規エントリ作成中…';
     }
     
-    function showStjBlockingOverlay(message) {
-        hideStjBlockingOverlay();
-    
-        const overlay = document.createElement('div');
-        overlay.id = 'stj-blocking-overlay';
-        overlay.textContent = message || '処理中...';
-    
-        overlay.style.cssText = [
-            'position: fixed',
-            'inset: 0',
-            'z-index: 2147483000',
-            'display: flex',
-            'align-items: center',
-            'justify-content: center',
-            'background: rgba(0, 0, 0, 0.55)',
-            'color: #ffffff',
-            'font-size: 20px',
-            'font-weight: 800',
-            'text-align: center',
-            'padding: 24px',
-            'pointer-events: auto',
-            'user-select: none',
-            '-webkit-user-select: none'
-        ].join(';');
-    
-        const blockEvent = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-        };
-    
-        const blockKey = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-        };
-    
-        overlay.stjBlockEvent = blockEvent;
-        overlay.stjBlockKey = blockKey;
-    
-        [
-            'pointerdown',
-            'pointerup',
-            'mousedown',
-            'mouseup',
-            'click',
-            'dblclick',
-            'contextmenu',
-            'wheel'
-        ].forEach((type) => {
-            document.addEventListener(type, blockEvent, true);
-        });
-    
-        document.addEventListener('keydown', blockKey, true);
-    
-        document.body.appendChild(overlay);
-    }
-    
-    function hideStjBlockingOverlay() {
-        const overlay = document.getElementById('stj-blocking-overlay');
-    
-        if (!overlay) return;
-    
-        const blockEvent = overlay.stjBlockEvent;
-        const blockKey = overlay.stjBlockKey;
-    
-        if (blockEvent) {
-            [
-                'pointerdown',
-                'pointerup',
-                'mousedown',
-                'mouseup',
-                'click',
-                'dblclick',
-                'contextmenu',
-                'wheel'
-            ].forEach((type) => {
-                document.removeEventListener(type, blockEvent, true);
-            });
-        }
-    
-        if (blockKey) {
-            document.removeEventListener('keydown', blockKey, true);
-        }
-    
-        overlay.remove();
-    }
-    
     function showCreatingOverlay() {
         hideCreatingOverlay();
     
@@ -9635,51 +9547,6 @@ function _stjCleanupDeletedRecords() {
     }
 
     async function handleNewEntryClick(button) {
-        console.log('[STJ DEBUG] new entry click', {
-            worldName: (
-                window.LorebookExpansion?.getChoicesWorldName?.() ||
-                window.LorebookExpansion?.getCurrentWorldName?.() ||
-                ''
-            ),
-            charName: (
-                window.SillyTavern?.getContext?.()?.character?.name ||
-                document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
-                ''
-            ),
-            worldPopup: !!document.getElementById('worldpopup'),
-            worldPopupNew: !!document.getElementById('worldpopupnew'),
-        });
-
-        try {
-            let earlyNewEntryBtn = document.getElementById('world_popup_new');
-        
-            if (!earlyNewEntryBtn) {
-                const wiIcon = document.getElementById('world_drawer_icon');
-        
-                console.log('[STJ DEBUG] World Info drawer icon', {
-                    found: !!wiIcon,
-                });
-        
-                if (!wiIcon) {
-                    throw new Error('World Info drawer icon not found');
-                }
-        
-                wiIcon.click();
-        
-                for (let i = 0; i < 30 && !earlyNewEntryBtn; i++) {
-                    await new Promise((resolve) => setTimeout(resolve, 100));
-                    earlyNewEntryBtn = document.getElementById('world_popup_new');
-                }
-            }
-        
-            console.log('[STJ DEBUG] after WI open', {
-                worldPopup: !!document.getElementById('worldpopup'),
-                worldPopupNew: !!earlyNewEntryBtn,
-            });
-        } catch (err) {
-            console.error('[STJ DEBUG] WI open failed', err);
-        }
-        
         if (button.dataset.creating === '1' || window.__stjCreatingNewEntry) return;
     
         if (isDialogOpen()) {
@@ -9696,7 +9563,7 @@ function _stjCleanupDeletedRecords() {
         window.__stjCreatingNewEntry = true;
         button.disabled = true;
         button.dataset.creating = '1';
-        showStjBlockingOverlay(resolveNewEntryCreatingText());
+        showCreatingOverlay();
     
         try {
             if (typeof flushAutoSave === 'function') {
@@ -9706,31 +9573,18 @@ function _stjCleanupDeletedRecords() {
             const beforeUids = new Set(beforeCells.map(readCellUid).filter(Boolean));
             const beforeCount = beforeCells.length;
     
-            let newEntryBtn = document.getElementById('world_popup_new');
-            
+            const newEntryBtn = document.getElementById('world_popup_new');
             if (!newEntryBtn) {
-                const wiIcon = document.getElementById('world_drawer_icon');
-            
-                console.log('[STJ DEBUG] World Info drawer icon', {
-                    found: !!wiIcon,
-                });
-            
-                if (!wiIcon) {
-                    throw new Error('World Info drawer icon not found');
-                }
-            
-                wiIcon.click();
-            
-                for (let i = 0; i < 30 && !newEntryBtn; i++) {
-                    await new Promise((resolve) => setTimeout(resolve, 100));
-                    newEntryBtn = document.getElementById('world_popup_new');
-                }
+                throw new Error('world_popup_new ボタンが見つかりません');
             }
-            
-            if (!newEntryBtn) {
-                throw new Error('world_popup_new button not found');
+            try {
+                if (worldName && typeof window.STJEditor?.forceSyncCache === 'function') {
+                    await window.STJEditor.forceSyncCache(worldName);
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                }
+            } catch (error) {
+                console.warn('[STJ Editor] 新規エントリ作成前の同期エラー:', error);
             }
-            
             newEntryBtn.click();
     
             const appeared = await waitForNewCell(
@@ -9754,7 +9608,7 @@ function _stjCleanupDeletedRecords() {
             console.error('[STJ Editor] 新規エントリ作成エラー:', err);
             showError(resolveNewEntryFailedText());
         } finally {
-            hideStjBlockingOverlay();
+            hideCreatingOverlay();
             delete button.dataset.creating;
             button.disabled = false;
             window.__stjCreatingNewEntry = false;
@@ -9791,9 +9645,7 @@ function _stjCleanupDeletedRecords() {
     }
 
     document.addEventListener('click', (event) => {
-        const button = event.target?.closest?.(
-            '.stjaddkeyword, #stj_add_keyword'
-        );
+        const button = event.target?.closest?.('#stj_add_keyword');
         if (!button) return;
 
         event.preventDefault();
@@ -9805,6 +9657,8 @@ function _stjCleanupDeletedRecords() {
     window.addEventListener(
         'stj-cell-menu-branch-confirmed',
         () => {
+            refreshAllCellPreviews(200);
+            setTimeout(() => refreshAllCellPreviews(700), 700);
         }
     );    
     
