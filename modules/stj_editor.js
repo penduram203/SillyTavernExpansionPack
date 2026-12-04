@@ -9430,6 +9430,92 @@ function _stjCleanupDeletedRecords() {
         return '新規エントリ作成中…';
     }
     
+    function showStjBlockingOverlay(message) {
+        hideStjBlockingOverlay();
+    
+        const overlay = document.createElement('div');
+        overlay.id = 'stj-blocking-overlay';
+        overlay.textContent = message || '処理中...';
+    
+        overlay.style.cssText = [
+            'position: fixed',
+            'inset: 0',
+            'z-index: 2147483000',
+            'display: flex',
+            'align-items: center',
+            'justify-content: center',
+            'background: rgba(0, 0, 0, 0.55)',
+            'color: #ffffff',
+            'font-size: 20px',
+            'font-weight: 800',
+            'text-align: center',
+            'padding: 24px',
+            'pointer-events: auto',
+            'user-select: none',
+            '-webkit-user-select: none'
+        ].join(';');
+    
+        const blockEvent = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+        };
+    
+        const blockKey = (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+        };
+    
+        overlay.stjBlockEvent = blockEvent;
+        overlay.stjBlockKey = blockKey;
+    
+        [
+            'pointerdown',
+            'pointerup',
+            'mousedown',
+            'mouseup',
+            'click',
+            'dblclick',
+            'contextmenu',
+            'wheel'
+        ].forEach((type) => {
+            document.addEventListener(type, blockEvent, true);
+        });
+    
+        document.addEventListener('keydown', blockKey, true);
+    
+        document.body.appendChild(overlay);
+    }
+    
+    function hideStjBlockingOverlay() {
+        const overlay = document.getElementById('stj-blocking-overlay');
+    
+        if (!overlay) return;
+    
+        const blockEvent = overlay.stjBlockEvent;
+        const blockKey = overlay.stjBlockKey;
+    
+        if (blockEvent) {
+            [
+                'pointerdown',
+                'pointerup',
+                'mousedown',
+                'mouseup',
+                'click',
+                'dblclick',
+                'contextmenu',
+                'wheel'
+            ].forEach((type) => {
+                document.removeEventListener(type, blockEvent, true);
+            });
+        }
+    
+        if (blockKey) {
+            document.removeEventListener('keydown', blockKey, true);
+        }
+    
+        overlay.remove();
+    }
+    
     function showCreatingOverlay() {
         hideCreatingOverlay();
     
@@ -9563,7 +9649,7 @@ function _stjCleanupDeletedRecords() {
         window.__stjCreatingNewEntry = true;
         button.disabled = true;
         button.dataset.creating = '1';
-        showCreatingOverlay();
+        showStjBlockingOverlay(resolveNewEntryCreatingText());
     
         try {
             if (typeof flushAutoSave === 'function') {
@@ -9608,7 +9694,7 @@ function _stjCleanupDeletedRecords() {
             console.error('[STJ Editor] 新規エントリ作成エラー:', err);
             showError(resolveNewEntryFailedText());
         } finally {
-            hideCreatingOverlay();
+            hideStjBlockingOverlay();
             delete button.dataset.creating;
             button.disabled = false;
             window.__stjCreatingNewEntry = false;
