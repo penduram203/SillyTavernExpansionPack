@@ -9649,6 +9649,37 @@ function _stjCleanupDeletedRecords() {
             worldPopup: !!document.getElementById('worldpopup'),
             worldPopupNew: !!document.getElementById('worldpopupnew'),
         });
+
+        try {
+            let earlyNewEntryBtn = document.getElementById('world_popup_new');
+        
+            if (!earlyNewEntryBtn) {
+                const wiIcon = document.getElementById('world_drawer_icon');
+        
+                console.log('[STJ DEBUG] World Info drawer icon', {
+                    found: !!wiIcon,
+                });
+        
+                if (!wiIcon) {
+                    throw new Error('World Info drawer icon not found');
+                }
+        
+                wiIcon.click();
+        
+                for (let i = 0; i < 30 && !earlyNewEntryBtn; i++) {
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                    earlyNewEntryBtn = document.getElementById('world_popup_new');
+                }
+            }
+        
+            console.log('[STJ DEBUG] after WI open', {
+                worldPopup: !!document.getElementById('worldpopup'),
+                worldPopupNew: !!earlyNewEntryBtn,
+            });
+        } catch (err) {
+            console.error('[STJ DEBUG] WI open failed', err);
+        }
+        
         if (button.dataset.creating === '1' || window.__stjCreatingNewEntry) return;
     
         if (isDialogOpen()) {
