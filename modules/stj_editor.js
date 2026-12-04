@@ -8353,7 +8353,9 @@ if (addBtn) {
 
         try {
             autoSave({ immediate: true });
-
+            console.log('[STJ DEBUG] before worldpopupnew click', {
+                worldPopupNew: !!newEntryBtn,
+            });
             const newEntryBtn = document.getElementById('world_popup_new');
             if (!newEntryBtn) {
                 throw new Error('world_popup_new button not found');
@@ -9633,6 +9635,14 @@ function _stjCleanupDeletedRecords() {
     }
 
     async function handleNewEntryClick(button) {
+        console.log('[STJ DEBUG] new entry click', {
+            worldName: resolveActiveWorldName(),
+            charName:
+                document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
+                detectCharacterNameFromDOM(),
+            worldPopup: !!document.getElementById('worldpopup'),
+            worldPopupNew: !!document.getElementById('worldpopupnew'),
+        });
         if (button.dataset.creating === '1' || window.__stjCreatingNewEntry) return;
     
         if (isDialogOpen()) {
@@ -9731,7 +9741,9 @@ function _stjCleanupDeletedRecords() {
     }
 
     document.addEventListener('click', (event) => {
-        const button = event.target?.closest?.('#stj_add_keyword');
+        const button = event.target?.closest?.(
+            '.stjaddkeyword, #stj_add_keyword'
+        );
         if (!button) return;
 
         event.preventDefault();
