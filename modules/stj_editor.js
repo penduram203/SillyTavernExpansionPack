@@ -9676,45 +9676,145 @@ function _stjCleanupDeletedRecords() {
     }, true);
 
     let _stjBranchLockTimer = null;
+    let _stjBranchLockActive = false;
+
+    function _stjWaitForBranchTreeRender(timeoutMs = 5000) {
+        return new Promise((resolve) => {
+            const container = document.getElementById('stj_keywords_container');
+            if (!container) {
+                resolve(false);
+                return;
+            }
+
+            const startedAt = Date.now();
+            let done = false;
+            let observer = null;
+            let pollId = null;
+            let timerId = null;
+
+            const finish = (ok) => {
+                if (done) return;
+                done = true;
+                if (observer) {
+                    try { observer.disconnect(); } catch (_) {}
+                }
+                if (pollId) clearInterval(pollId);
+                if (timerId) clearTimeout(timerId);
+                resolve(ok);
+            };
+
+            const hasRenderedConnections = () => {
+                if (_stjTreeLayoutInFlight || _stjTreeLayoutPending || _stjTreeLayoutTimer) {
+                    return false;
+                }
+                const svg = container.querySelector(':scope > .stj-tree-svg');
+                if (!svg) return false;
+                const paths = svg.querySelectorAll('path');
+                return paths.length > 0;
+            };
+
+            if (hasRenderedConnections()) {
+                finish(true);
+                return;
+            }
+
+            observer = new MutationObserver(() => {
+                if (hasRenderedConnections()) finish(true);
+            });
+            observer.observe(container, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['style', 'class', 'd', 'points'],
+            });
+
+            pollId = setInterval(() => {
+                if (hasRenderedConnections()) finish(true);
+            }, 60);
+
+            timerId = setTimeout(() => {
+                finish(hasRenderedConnections());
+            }, timeoutMs);
+
+            if (Date.now() - startedAt >= timeoutMs) {
+                finish(false);
+            }
+        });
+    }
 
     async function handleStjBranchConfirmed() {
         if (_stjBranchLockTimer) {
             clearTimeout(_stjBranchLockTimer);
             _stjBranchLockTimer = null;
         }
-        showStjProcessLockOverlay(
-            typeof _t === 'function'
-                ? _t('stj.toast.branchcreating', '分岐エントリ作成・ツリー反映中…')
-                : '分岐エントリ作成・ツリー反映中…'
-        );
-
+        if (!_stjBranchLockActive) {
+            _stjBranchLockActive = true;
+            window.showStjProcessLockOverlay?.(
+                typeof _t === 'function'
+                    ? _t('stj.toast.branchcreating', '分岐エントリ作成・ツリー反映中…')
+                    : '分岐エントリ作成・ツリー反映中…'
+            );
+        }
+ 
         try {
             const charName =
                 document.getElementById('stj_char_name_display')?.textContent?.trim() ||
                 detectCharacterNameFromDOM() ||
                 '';
+ 
+            if (typeof flushAutoSave === 'function') {
+                try { flushAutoSave(); } catch (_) {}
+            }
 
             if (charName && typeof syncEditorWithLatestLorebook === 'function') {
                 await syncEditorWithLatestLorebook(charName).catch(() => {});
             }
+ 
+            if (typeof _stjApplyTreeLayout === 'function') {
+                await _stjApplyTreeLayout().catch(() => {});
+            } else if (typeof _stjScheduleTreeLayout === 'function') {
+                _stjScheduleTreeLayout();
+            }
+
+            await _stjWaitForBranchTreeRender(5000);
 
             refreshAllCellPreviews(0);
             await new Promise((resolve) => setTimeout(resolve, 250));
             refreshAllCellPreviews(0);
-
+ 
             if (typeof runLiveTest === 'function') runLiveTest();
-            if (typeof _stjScheduleTreeLayout === 'function') _stjScheduleTreeLayout();
-
             await new Promise((resolve) => {
                 _stjBranchLockTimer = setTimeout(() => {
                     _stjBranchLockTimer = null;
                     resolve();
-                }, 550);
+                }, 200);
             });
         } finally {
-            hideStjProcessLockOverlay();
+
+            if (_stjBranchLockActive) {
+                _stjBranchLockActive = false;
+                window.hideStjProcessLockOverlay?.();
+            }
         }
     }
+
+    function startStjBranchProcessLock() {
+        if (_stjBranchLockActive) return;
+        _stjBranchLockActive = true;
+        window.showStjProcessLockOverlay?.(
+            typeof _t === 'function'
+                ? _t('stj.toast.branchcreating', '分岐エントリ作成・ツリー反映中…')
+                : '分岐エントリ作成・ツリー反映中…'
+        );
+    }
+
+    document.addEventListener('click', (e) => {
+        const yesBtn = e.target?.closest?.(
+            '#stj_branch_confirm_yes, .stj-branch-confirm-yes, [data-stj-branch-confirm="yes"]'
+        );
+        if (!yesBtn) return;
+        startStjBranchProcessLock();
+    }, true);
 
     window.addEventListener(
         'stj-cell-menu-branch-confirmed',
