@@ -314,101 +314,16 @@
         if (!worldName) return;
     
         const uid = identifiers?.uid;
-    
-        if (uid) {
-            window.__stjBranchNameGuard.delete(`${worldName}::${String(uid)}`);
-        }
-    
-        const keyword = identifiers?.keyword || identifiers?.comment;
-    
-        if (keyword) {
-            for (const [key, guard] of window.__stjBranchNameGuard.entries()) {
-                if (
-                    key.startsWith(`${worldName}::`) &&
-                    guard?.name === String(keyword).trim()
-                ) {
-                    window.__stjBranchNameGuard.delete(key);
-                }
-            }
-        }
-        console.log('[STJ Branch] 削除されたエントリの名前保護を解除しました');
-
-        try {
-            if (uid) {
-                window.LorebookExpansion?.removeEntryData?.(
-                    worldName,
-                    String(uid)
-                );
-            }
+        const keyword = identifiers?.keyword || identifiers?.comment || identifiers?.label;
+        const cleanedKeyword = keyword ? String(keyword).trim() : '';
         
-            if (keyword) {
-                window.LorebookExpansion?.removeEntryData?.(
-                    worldName,
-                    String(keyword).trim()
-                );
-            }
-        } catch (error) {
-            console.warn('[STJ Branch] LEX データ削除エラー:', error);
-        }
-        
-        try {
-            const ctx = window.SillyTavern?.getContext?.();
-            const char =
-                ctx?.characters?.[ctx?.characterId] ||
-                ctx?.character;
-        
-            const ext = char?.data?.extensions?.imagedisplayextension;
-        
-            if (ext && typeof ext === 'object' && keyword) {
-                const key = String(keyword).trim();
-        
-                if (Object.prototype.hasOwnProperty.call(ext, key)) {
-                    delete ext[key];
-        
-                    window.CharStore?.saveCharacterExtension?.(
-                        'imagedisplayextension',
-                        ext,
-                        true
-                    );
-        
-                    window.dispatchEvent(
-                        new CustomEvent('lbe-image-map-updated', {
-                            detail: {
-                                charName: char?.name,
-                                imageMap: ext,
-                            },
-                        })
-                    );
-                }
-            }
-        } catch (error) {
-            console.warn('[STJ Branch] 画像マッピング削除エラー:', error);
-        }        
-    }
-
-    function cleanupBranchGuardForCell(identifiers) {
-        if (!identifiers) return;
-    
-        const worldName =
-            window.LorebookExpansion?.getChoicesWorldName?.() ||
-            window.LorebookExpansion?.getCurrentWorldName?.() ||
-            null;
-    
-        if (!worldName) return;
-    
-        const uid = identifiers?.uid;
-    
         if (uid) {
             window.__stjBranchNameGuard?.delete(
                 `${worldName}::${String(uid)}`
             );
         }
     
-        const keyword = identifiers?.keyword || identifiers?.comment;
-    
-        if (keyword) {
-            const cleanedKeyword = String(keyword).trim();
-    
+        if (cleanedKeyword) {    
             for (const [key, guard] of window.__stjBranchNameGuard?.entries() || []) {
                 if (
                     key.startsWith(`${worldName}::`) &&
@@ -427,7 +342,7 @@
                 );
             }
     
-            if (keyword) {
+            if (cleanedKeyword) {
                 window.LorebookExpansion?.removeEntryData?.(
                     worldName,
                     cleanedKeyword
@@ -443,16 +358,16 @@
                 ctx?.characters?.[ctx?.characterId] ||
                 ctx?.character;
     
-            const ext = char?.data?.extensions?.imagedisplayextension;
+            const ext = char?.data?.extensions?.image_display_extension;
     
-            if (ext && typeof ext === 'object' && keyword) {
+            if (ext && typeof ext === 'object' && cleanedKeyword) {
                 const key = cleanedKeyword;
     
                 if (Object.prototype.hasOwnProperty.call(ext, key)) {
                     delete ext[key];
     
                     window.CharStore?.saveCharacterExtension?.(
-                        'imagedisplayextension',
+                        'image_display_extension',
                         ext,
                         true
                     );
@@ -1257,44 +1172,50 @@
             console.warn('[STJ Branch] 二重実行を防止しました');
             return;
         }
-    
+     
         isApplyingBranchDraft = true;
-    
+        let lockAcquired = false;
+     
         try {
             const cleanText = String(text ?? '').trim();
     
             if (!cleanText) return;
+
+            if (typeof window.showStjProcessLockOverlay === 'function') {
+                window.showStjProcessLockOverlay('分岐エントリ作成・ツリー反映中…');
+                lockAcquired = true;
+            }
     
             setPendingNewEntryName(cleanText);
-    
+     
             const draft = {
                 text: cleanText,
                 createdAt: Date.now(),
                 source: sourceInfo,
             };
-    
+     
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
-    
+     
             const createdUid = await createEmptyLorebookEntry({
                 ...sourceInfo,
                 pendingText: cleanText,
             });
-    
+     
             await appendChoiceToLorebookData(cleanText, sourceInfo);
-    
+     
             triggerChoiceAddForCell(
                 sourceInfo?.sourceCell,
                 cleanText,
                 sourceInfo
             );
-    
+     
             const worldName =
                 sourceInfo?.worldName ||
                 window.LorebookExpansion?.getChoicesWorldName?.() ||
                 window.LorebookExpansion?.getCurrentWorldName?.() ||
                 null;
-    
+   
             await refreshStjEditorAfterBranch(worldName);
     
             window.dispatchEvent(
@@ -1306,6 +1227,9 @@
                 })
             );
         } finally {
+            if (lockAcquired && typeof window.hideStjProcessLockOverlay === 'function') {
+                window.hideStjProcessLockOverlay();
+            }
             setTimeout(() => {
                 isApplyingBranchDraft = false;
             }, 300);
@@ -1448,6 +1372,9 @@
             }
 
             errorMsgEl.style.display = 'none';
+            if (typeof window.showStjProcessLockOverlay === 'function') {
+                window.showStjProcessLockOverlay('分岐エントリ作成・ツリー反映中…');
+            }
             storePendingBranchDraft(text, sourceInfo);
             closeDialog();
         };
