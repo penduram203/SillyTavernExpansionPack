@@ -1761,87 +1761,156 @@ const check = async () => {
     }, 30000);
 }
 
-// ============================================================
-// ★ 削除後ウォッチドッグ: 15秒間サーバーとDOM/キャッシュを強制同期
-// ============================================================
-function installPostDeletionWatcher(worldName, uid, comment) {
-    if (!worldName) return;
-    const startedAt = Date.now();
-    const MAX_MS = 15000;
-    let tick = 0;
-    let stopped = false;
-
-    const cleanDom = (serverUids) => {
-        let removed = 0;
-        const scan = (root, sel) => {
-            if (!root) return;
-            root.querySelectorAll(sel).forEach(el => {
-                const domUid = el.getAttribute('uid');
-                if (domUid && !serverUids.has(String(domUid))) {
-                    el.remove(); removed++;
-                }
-            });
-        };
-        scan(document.getElementById('world_popup'), '.world_entry');
-        scan(document.getElementById('WorldInfo'), '.world_entry, [uid]');
-        if (removed > 0) {
-            console.log(`[STJ Editor] 🧹 幽霊DOM除去 (tick=${tick}): ${removed}件`);
-        }
-    };
-
-    const tickFn = async () => {
-        if (stopped) return;
-        if (Date.now() - startedAt > MAX_MS) {
-            stopped = true;
-            console.log('[STJ Editor] 🛡️ 削除後ウォッチ終了');
-            return;
-        }
-        tick++;
-        try {
-            const ctx = getSTContext();
-            const headers = (typeof ctx?.getRequestHeaders === 'function')
-                ? ctx.getRequestHeaders()
-                : { 'Content-Type': 'application/json' };
-            const r = await fetch('/api/worldinfo/get', {
-                method: 'POST', headers,
-                body: JSON.stringify({ name: worldName }),
-                cache: 'no-store',
-            });
-            if (!r.ok) return;
-            const d = await r.json();
-            const entries = d.entries || {};
-
-            // サーバーに復活していたら再削除
-            const revived = Object.keys(entries).some(k =>
-                (uid && String(entries[k]?.uid ?? k) === String(uid)) ||
-                (comment && String(entries[k]?.comment ?? '').trim() === String(comment).trim())
-            );
-            if (revived) {
-                console.log(`[STJ Editor] ⚠️ 復活検知 (tick=${tick}) → 再削除`);
-                stjRecordDeletedEntry(worldName, uid, comment || '');
-                const filtered = {};
-                for (const k of Object.keys(entries)) {
-                    const isTarget = (uid && String(entries[k]?.uid ?? k) === String(uid))
-                        || (comment && String(entries[k]?.comment ?? '').trim() === String(comment).trim());
-                    if (!isTarget) filtered[k] = entries[k];
-                }
-                await fetch('/api/worldinfo/edit', {
-                    method: 'POST', headers,
-                    body: JSON.stringify({ name: worldName, data: { entries: filtered } }),
+    // ============================================================
+    // ★ 削除後ウォッチドッグ: 15秒間サーバーとDOM/キャッシュを強制同期
+    // ============================================================
+    function installPostDeletionWatcher(worldName, uid, comment) {
+        if (!worldName) return;
+        const startedAt = Date.now();
+        const MAX_MS = 15000;
+        let tick = 0;
+        let stopped = false;
+    
+        const cleanDom = (serverUids) => {
+            let removed = 0;
+            const scan = (root, sel) => {
+                if (!root) return;
+                root.querySelectorAll(sel).forEach(el => {
+                    const domUid = el.getAttribute('uid');
+                    if (domUid && !serverUids.has(String(domUid))) {
+                        el.remove(); removed++;
+                    }
                 });
+            };
+            scan(document.getElementById('world_popup'), '.world_entry');
+            scan(document.getElementById('WorldInfo'), '.world_entry, [uid]');
+            if (removed > 0) {
+                console.log(`[STJ Editor] 🧹 幽霊DOM除去 (tick=${tick}): ${removed}件`);
             }
+        };
+    
+        const tickFn = async () => {
+            if (stopped) return;
+            if (Date.now() - startedAt > MAX_MS) {
+                stopped = true;
+                console.log('[STJ Editor] 🛡️ 削除後ウォッチ終了');
+                return;
+            }
+            tick++;
+            try {
+                const ctx = getSTContext();
+                const headers = (typeof ctx?.getRequestHeaders === 'function')
+                    ? ctx.getRequestHeaders()
+                    : { 'Content-Type': 'application/json' };
+                const r = await fetch('/api/worldinfo/get', {
+                    method: 'POST', headers,
+                    body: JSON.stringify({ name: worldName }),
+                    cache: 'no-store',
+                });
+                if (!r.ok) return;
+                const d = await r.json();
+                const entries = d.entries || {};
+    
+                // サーバーに復活していたら再削除
+                const revived = Object.keys(entries).some(k =>
+                    (uid && String(entries[k]?.uid ?? k) === String(uid)) ||
+                    (comment && String(entries[k]?.comment ?? '').trim() === String(comment).trim())
+                );
+                if (revived) {
+                    console.log(`[STJ Editor] ⚠️ 復活検知 (tick=${tick}) → 再削除`);
+                    stjRecordDeletedEntry(worldName, uid, comment || '');
+                    const filtered = {};
+                    for (const k of Object.keys(entries)) {
+                        const isTarget = (uid && String(entries[k]?.uid ?? k) === String(uid))
+                            || (comment && String(entries[k]?.comment ?? '').trim() === String(comment).trim());
+                        if (!isTarget) filtered[k] = entries[k];
+                    }
+                    await fetch('/api/worldinfo/edit', {
+                        method: 'POST', headers,
+                        body: JSON.stringify({ name: worldName, data: { entries: filtered } }),
+                    });
+                }
+    
+                // STキャッシュ再同期 + DOM幽霊除去
+                const serverUids = new Set(Object.values(entries).map(e => String(e?.uid)));
+                try { await _forceSyncSTCacheWithServer(worldName); } catch (e) {}
+                cleanDom(serverUids);
+    
+            } catch (e) { /* ignore */ }
+            setTimeout(tickFn, 500);
+        };
+        setTimeout(tickFn, 200);
+        console.log(`[STJ Editor] 🛡️ 削除後ウォッチ開始: uid=${uid}, comment="${comment || ''}"`);
+    }
 
-            // STキャッシュ再同期 + DOM幽霊除去
-            const serverUids = new Set(Object.values(entries).map(e => String(e?.uid)));
-            try { await _forceSyncSTCacheWithServer(worldName); } catch (e) {}
-            cleanDom(serverUids);
-
-        } catch (e) { /* ignore */ }
-        setTimeout(tickFn, 500);
+    const _stjProcessLockState = {
+        activeCount: 0,
+        keyBlocker: null,
+        blockEvent: null,
     };
-    setTimeout(tickFn, 200);
-    console.log(`[STJ Editor] 🛡️ 削除後ウォッチ開始: uid=${uid}, comment="${comment || ''}"`);
-}
+
+    function _stjEnsureProcessLockOverlayEl() {
+        let overlay = document.getElementById('stj_process_lock_overlay');
+        if (overlay) return overlay;
+
+        overlay = document.createElement('div');
+        overlay.id = 'stj_process_lock_overlay';
+        overlay.setAttribute('role', 'status');
+        overlay.setAttribute('aria-live', 'assertive');
+        overlay.style.cssText = [
+            'position: fixed',
+            'inset: 0',
+            'width: 100vw',
+            'height: 100vh',
+            'z-index: 2147483000',
+            'display: none',
+            'align-items: center',
+            'justify-content: center',
+            'background: rgba(0, 0, 0, 0.55)',
+            'color: #ffffff',
+            'font-size: calc(var(--exp-scale, 1) * 18px)',
+            'font-weight: 700',
+            'pointer-events: auto',
+            'user-select: none',
+        ].join(';');
+
+        _stjProcessLockState.blockEvent = (ev) => {
+            if (_stjProcessLockState.activeCount <= 0) return;
+            ev.stopPropagation();
+            ev.preventDefault();
+        };
+        _stjProcessLockState.keyBlocker = (ev) => {
+            if (_stjProcessLockState.activeCount <= 0) return;
+            ev.stopPropagation();
+            ev.preventDefault();
+        };
+
+        ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel'].forEach((evtName) => {
+            overlay.addEventListener(evtName, _stjProcessLockState.blockEvent, { capture: true });
+        });
+        document.addEventListener('keydown', _stjProcessLockState.keyBlocker, { capture: true });
+
+        document.body.appendChild(overlay);
+        return overlay;
+    }
+
+    function showStjProcessLockOverlay(message) {
+        const overlay = _stjEnsureProcessLockOverlayEl();
+        _stjProcessLockState.activeCount += 1;
+        overlay.textContent = String(message || '処理中…');
+        overlay.style.display = 'flex';
+        overlay.style.pointerEvents = 'auto';
+    }
+
+    function hideStjProcessLockOverlay() {
+        _stjProcessLockState.activeCount = Math.max(0, _stjProcessLockState.activeCount - 1);
+        if (_stjProcessLockState.activeCount > 0) return;
+        const overlay = document.getElementById('stj_process_lock_overlay');
+        if (overlay) {
+            overlay.style.display = 'none';
+            overlay.style.pointerEvents = 'none';
+        }
+    }
     
 // ============================================================
 // ★ ロアブックエントリの直接削除（ST公式確認ダイアログを一切出さない）
@@ -9512,7 +9581,7 @@ function _stjCleanupDeletedRecords() {
         window.__stjCreatingNewEntry = true;
         button.disabled = true;
         button.dataset.creating = '1';
-        showCreatingOverlay();
+        showStjProcessLockOverlay(resolveNewEntryCreatingText());
     
         try {
             if (typeof flushAutoSave === 'function') {
@@ -9557,7 +9626,7 @@ function _stjCleanupDeletedRecords() {
             console.error('[STJ Editor] 新規エントリ作成エラー:', err);
             showError(resolveNewEntryFailedText());
         } finally {
-            hideCreatingOverlay();
+            hideStjProcessLockOverlay();
             delete button.dataset.creating;
             button.disabled = false;
             window.__stjCreatingNewEntry = false;
@@ -9603,11 +9672,51 @@ function _stjCleanupDeletedRecords() {
         handleNewEntryClick(button);
     }, true);
 
+    let _stjBranchLockTimer = null;
+
+    async function handleStjBranchConfirmed() {
+        if (_stjBranchLockTimer) {
+            clearTimeout(_stjBranchLockTimer);
+            _stjBranchLockTimer = null;
+        }
+        showStjProcessLockOverlay(
+            typeof _t === 'function'
+                ? _t('stj.toast.branchcreating', '分岐エントリ作成・ツリー反映中…')
+                : '分岐エントリ作成・ツリー反映中…'
+        );
+
+        try {
+            const charName =
+                document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+                detectCharacterNameFromDOM() ||
+                '';
+
+            if (charName && typeof syncEditorWithLatestLorebook === 'function') {
+                await syncEditorWithLatestLorebook(charName).catch(() => {});
+            }
+
+            refreshAllCellPreviews(0);
+            await new Promise((resolve) => setTimeout(resolve, 250));
+            refreshAllCellPreviews(0);
+
+            if (typeof runLiveTest === 'function') runLiveTest();
+            if (typeof _stjScheduleTreeLayout === 'function') _stjScheduleTreeLayout();
+
+            await new Promise((resolve) => {
+                _stjBranchLockTimer = setTimeout(() => {
+                    _stjBranchLockTimer = null;
+                    resolve();
+                }, 550);
+            });
+        } finally {
+            hideStjProcessLockOverlay();
+        }
+    }
+
     window.addEventListener(
         'stj-cell-menu-branch-confirmed',
         () => {
-            refreshAllCellPreviews(200);
-            setTimeout(() => refreshAllCellPreviews(700), 700);
+            handleStjBranchConfirmed();
         }
     );    
     
