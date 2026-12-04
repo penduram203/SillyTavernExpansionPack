@@ -9771,10 +9771,7 @@ function _stjCleanupDeletedRecords() {
         }
 
         const safetyTimer = setTimeout(() => {
-            if (_stjBranchLockActive) {
-                _stjBranchLockActive = false;
-                window.hideStjProcessLockOverlay?.();
-            }
+            stopStjBranchProcessLock();
         }, 8000);
         
         try {
@@ -9828,10 +9825,7 @@ function _stjCleanupDeletedRecords() {
             });
         } finally {
             clearTimeout(safetyTimer);
-            if (_stjBranchLockActive) {
-                _stjBranchLockActive = false;
-                window.hideStjProcessLockOverlay?.();
-            }
+            stopStjBranchProcessLock();
         }
     }
 
@@ -9844,6 +9838,20 @@ function _stjCleanupDeletedRecords() {
                 : '分岐エントリ作成・ツリー反映中…'
         );
     }
+
+    function stopStjBranchProcessLock() {
+        if (_stjBranchLockTimer) {
+            clearTimeout(_stjBranchLockTimer);
+            _stjBranchLockTimer = null;
+        }
+        if (!_stjBranchLockActive) return;
+        _stjBranchLockActive = false;
+        window.hideStjProcessLockOverlay?.();
+    }
+
+    window.startStjBranchProcessLock = startStjBranchProcessLock;
+    window.stopStjBranchProcessLock = stopStjBranchProcessLock;
+    
     // 分岐追加ダイアログの「はい」ボタン／確定操作をキャプチャして即座に暗転開始
     document.addEventListener('click', (e) => {
         const target = e.target;
