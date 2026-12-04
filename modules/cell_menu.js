@@ -880,17 +880,9 @@
     
         const popupNewBtn = document.getElementById('world_popup_new');
     
-        if (popupNewBtn && typeof popupNewBtn.click === 'function') {
-            window.stjCreatingNewEntry = true;
-        
-            try {
-                popupNewBtn.click();
-                return true;
-            } finally {
-                setTimeout(() => {
-                    window.stjCreatingNewEntry = false;
-                }, 500);
-            }
+        if (!popupNewBtn || typeof popupNewBtn.click !== 'function') {
+            console.warn('[STJ Branch] #world_popup_new が見つかりません');
+            return false;
         }
     
         window.__stjCreatingNewEntry = true;
@@ -1260,114 +1252,34 @@
         return true;
     }
 
-    function showBranchBlockingOverlay() {
-        hideBranchBlockingOverlay();
-    
-        const overlay = document.createElement('div');
-        overlay.id = 'stj-branch-blocking-overlay';
-        overlay.textContent = '分岐を追加しています...';
-    
-        overlay.style.cssText = [
-            'position: fixed',
-            'inset: 0',
-            'z-index: 2147483000',
-            'display: flex',
-            'align-items: center',
-            'justify-content: center',
-            'background: rgba(0, 0, 0, 0.55)',
-            'color: #ffffff',
-            'font-size: 20px',
-            'font-weight: 800',
-            'text-align: center',
-            'padding: 24px',
-            'pointer-events: auto',
-            'user-select: none',
-            '-webkit-user-select: none'
-        ].join(';');
-    
-        const blockEvent = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-        };
-    
-        const blockKey = (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-        };
-    
-        overlay.stjBlockEvent = blockEvent;
-        overlay.stjBlockKey = blockKey;
-    
-        [
-            'pointerdown',
-            'pointerup',
-            'mousedown',
-            'mouseup',
-            'click',
-            'dblclick',
-            'contextmenu',
-            'wheel'
-        ].forEach((type) => {
-            document.addEventListener(type, blockEvent, true);
-        });
-    
-        document.addEventListener('keydown', blockKey, true);
-    
-        document.body.appendChild(overlay);
-    }
-    
-    function hideBranchBlockingOverlay() {
-        const overlay = document.getElementById('stj-branch-blocking-overlay');
-    
-        if (!overlay) return;
-    
-        const blockEvent = overlay.stjBlockEvent;
-        const blockKey = overlay.stjBlockKey;
-    
-        if (blockEvent) {
-            [
-                'pointerdown',
-                'pointerup',
-                'mousedown',
-                'mouseup',
-                'click',
-                'dblclick',
-                'contextmenu',
-                'wheel'
-            ].forEach((type) => {
-                document.removeEventListener(type, blockEvent, true);
-            });
-        }
-    
-        if (blockKey) {
-            document.removeEventListener('keydown', blockKey, true);
-        }
-    
-        overlay.remove();
-    }
-    
     async function storePendingBranchDraft(text, sourceInfo) {
         if (isApplyingBranchDraft) {
-            console.warn('STJ Branch: already applying branch draft');
+            console.warn('[STJ Branch] 二重実行を防止しました');
             return;
         }
     
         isApplyingBranchDraft = true;
-        showBranchBlockingOverlay();
     
         try {
             const cleanText = String(text ?? '').trim();
+    
+            if (!cleanText) return;
     
             setPendingNewEntryName(cleanText);
     
             const draft = {
                 text: cleanText,
                 createdAt: Date.now(),
-                source: sourceInfo
+                source: sourceInfo,
             };
     
             pendingBranchDraft = draft;
             window.STJPendingBranchDraft = draft;
+    
+            const createdUid = await createEmptyLorebookEntry({
+                ...sourceInfo,
+                pendingText: cleanText,
+            });
     
             await appendChoiceToLorebookData(cleanText, sourceInfo);
     
@@ -1377,16 +1289,23 @@
                 sourceInfo
             );
     
-            await createEmptyLorebookEntry(sourceInfo);
+            const worldName =
+                sourceInfo?.worldName ||
+                window.LorebookExpansion?.getChoicesWorldName?.() ||
+                window.LorebookExpansion?.getCurrentWorldName?.() ||
+                null;
+    
+            await refreshStjEditorAfterBranch(worldName);
     
             window.dispatchEvent(
                 new CustomEvent('stj-cell-menu-branch-confirmed', {
-                    detail: draft
+                    detail: {
+                        ...draft,
+                        createdUid,
+                    },
                 })
             );
         } finally {
-            hideBranchBlockingOverlay();
-    
             setTimeout(() => {
                 isApplyingBranchDraft = false;
             }, 300);
