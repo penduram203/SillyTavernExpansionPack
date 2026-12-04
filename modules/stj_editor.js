@@ -4836,7 +4836,7 @@ setTimeout(forceCleanGhostDom, 2500);
     
         const charName =
             document
-                .getElementById('stjcharnamedisplay')
+                .getElementById('stj_char_name_display')
                 ?.textContent
                 ?.trim() ||
             detectCharacterNameFromDOM();
@@ -4855,7 +4855,7 @@ setTimeout(forceCleanGhostDom, 2500);
         setTimeout(() => {
             const charName =
                 document
-                    .getElementById('stjcharnamedisplay')
+                    .getElementById('stj_char_name_display')
                     ?.textContent
                     ?.trim() ||
                 detectCharacterNameFromDOM();
@@ -4867,7 +4867,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 return;
             }
     
-            const nameEl = document.getElementById('stjcharnamedisplay');
+            const nameEl = document.getElementById('stj_char_name_display');
     
             if (nameEl && !nameEl.textContent?.trim()) {
                 nameEl.textContent = charName;
@@ -4875,7 +4875,6 @@ setTimeout(forceCleanGhostDom, 2500);
     
             const scope =
                 document.getElementById('stj_export_modal') ||
-                document.getElementById('stjexportmodal') ||
                 document;
     
             scope
@@ -4907,7 +4906,7 @@ setTimeout(forceCleanGhostDom, 2500);
             for (let attempt = 0; attempt < 25; attempt++) {
                 charName =
                     document
-                        .getElementById('stjcharnamedisplay')
+                        .getElementById('stj_char_name_display')
                         ?.textContent
                         ?.trim() ||
                     detectCharacterNameFromDOM();
@@ -4926,7 +4925,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 return;
             }
     
-            const nameEl = document.getElementById('stjcharnamedisplay');
+            const nameEl = document.getElementById('stj_char_name_display');
     
             if (nameEl && !nameEl.textContent?.trim()) {
                 nameEl.textContent = charName;
@@ -8027,8 +8026,8 @@ setTimeout(forceCleanGhostDom, 2500);
                 #crl-modal .crl-list {
                   background-color: #111;
                 }
-                #stj_export_modal #stj_top_header_bar #stj_wildcard_toggle:hover {
-                    background: #700 !important
+                #stj_export_modal #stj_top_header_bar #stj_lora_toggle:hover {
+                    background: #5f36b3 !important;
                 }
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
                     background: #888 !important
@@ -8123,9 +8122,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 body.style.display = 'flex';
             } else {
                 body.style.display = 'block';
-                if (cfg.btnId === 'stj_wildcard_toggle') {
-                    renderWildcardPanel();
-                } else if (cfg.btnId === 'stj_lora_toggle') {
+                if (cfg.btnId === 'stj_lora_toggle') {
                     renderLoraPanel();
                 }
             }
@@ -8221,7 +8218,7 @@ function hideNewEntryCreatingOverlay() {
 
 function getStandaloneCellElements() {
     return Array.from(
-        document.querySelectorAll('#stjkeywordscontainer .stj-keyword-item')
+        document.querySelectorAll('#stj_keywords_container .stj-keyword-item')
     );
 }
 
@@ -8229,7 +8226,7 @@ async function waitForNewStandaloneCell(beforeUids, beforeCount, timeoutMs = 500
     const token = ++newEntryCreationToken;
     const charName =
         detectCharacterNameFromDOM(
-            document.getElementById('stjcharnamedisplay')?.textContent
+            document.getElementById('stj_char_name_display')?.textContent
         ) ||
         detectCharacterNameFromDOM();
 
@@ -8323,7 +8320,7 @@ if (addBtn) {
             if (!appeared) {
                 const charName =
                     detectCharacterNameFromDOM(
-                        document.getElementById('stjcharnamedisplay')?.textContent
+                        document.getElementById('stj_char_name_display')?.textContent
                     ) ||
                     detectCharacterNameFromDOM();
 
