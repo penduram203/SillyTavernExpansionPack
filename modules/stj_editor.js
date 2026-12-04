@@ -2752,10 +2752,10 @@ setTimeout(forceCleanGhostDom, 2500);
                     console.log('[STJ Editor] character.data を権威ソースとして使用（extensionSettings フォールバック無効）');
                 }
                 await syncEditorWithLatestLorebook(effectiveCharName);
-                refreshAllCellPreviews(800);
+                refreshAllCellPreviews(200);
                 setTimeout(() => {
-                    refreshAllCellPreviews(1800);
-                }, 1800);
+                    refreshAllCellPreviews(800);
+                }, 800);
                 setupPreviewListeners();
                 runLiveTest();
                 syncStandaloneContainerTopState();
@@ -4898,18 +4898,26 @@ setTimeout(forceCleanGhostDom, 2500);
         );
     }
 
-    function refreshAllCellPreviews(delay = 150) {
+    function refreshAllCellPreviews(delay = 300) {
         setTimeout(() => {
-            const charName = document
-                .getElementById('stjcharnamedisplay')
-                ?.textContent
-                ?.trim();
+            const charName =
+                document
+                    .getElementById('stjcharnamedisplay')
+                    ?.textContent
+                    ?.trim() ||
+                detectCharacterNameFromDOM();
     
             if (!charName) {
                 console.warn(
                     '[STJ Editor] refreshAllCellPreviews skipped: charName is empty'
                 );
                 return;
+            }
+    
+            const nameEl = document.getElementById('stjcharnamedisplay');
+    
+            if (nameEl && !nameEl.textContent?.trim()) {
+                nameEl.textContent = charName;
             }
     
             document
@@ -4926,7 +4934,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     updateCellPreview(cell);
                 });
         }, delay);
-    }    
+    }   
 
     window.addEventListener(
         'stj-cell-menu-branch-confirmed',
