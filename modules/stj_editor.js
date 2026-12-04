@@ -9743,26 +9743,6 @@ function _stjCleanupDeletedRecords() {
     window.addEventListener(
         'stj-cell-menu-branch-confirmed',
         () => {
-            setTimeout(() => {
-                const scope =
-                    document.getElementById('stj_export_modal') ||
-                    document.getElementById('stjexportmodal') ||
-                    document;
-            
-                scope
-                    .querySelectorAll(
-                        '.stj-keyword-item, .stj-special-item'
-                    )
-                    .forEach((cell) => {
-                        if (!cell.isConnected) return;
-            
-                        const images = getCellImages(cell);
-            
-                        if (!images.length) return;
-            
-                        updateCellPreview(cell);
-                    });
-            }, 150);
         }
     );    
     
