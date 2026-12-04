@@ -9636,14 +9636,16 @@ function _stjCleanupDeletedRecords() {
 
     async function handleNewEntryClick(button) {
         console.log('[STJ DEBUG] new entry click', {
-            worldName: resolveActiveWorldName(),
-            charName:
+            worldName: (
+                window.LorebookExpansion?.getChoicesWorldName?.() ||
+                window.LorebookExpansion?.getCurrentWorldName?.() ||
+                ''
+            ),
+            charName: (
+                window.SillyTavern?.getContext?.()?.character?.name ||
                 document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
-                (
-                    window.SillyTavern?.getContext?.()?.character?.name ||
-                    document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
-                    ''
-                )
+                ''
+            ),
             worldPopup: !!document.getElementById('worldpopup'),
             worldPopupNew: !!document.getElementById('worldpopupnew'),
         });
