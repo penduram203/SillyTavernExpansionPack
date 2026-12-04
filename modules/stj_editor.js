@@ -1911,6 +1911,9 @@ const check = async () => {
             overlay.style.pointerEvents = 'none';
         }
     }
+
+    window.showStjProcessLockOverlay = showStjProcessLockOverlay;
+    window.hideStjProcessLockOverlay = hideStjProcessLockOverlay;
     
 // ============================================================
 // ★ ロアブックエントリの直接削除（ST公式確認ダイアログを一切出さない）
@@ -9581,7 +9584,7 @@ function _stjCleanupDeletedRecords() {
         window.__stjCreatingNewEntry = true;
         button.disabled = true;
         button.dataset.creating = '1';
-        showStjProcessLockOverlay(resolveNewEntryCreatingText());
+        window.showStjProcessLockOverlay?.(resolveNewEntryCreatingText());
     
         try {
             if (typeof flushAutoSave === 'function') {
@@ -9626,7 +9629,7 @@ function _stjCleanupDeletedRecords() {
             console.error('[STJ Editor] 新規エントリ作成エラー:', err);
             showError(resolveNewEntryFailedText());
         } finally {
-            hideStjProcessLockOverlay();
+            window.hideStjProcessLockOverlay?.();
             delete button.dataset.creating;
             button.disabled = false;
             window.__stjCreatingNewEntry = false;
