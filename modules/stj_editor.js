@@ -2756,6 +2756,9 @@ setTimeout(forceCleanGhostDom, 2500);
                 setTimeout(() => {
                     refreshAllCellPreviews(800);
                 }, 800);
+                setTimeout(() => {
+                    refreshAllCellPreviews(800);
+                }, 800);                
                 setupPreviewListeners();
                 runLiveTest();
                 syncStandaloneContainerTopState();
