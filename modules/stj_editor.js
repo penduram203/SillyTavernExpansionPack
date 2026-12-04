@@ -6893,7 +6893,40 @@ setTimeout(forceCleanGhostDom, 2500);
                 });
             }
         }
-    
+
+        if (!rpwModal.dataset.stjOutsideCloseBound) {
+            rpwModal.dataset.stjOutsideCloseBound = '1';
+        
+            document.addEventListener(
+                'pointerdown',
+                (event) => {
+                    if (!rpwModal.isConnected) return;
+        
+                    if (rpwModal.dataset.stjExternalWindow !== '1') return;
+        
+                    if (window.getComputedStyle(rpwModal).display === 'none') {
+                        return;
+                    }
+        
+                    if (rpwModal.contains(event.target)) {
+                        return;
+                    }
+        
+                    const wcBtn = document.getElementById('stjcellwildcardbtn');
+        
+                    if (
+                        wcBtn &&
+                        (wcBtn === event.target || wcBtn.contains(event.target))
+                    ) {
+                        return;
+                    }
+        
+                    closeWildcardExternalWindow();
+                },
+                true
+            );
+        }
+        
         const textarea = rpwModal.querySelector('#rpw-textarea');
         if (textarea) {
             attachWildcardTextareaHandlers(textarea, char);
