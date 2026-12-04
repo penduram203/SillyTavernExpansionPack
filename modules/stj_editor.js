@@ -9639,7 +9639,11 @@ function _stjCleanupDeletedRecords() {
             worldName: resolveActiveWorldName(),
             charName:
                 document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
-                detectCharacterNameFromDOM(),
+                (
+                    window.SillyTavern?.getContext?.()?.character?.name ||
+                    document.getElementById('stjcharnamedisplay')?.textContent?.trim() ||
+                    ''
+                )
             worldPopup: !!document.getElementById('worldpopup'),
             worldPopupNew: !!document.getElementById('worldpopupnew'),
         });
