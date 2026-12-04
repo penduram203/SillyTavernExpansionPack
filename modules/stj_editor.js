@@ -4285,62 +4285,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 // ① 最初の削除確認ダイアログで「はい」が選ばれたら即座に「エントリ削除中…」を表示して操作不能化
                 const confirmed = await askCustomConfirm();
                 if (!confirmed) return;
-
-                await executeCellEntryDeletion(cell, { closeModalIfOpen: true });
-        
-                const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
-                const officialDeleteBtn =
-                    entryHostEl?.querySelector('.delete_entry_button') ||
-                    entryHostEl?._movedEntryEl?.querySelector('.delete_entry_button') ||
-                    document.querySelector(`#world_popup .world_entry[uid="${escapeCssAttrValue(uid)}"] .delete_entry_button`);
-        
-                // ② 公式ダイアログ自動確定・クローズ待機
-                const officialPromise = waitAndAutoConfirmOfficialDialog(5000);
-        
-                if (officialDeleteBtn) {
-                    officialDeleteBtn.click();
-                    if (window.$) {
-                        try { window.$(officialDeleteBtn).trigger('click'); } catch (_) {}
-                    }
-                }
-        
-                const passed = await officialPromise;
-                if (!passed && typeof stjDeleteWorldEntryDirect === 'function') {
-                    await stjDeleteWorldEntryDirect(uid, kw);
-                }
-        
-                await new Promise((r) => setTimeout(r, 200));
-                if (kw) _explicitlyDeletedKeys.add(kw);
-        
-                if (entryHostEl) {
-                    delete entryHostEl._movedEntryEl;
-                    delete entryHostEl._sourceEntryEl;
-                    delete entryHostEl._entryPlaceholder;
-                    delete entryHostEl._syncEntry;
-                    entryHostEl.innerHTML = '';
-                    entryHostEl.style.display = 'none';
-                }
-        
-                // ③ モーダルを閉じ、④ ツリーから該当セルが消えるのを待ってからオーバーレイを解除
-                closeCellModal(false);
-        
-                const charName =
-                    document.getElementById('stj_char_name_display')?.textContent?.trim() ||
-                    detectCharacterNameFromDOM() ||
-                    '';
-        
-                const cellGonePromise = waitUntilCellRemovedFromTree(cell, uid, kw, 6000);
-        
-                if (charName) {
-                    await syncEditorWithLatestLorebook(charName);
-                    scheduleUnifiedBundleExport(charName, 800);
-                }
-        
-                cell.remove();
-                runLiveTest();
-                _stjScheduleTreeLayout();
-        
-                await cellGonePromise;
+                await executeCellEntryDeletion(cell, { closeModalIfOpen: true });        
             } catch (err) {
                 console.error('[STJ Editor] セルモーダル削除エラー:', err);
                 window.toastr?.error?.(_t('stj.delete.error', '削除処理に失敗しました'));
@@ -6912,7 +6857,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         return;
                     }
         
-                    const wcBtn = document.getElementById('stjcellwildcardbtn');
+                    const wcBtn = document.getElementById('stj_cell_wildcard_btn');
         
                     if (
                         wcBtn &&
@@ -8304,6 +8249,7 @@ async function waitForNewStandaloneCell(beforeUids, beforeCount, timeoutMs = 500
             lastError = err;
         }
 
+        const cells = getStandaloneCellElements();
         const hasNewUid = cells.some((cell) => {
             const uid = getCellUid(cell);
             return uid && !beforeUids.has(uid);
@@ -8324,7 +8270,7 @@ async function waitForNewStandaloneCell(beforeUids, beforeCount, timeoutMs = 500
     return false;
 }
 
-const addBtn = document.getElementById('stjaddkeyword');
+const addBtn = document.getElementById('stj_add_keyword');
 if (addBtn) {
     addBtn.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -9526,10 +9472,16 @@ function _stjCleanupDeletedRecords() {
         return '新規エントリの作成に失敗しました';
     }
     
-    async function waitForNewCell(beforeUids, beforeCount, timeoutMs = 8000) {
+    async function waitForNewCell(beforeUids, beforeCount, worldName = '', charName = '', timeoutMs = 8000) {
         const startedAt = Date.now();
     
         while (Date.now() - startedAt < timeoutMs) {
+            if (charName && typeof syncEditorWithLatestLorebook === 'function') {
+                try {
+                    await syncEditorWithLatestLorebook(charName);
+                } catch (_) { /* ignore */ }
+            }
+            
             const cells = getCells();
             const hasNewUid = cells.some(cell => {
                 const uid = readCellUid(cell);
