@@ -300,6 +300,85 @@
         }, 2500);
     }
 
+    function _stjCollectVisibleTreeKeywords() {
+        const activeKeywords = new Set();
+        const container = document.getElementById('stj_keywords_container');
+        if (!container) return activeKeywords;
+
+        container.querySelectorAll('.stj-keyword-item').forEach((cell) => {
+            const dsKw = String(cell?.dataset?.keyword || '').trim();
+            const inputEl = cell?.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
+            const labelKw = String(inputEl?.value ?? inputEl?.textContent ?? '')
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            if (dsKw) activeKeywords.add(dsKw);
+            if (labelKw) activeKeywords.add(labelKw);
+
+            // カンマ区切りキーも個別登録
+            [dsKw, labelKw].filter(Boolean).forEach((raw) => {
+                raw.split(',').map((s) => s.trim()).filter(Boolean).forEach((part) => {
+                    activeKeywords.add(part);
+                });
+            });
+        });
+
+        return activeKeywords;
+    }
+
+    function pruneUnrenderedKeywordImages(charName) {
+        const targetCharName =
+            charName ||
+            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+            detectCharacterNameFromDOM() ||
+            '';
+        if (!targetCharName) return { removedKeys: [] };
+
+        const container = document.getElementById('stj_keywords_container');
+        const modalEl = document.getElementById('stj_export_modal');
+        if (!container || !modalEl || modalEl.style.display === 'none') {
+            return { removedKeys: [] };
+        }
+
+        const imageMap = getCurrentImageMapFromCharData(targetCharName);
+        if (!imageMap || typeof imageMap !== 'object') {
+            return { removedKeys: [] };
+        }
+
+        const visibleKeywords = _stjCollectVisibleTreeKeywords();
+        const protectedKeys = new Set(['default', 'thumbnail']);
+        const removedKeys = [];
+
+        for (const key of Object.keys(imageMap)) {
+            if (protectedKeys.has(key)) continue;
+            const trimmedKey = String(key).trim();
+            const keyParts = trimmedKey.split(',').map((s) => s.trim()).filter(Boolean);
+            const isStillInTree =
+                visibleKeywords.has(trimmedKey) ||
+                keyParts.some((part) => visibleKeywords.has(part));
+
+            if (!isStillInTree) {
+                delete imageMap[key];
+                removedKeys.push(key);
+            }
+        }
+
+        if (removedKeys.length > 0) {
+            saveImageMapToCharData(targetCharName, imageMap);
+            try {
+                if (typeof populateFormFromImageMap === 'function') {
+                    populateFormFromImageMap(imageMap);
+                }
+                if (typeof autoSave === 'function') {
+                    autoSave({ immediate: true });
+                }
+            } catch (_) { /* ignore */ }
+            console.log('[STJ Editor] ツリー未表示キーワードの画像登録を解除しました:', removedKeys);
+        }
+
+        return { removedKeys };
+    }
+    
     function addImageToCell(cell, fileName) {
         if (!cell || !fileName) return false;
         const images = getCellImages(cell);
