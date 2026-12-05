@@ -404,26 +404,75 @@
     }
 
     function _stjRequestGalleryRefresh(charName, detachedFiles) {
+        const targetChar =
+            charName ||
+            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+            detectCharacterNameFromDOM() ||
+            '';
+
+        try {
+            window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                detail: { charName: targetChar, detachedFiles },
+            }));
+        } catch (_) { /* ignore */ }
+
         try {
             window.dispatchEvent(new CustomEvent('gic-image-map-updated', {
-                detail: { charName, detachedFiles },
+                detail: { charName: targetChar, detachedFiles },
             }));
         } catch (_) { /* ignore */ }
 
         try {
             if (typeof window.GicApi?.refreshGallery === 'function') {
-                window.GicApi.refreshGallery(charName);
+                window.GicApi.refreshGallery(targetChar);
                 return;
             }
             if (typeof window.GicApi?.renderGallery === 'function') {
-                window.GicApi.renderGallery(charName);
+                window.GicApi.renderGallery(targetChar);
                 return;
             }
             const refreshBtn = document.querySelector('#gallery .refresh-gallery, #gallery [data-action="refresh"]');
             if (refreshBtn && typeof refreshBtn.click === 'function') {
-               refreshBtn.click();
+                refreshBtn.click();
+                return;
+            }
+
+            // ギャラリーが開いている場合、再オープン同期イベント相当で最新状態を反映
+            const galleryEl = document.getElementById('gallery');
+            const isGalleryVisible =
+                galleryEl &&
+                window.getComputedStyle(galleryEl).display !== 'none' &&
+                window.getComputedStyle(galleryEl).visibility !== 'hidden';
+
+            if (isGalleryVisible && targetChar) {
+                window.dispatchEvent(new CustomEvent('gic-gallery-refresh-requested', {
+                    detail: { charName: targetChar, detachedFiles },
+                }));
             }
         } catch (_) { /* ignore */ }
+    }
+
+    function _stjSchedulePostDetachSync(charName) {
+        const delays = [120, 450];
+        for (const delay of delays) {
+            setTimeout(() => {
+                try {
+                    const targetChar =
+                        charName ||
+                        document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+                        detectCharacterNameFromDOM() ||
+                        '';
+                    if (!targetChar) return;
+                    reconcileOrphanedKeywordImages(targetChar, {
+                        reloadForm: false,
+                        saveImmediate: true,
+                    });
+                    _stjRequestGalleryRefresh(targetChar, []);
+                } catch (err) {
+                    console.warn('[STJ Editor] 解除後同期エラー:', err);
+                }
+            }, delay);
+        }
     }
     
     function reconcileOrphanedKeywordImages(charName, options = {}) {
@@ -518,6 +567,7 @@
                         detachedFiles,
                     },
                 }));
+                _stjSchedulePostDetachSync(targetCharName);
             } catch (_) { /* ignore */ }
 
             console.log(
