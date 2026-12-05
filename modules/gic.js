@@ -1480,6 +1480,21 @@ function getCurrentCharacterName() {
             display: none !important;
         }
 
+        /* ★ 「Add Image」ボタンを非表示（ギャラリーへの直接アップロードを禁止） */
+        #gallery .menu_button_icon[title="Add Image"],
+        #gallery .menu_button_icon[title="画像を追加"],
+        #gallery .menu_button_icon:has(.fa-plus) {
+            display: none !important;
+            visibility: hidden !important;
+            opacity: 0 !important;
+            pointer-events: none !important;
+            width: 0 !important;
+            height: 0 !important;
+            overflow: hidden !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
         body.gic-bulk-delete-mode #gallery::before {
             right: auto !important;
             left: 0 !important;
@@ -7979,6 +7994,41 @@ function restructureGalleryHeader() {
         el.setAttribute('tabindex', '-1');
         el.setAttribute('aria-hidden', 'true');
         el.setAttribute('draggable', 'false');
+    });
+
+    // ★ 「Add Image」ボタンを JS からも確実に非表示
+    //   （CSS :has() 非対応ブラウザや、ST本体の再描画による復活対策）
+    const addImageSelectors = [
+        '.menu_button_icon[title="Add Image"]',
+        '.menu_button_icon[title="画像を追加"]',
+        '.menu_button_icon[title="add image" i]',
+    ];
+    for (const sel of addImageSelectors) {
+        dragTitle.querySelectorAll(sel).forEach(btn => {
+            btn.style.setProperty('display', 'none', 'important');
+            btn.style.setProperty('visibility', 'hidden', 'important');
+            btn.style.setProperty('opacity', '0', 'important');
+            btn.style.setProperty('pointer-events', 'none', 'important');
+            btn.style.setProperty('width', '0', 'important');
+            btn.style.setProperty('height', '0', 'important');
+            btn.style.setProperty('overflow', 'hidden', 'important');
+            btn.style.setProperty('margin', '0', 'important');
+            btn.style.setProperty('padding', '0', 'important');
+            btn.setAttribute('tabindex', '-1');
+            btn.setAttribute('aria-hidden', 'true');
+        });
+    }
+    // ★ :has() フォールバック: fa-plus を含む menu_button_icon を走査
+    dragTitle.querySelectorAll('.menu_button_icon').forEach(btn => {
+        if (btn.querySelector('.fa-plus')) {
+            btn.style.setProperty('display', 'none', 'important');
+            btn.style.setProperty('visibility', 'hidden', 'important');
+            btn.style.setProperty('opacity', '0', 'important');
+            btn.style.setProperty('pointer-events', 'none', 'important');
+            btn.style.setProperty('width', '0', 'important');
+            btn.style.setProperty('height', '0', 'important');
+            btn.style.setProperty('overflow', 'hidden', 'important');
+        }
     });
 
     // ★ 各ボタンの寸法を毎回 S() で再適用（解像度変化に追従）
