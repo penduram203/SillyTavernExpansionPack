@@ -3649,30 +3649,34 @@ function buildKeywordReverseMap() {
 
 function syncKeywordLabelForThumb(thumb, reverseMap) {
     if (!thumb || !reverseMap) return;
-
     const title = (thumb.getAttribute('title') || '').trim();
     let keyword = null;
     if (title) {
         const orig = resolveOriginalFileName(title) || title;
         keyword = reverseMap.get(orig) || reverseMap.get(title);
     }
-
     const existing = thumb.querySelector(':scope > .gic-keyword-label');
-
     if (!keyword) {
         if (existing) existing.remove();
+        // ★ キーワード未登録 → 表示に戻す
+        if (thumb.dataset.gicHiddenByKeyword === '1') {
+            thumb.style.removeProperty('display');
+            delete thumb.dataset.gicHiddenByKeyword;
+        }
         return;
     }
-
+    // ★ キーワード登録済み → サムネイルを非表示
+    if (thumb.dataset.gicHiddenByKeyword !== '1') {
+        thumb.dataset.gicHiddenByKeyword = '1';
+        thumb.style.setProperty('display', 'none', 'important');
+    }
     // 既に同じ内容なら何もしない（300ms 間隔の再描画でちらつかない）
     if (existing && existing.textContent === keyword) return;
     if (existing) existing.remove();
-
     const cs = window.getComputedStyle(thumb);
     if (cs.position === 'static') {
         thumb.style.setProperty('position', 'relative', 'important');
     }
-
     const label = document.createElement('div');
     label.className = 'gic-keyword-label';
     label.textContent = keyword;
@@ -8142,7 +8146,8 @@ function enforceGalleryGridLayout() {
             delete thumb.dataset.gicOffscreen;
         }
     });
-
+    // ★ キーワード登録済みのサムネイルを除外するための逆引きマップを構築
+    const keywordReverseMap = buildKeywordReverseMap();
     const visibleThumbs = allThumbs.filter(thumb => {
         const title = (thumb.getAttribute('title') || '').trim();
 
@@ -8151,7 +8156,20 @@ function enforceGalleryGridLayout() {
             thumb.style.setProperty('display', 'none', 'important');
             return false;
         }
-
+        // ★ キーワード登録済みのサムネイルは非表示
+        if (title) {
+            const orig = resolveOriginalFileName(title) || title;
+            if (keywordReverseMap.has(orig) || keywordReverseMap.has(title)) {
+                thumb.dataset.gicHiddenByKeyword = '1';
+                thumb.style.setProperty('display', 'none', 'important');
+                return false;
+            }
+        }
+        // ★ キーワード未登録 → 表示フラグをクリア
+        if (thumb.dataset.gicHiddenByKeyword === '1') {
+            thumb.style.removeProperty('display');
+            delete thumb.dataset.gicHiddenByKeyword;
+        }
         const cs = window.getComputedStyle(thumb);
         if (cs.display === 'none') return false;
         if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
