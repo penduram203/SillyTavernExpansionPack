@@ -9471,7 +9471,7 @@ if (addBtn) {
                     console.warn('[STJ Editor] runLiveTest error:', error);
                 }
             },
-            
+
             stjScheduleTreeLayout: () => {
                 try {
                     if (typeof stjScheduleTreeLayout === 'function') {
@@ -9481,7 +9481,7 @@ if (addBtn) {
                     console.warn('[STJ Editor] stjScheduleTreeLayout error:', error);
                 }
             },
-            
+
             detectCharacterNameFromDOM: () => {
                 try {
                     if (typeof detectCharacterNameFromDOM === 'function') {
@@ -9490,10 +9490,10 @@ if (addBtn) {
                 } catch (error) {
                     console.warn('[STJ Editor] detectCharacterNameFromDOM error:', error);
                 }
-            
+
                 return null;
             },
-            
+
             syncEditorWithLatestLorebook: async (charName) => {
                 try {
                     if (typeof syncEditorWithLatestLorebook === 'function') {
@@ -9502,14 +9502,16 @@ if (addBtn) {
                 } catch (error) {
                     console.warn('[STJ Editor] syncEditorWithLatestLorebook error:', error);
                 }
-            
+
                 return false;
             },
-            
-            restoreAllKeys: async function () {
+
             reconcileOrphanedKeywordImages: function (targetCharName, options = {}) {
                 try {
-                    return reconcileOrphanedKeywordImages(targetCharName, options);
+                    if (typeof reconcileOrphanedKeywordImages === 'function') {
+                        return reconcileOrphanedKeywordImages(targetCharName, options);
+                    }
+                    return { detachedKeys: [], detachedFiles: [] };
                 } catch (error) {
                     console.warn('[STJ Editor] reconcileOrphanedKeywordImages error:', error);
                     return { detachedKeys: [], detachedFiles: [] };
