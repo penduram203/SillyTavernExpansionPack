@@ -300,6 +300,152 @@
         }, 2500);
     }
 
+    function _stjCollectCurrentlyDisplayedKeywords() {
+        const activeKeywords = new Set();
+        const modalEl = document.getElementById('stj_export_modal');
+        if (!modalEl) return activeKeywords;
+
+        const selectors = [
+            '#stj_keywords_container .stj-keyword-item',
+            '#stj_standalone_body .stj-standalone-cell-item',
+        ];
+
+        const cells = modalEl.querySelectorAll(selectors.join(', '));
+        cells.forEach((cell) => {
+            if (!cell || !cell.isConnected) return;
+
+            // 独立セルパネル側に複製カードがある場合は非表示の元セルを除外
+            if (cell.dataset.stjIsStandaloneCell === '1' && !cell.classList.contains('stj-standalone-cell-item')) {
+                const style = window.getComputedStyle(cell);
+                if (style.display === 'none') return;
+            }
+
+            const candidates = [];
+            const dsKw = String(cell.dataset?.keyword || '').trim();
+            const attrKw = String(cell.getAttribute?.('data-keyword') || '').trim();
+            const displayEl = cell.querySelector?.('.stj-keyword-display');
+            const displayKw = String(displayEl?.textContent || '').trim();
+            const inputEl = cell.querySelector?.('input[type="text"], textarea, .stj-keyword-text');
+            const inputKw = String(inputEl?.value ?? inputEl?.textContent ?? '').trim();
+
+            if (dsKw) candidates.push(dsKw);
+            if (attrKw) candidates.push(attrKw);
+            if (displayKw) candidates.push(displayKw);
+            if (inputKw) candidates.push(inputKw);
+
+            for (const raw of candidates) {
+                const cleaned = raw.replace(/\s+/g, ' ').trim();
+                if (!cleaned) continue;
+                activeKeywords.add(cleaned);
+                cleaned
+                    .split(',')
+                    .map((part) => part.trim())
+                    .filter(Boolean)
+                    .forEach((part) => activeKeywords.add(part));
+            }
+        });
+
+        return activeKeywords;
+    }
+
+    function reconcileOrphanedKeywordImages(charName, options = {}) {
+        const { reloadForm = false, saveImmediate = true } = options;
+        const targetCharName =
+            charName ||
+            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+            detectCharacterNameFromDOM() ||
+            '';
+        if (!targetCharName) return { detachedKeys: [], detachedFiles: [] };
+
+        const modalEl = document.getElementById('stj_export_modal');
+        const container = document.getElementById('stj_keywords_container');
+        if (!modalEl || !container || modalEl.style.display === 'none') {
+            return { detachedKeys: [], detachedFiles: [] };
+        }
+
+        // ロード中やツリーレイアウト計算中は誤解除を防ぐ
+        if (typeof _editorLoading !== 'undefined' && _editorLoading) {
+            return { detachedKeys: [], detachedFiles: [] };
+        }
+        if (typeof _stjTreeLayoutInFlight !== 'undefined' && _stjTreeLayoutInFlight) {
+            return { detachedKeys: [], detachedFiles: [] };
+        }
+
+        const imageMap = getCurrentImageMapFromCharData(targetCharName);
+        if (!imageMap || typeof imageMap !== 'object') {
+            return { detachedKeys: [], detachedFiles: [] };
+        }
+
+        const displayedKeywords = _stjCollectCurrentlyDisplayedKeywords();
+        // 表示中セルが1件も存在しない状態（描画途中など）では一括削除しない
+        if (displayedKeywords.size === 0) {
+            return { detachedKeys: [], detachedFiles: [] };
+        }
+
+        const reservedKeys = new Set(['default', 'thumbnail']);
+        const detachedKeys = [];
+        const detachedFiles = [];
+
+        for (const [key, val] of Object.entries(imageMap)) {
+            if (reservedKeys.has(key)) continue;
+            const trimmedKey = String(key).trim();
+            if (!trimmedKey) continue;
+
+            const keyParts = trimmedKey
+                .split(',')
+                .map((part) => part.trim())
+                .filter(Boolean);
+
+            const isDisplayed =
+                displayedKeywords.has(trimmedKey) ||
+                keyParts.some((part) => displayedKeywords.has(part));
+
+            if (!isDisplayed) {
+                const files = Array.isArray(val) ? val : (val ? [val] : []);
+                files.forEach((f) => {
+                    if (typeof f === 'string' && f.trim()) {
+                        detachedFiles.push(extractFileNameFromPath(f) || f.trim());
+                    }
+                });
+
+                if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
+                    _explicitlyDeletedKeys.add(key);
+                }
+                delete imageMap[key];
+                detachedKeys.push(key);
+            }
+        }
+
+        if (detachedKeys.length > 0) {
+            saveImageMapToCharData(targetCharName, imageMap);
+
+            if (reloadForm && typeof populateFormFromImageMap === 'function') {
+                populateFormFromImageMap(imageMap, true);
+            }
+
+            if (saveImmediate && typeof autoSave === 'function') {
+                autoSave({ immediate: true });
+            }
+
+            try {
+                window.dispatchEvent(new CustomEvent('stj-keyword-images-detached', {
+                    detail: {
+                        charName: targetCharName,
+                        detachedKeys,
+                        detachedFiles,
+                    },
+                }));
+            } catch (_) { /* ignore */ }
+
+            console.log(
+                '[STJ Editor] JSONツリー未表示キーワードの画像登録を解除しました（ギャラリーへ復帰）:',
+                { detachedKeys, detachedFiles }
+            );
+        }
+
+        return { detachedKeys, detachedFiles };
+    }
+    
     function _stjCollectVisibleTreeKeywords() {
         const activeKeywords = new Set();
         const container = document.getElementById('stj_keywords_container');
@@ -6137,6 +6283,11 @@ setTimeout(forceCleanGhostDom, 2500);
                 container.style.setProperty('min-height', `${prevHeight}px`);
                 container.style.setProperty('height', `${prevHeight}px`);
             }
+            try {
+                reconcileOrphanedKeywordImages(startCharName);
+            } catch (err) {
+                console.warn('[STJ Editor] ツリー照合エラー:', err);
+            }
         } catch (e) {
             console.warn('[STJ Editor] ツリーレイアウト適用エラー:', e);
         } finally {
@@ -9009,6 +9160,11 @@ if (addBtn) {
             const nameEl = document.getElementById('stj_char_name_display');
             if (nameEl) nameEl.textContent = charName;
             await syncEditorWithLatestLorebook(charName);
+            try {
+                reconcileOrphanedKeywordImages(charName, { reloadForm: true });
+            } catch (err) {
+                console.warn('[STJ Editor] ギャラリー表示時のキーワード画像照合エラー:', err);
+            }
         });
         // ★ LEXデータ更新や画像生成完了時にも一括JSONを自動出力
         window.addEventListener('lbe-lex-data-updated', () => {
@@ -9350,6 +9506,16 @@ if (addBtn) {
                 return false;
             },
             
+            restoreAllKeys: async function () {
+            reconcileOrphanedKeywordImages: function (targetCharName, options = {}) {
+                try {
+                    return reconcileOrphanedKeywordImages(targetCharName, options);
+                } catch (error) {
+                    console.warn('[STJ Editor] reconcileOrphanedKeywordImages error:', error);
+                    return { detachedKeys: [], detachedFiles: [] };
+                }
+            },
+
             restoreAllKeys: async function () {
                 const charName = detectCharacterNameFromDOM();
                 if (!charName) return { ok: false, message: 'no charName' };
