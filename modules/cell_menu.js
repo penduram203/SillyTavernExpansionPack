@@ -303,37 +303,126 @@
         });
     }
 
+    function _stjCollectTargetKeywords(identifiers) {
+        const keys = new Set();
+        const candidates = [
+            identifiers?.keyword,
+            identifiers?.comment,
+            identifiers?.label,
+        ];
+        for (const raw of candidates) {
+            if (!raw || typeof raw !== 'string') continue;
+            const cleaned = raw
+                .replace(/\s+/g, ' ')
+                .trim()
+                .replace(/^プレビュー\s+/, '')
+                .trim();
+            if (!cleaned) continue;
+            keys.add(cleaned);
+            cleaned.split(',').map((s) => s.trim()).filter(Boolean).forEach((part) => keys.add(part));
+        }
+        return Array.from(keys);
+    }
+
+    async function _stjRemoveChoicesForDeletedCell(worldName, deletedUid, targetKeywords) {
+        const lbe = window.LorebookExpansion;
+        const keywordSet = new Set((targetKeywords || []).map((k) => String(k).trim()).filter(Boolean));
+        const uidStr = deletedUid ? String(deletedUid).trim() : '';
+        // 1. LEX / LorebookExpansion データ内の choices から削除対象キーワード・UID参照を除去
+        if (lbe && worldName && typeof lbe.getDataFor === 'function' && typeof lbe.setDataFor === 'function') {
+            try {
+                const entries = await fetchWorldInfoEntries(worldName);
+                const entryList = entries ? Object.values(entries) : [];
+                for (const entry of entryList) {
+                    const entryUid = String(entry?.uid ?? '').trim();
+                    if (!entryUid) continue;
+                    const currentData = lbe.getDataFor(worldName, entryUid, entry);
+                    if (!currentData || typeof currentData !== 'object') continue;
+                    let mutated = false;
+                    const nextData = { ...currentData };
+                    // 削除対象エントリ自身の choices を空にする
+                    if (uidStr && entryUid === uidStr && Array.isArray(nextData.choices) && nextData.choices.length > 0) {
+                        nextData.choices = [];
+                        mutated = true;
+                    }
+                    // 他エントリの choices から削除対象キーワードまたは uid を参照している選択肢を除去
+                    if (Array.isArray(nextData.choices) && nextData.choices.length > 0) {
+                        const filtered = nextData.choices.filter((choice) => {
+                            if (typeof choice === 'string') {
+                                return !keywordSet.has(choice.trim());
+                            }
+                            if (choice && typeof choice === 'object') {
+                                const cText = String(choice.text ?? choice.label ?? choice.choice ?? '').trim();
+                                const cTarget = String(choice.targetUid ?? choice.uid ?? choice.target ?? '').trim();
+                                if (cText && keywordSet.has(cText)) return false;
+                                if (uidStr && cTarget && cTarget === uidStr) return false;
+                            }
+                            return true;
+                        });
+                        if (filtered.length !== nextData.choices.length) {
+                            nextData.choices = filtered;
+                            mutated = true;
+                        }
+                    }
+                    if (mutated) {
+                        lbe.setDataFor(worldName, entryUid, entry, nextData);
+                    }
+                }
+                if (typeof lbe.saveSettings === 'function') {
+                    await Promise.resolve(lbe.saveSettings()).catch(() => {});
+                }
+                lbe.clearWorldInfoEntriesCache?.(worldName);
+            } catch (err) {
+                console.warn('[STJ Branch] 選択肢データ削除エラー:', err);
+            }
+        }
+        // 2. DOM 上の選択肢入力欄・行からも一致するテキストを削除
+        if (keywordSet.size > 0) {
+            document.querySelectorAll('.lbe-choices-editor .lbe-choice-input').forEach((input) => {
+                const val = String(input.value || '').trim();
+                if (keywordSet.has(val)) {
+                    const row = input.closest('.lbe-choice-row, .lbe-choice-item, .flex-container');
+                    const removeBtn = row?.querySelector?.('.lbe-choice-remove, .lbe-choice-delete, button[title*="削除"]');
+                    if (removeBtn && typeof removeBtn.click === 'function') {
+                        removeBtn.click();
+                    } else if (row) {
+                        row.remove();
+                    } else {
+                        input.value = '';
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                        input.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                }
+            });
+        }
+    }
+    
     function cleanupBranchGuardForCell(identifiers) {
         if (!identifiers) return;
-    
         const worldName =
             window.LorebookExpansion?.getChoicesWorldName?.() ||
             window.LorebookExpansion?.getCurrentWorldName?.() ||
             null;
-    
         if (!worldName) return;
-    
         const uid = identifiers?.uid;
-        const keyword = identifiers?.keyword || identifiers?.comment || identifiers?.label;
-        const cleanedKeyword = keyword ? String(keyword).trim() : '';
-        
+        const targetKeywords = _stjCollectTargetKeywords(identifiers);
+        const cleanedKeyword = targetKeywords[0] || '';
+    
         if (uid) {
             window.__stjBranchNameGuard?.delete(
                 `${worldName}::${String(uid)}`
             );
         }
-    
-        if (cleanedKeyword) {    
+        if (targetKeywords.length > 0) {
             for (const [key, guard] of window.__stjBranchNameGuard?.entries() || []) {
                 if (
                     key.startsWith(`${worldName}::`) &&
-                    guard?.name === cleanedKeyword
+                    targetKeywords.includes(String(guard?.name || '').trim())
                 ) {
                     window.__stjBranchNameGuard.delete(key);
                 }
             }
         }
-    
         try {
             if (uid) {
                 window.LorebookExpansion?.removeEntryData?.(
@@ -341,37 +430,42 @@
                     String(uid)
                 );
             }
-    
-            if (cleanedKeyword) {
-                window.LorebookExpansion?.removeEntryData?.(
-                    worldName,
-                    cleanedKeyword
-                );
+            for (const kw of targetKeywords) {
+                window.LorebookExpansion?.removeEntryData?.(worldName, kw);
             }
         } catch (error) {
             console.warn('[STJ Branch] LEX データ削除エラー:', error);
         }
-    
         try {
             const ctx = window.SillyTavern?.getContext?.();
             const char =
                 ctx?.characters?.[ctx?.characterId] ||
                 ctx?.character;
-    
             const ext = char?.data?.extensions?.image_display_extension;
-    
-            if (ext && typeof ext === 'object' && cleanedKeyword) {
-                const key = cleanedKeyword;
-    
-                if (Object.prototype.hasOwnProperty.call(ext, key)) {
-                    delete ext[key];
-    
+            const bagState = char?.data?.extensions?.image_display_bag_state;
+            let extChanged = false;
+            if (ext && typeof ext === 'object' && targetKeywords.length > 0) {
+                for (const key of targetKeywords) {
+                    if (Object.prototype.hasOwnProperty.call(ext, key)) {
+                        delete ext[key];
+                        extChanged = true;
+                    }
+                }
+            }
+            if (bagState && typeof bagState === 'object' && targetKeywords.length > 0) {
+                for (const kw of targetKeywords) {
+                    const bagKey = `kw::${kw}`;
+                    if (Object.prototype.hasOwnProperty.call(bagState, bagKey)) {
+                        delete bagState[bagKey];
+                    }
+                }
+            }
+            if (extChanged) {
                     window.CharStore?.saveCharacterExtension?.(
                         'image_display_extension',
                         ext,
                         true
                     );
-    
                     window.dispatchEvent(
                         new CustomEvent('lbe-image-map-updated', {
                             detail: {
@@ -380,59 +474,44 @@
                             },
                         })
                     );
-                }
             }
         } catch (error) {
             console.warn('[STJ Branch] 画像マッピング削除エラー:', error);
         }
-    
+        void _stjRemoveChoicesForDeletedCell(worldName, uid, targetKeywords);
         console.log('[STJ Branch] 削除されたエントリの名前保護を解除しました');
     }
     
     async function deleteCellDirectly(cell) {
         console.log('[STJ Branch Debug] セル削除ボタンが押されました', cell);
-    
         if (!cell) {
             console.warn('[STJ Branch Debug] 削除対象セルがありません');
             return false;
         }
-    
         const label = getCellLabelForConfirm(cell);
-    
         console.log('[STJ Branch Debug] 削除確認ダイアログを表示します', label);
-    
         const confirmed = await showDeleteConfirmDialog(label);
-    
         console.log('[STJ Branch Debug] 削除確認結果:', confirmed);
-    
         if (!confirmed) {
             return false;
         }
-    
         const identifiers = extractCellIdentifiers(cell);
-    
         console.log('[STJ Branch Debug] 削除対象情報:', identifiers);
-    
         if (typeof window.STJDeleteCellDirectly === 'function') {
             await window.STJDeleteCellDirectly(cell, identifiers);
         }
-    
         try {
             cleanupBranchGuardForCell(identifiers);
         } catch (error) {
             console.warn('[STJ Branch Debug] 名前保護解除エラー:', error);
         }
-    
         if (cell.parentElement) {
             const parentContainer = cell.parentElement;
-    
             cell.remove();
-    
             parentContainer.dispatchEvent(
                 new Event('change', { bubbles: true })
             );
         }
-    
         return true;
     }
 
