@@ -9857,18 +9857,31 @@ function _stjCleanupDeletedRecords() {
         const target = e.target;
         if (!target || typeof target.closest !== 'function') return;
 
-        const yesBtn = target.closest(
-            '#stj_branch_confirm_yes, .stj-branch-confirm-yes, [data-stj-branch-confirm="yes"], #stj_confirm_dialog .stj-confirm-yes'
-        );
         const branchDialog = target.closest(
-            '#stj_branch_dialog, .stj-branch-dialog, [data-stj-branch-modal], #stj_confirm_dialog'
+            '#stj_branch_input_dialog, #stj_branch_dialog, .stj-branch-dialog, [data-stj-branch-modal]'
+        );
+        if (!branchDialog) return;
+
+        const yesBtn = target.closest(
+            '#stj_branch_confirm_yes, .stj-branch-confirm-yes, [data-stj-branch-confirm="yes"]'
         );
         const isConfirmLikeButton =
-            branchDialog &&
             target.closest('button, [role="button"]') &&
             /はい|決定|作成|追加|ok|confirm/i.test((target.textContent || '').trim());
 
         if (!yesBtn && !isConfirmLikeButton) return;
+        startStjBranchProcessLock();
+    }, true);
+
+    // ダイアログ内で Enter キー確定された場合も暗転開始
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.isComposing) return;
+        const target = e.target;
+        if (!target || typeof target.closest !== 'function') return;
+        const branchDialog = target.closest(
+            '#stj_branch_input_dialog, #stj_branch_dialog, .stj-branch-dialog, [data-stj-branch-modal]'
+        );
+        if (!branchDialog) return;
         startStjBranchProcessLock();
     }, true);
 
