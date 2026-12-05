@@ -627,6 +627,7 @@
             if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                 detachedSet.forEach((k) => _explicitlyDeletedKeys.add(k));
             }
+            _stjDeleteKeysFromAuthoritativeSources(targetCharName, detachedSet);
             _stjDetachOrphanedKeysFromBagAndSettings(targetCharName, detachedSet);
             _stjPersistDetachedImageState(targetCharName, imageMap, detachedSet);
  
@@ -658,6 +659,71 @@
         }
 
         return { detachedKeys, detachedFiles };
+    }
+
+    function _stjDeleteKeysFromAuthoritativeSources(charName, detachedKeysSet) {
+        if (!charName || !detachedKeysSet || detachedKeysSet.size === 0) return false;
+
+        let anyDeleted = false;
+        const ctx =
+            (typeof getSTContext === 'function' ? getSTContext() : null) ||
+            window.SillyTavern?.getContext?.() ||
+            null;
+
+        const candidateChars = [];
+        if (Array.isArray(ctx?.characters)) {
+            for (const c of ctx.characters) {
+                if (c?.name === charName) candidateChars.push(c);
+            }
+        }
+        if (ctx?.characters?.[ctx?.characterId] && !candidateChars.includes(ctx.characters[ctx.characterId])) {
+            candidateChars.push(ctx.characters[ctx.characterId]);
+        }
+        if (ctx?.character && !candidateChars.includes(ctx.character)) {
+            candidateChars.push(ctx.character);
+        }
+
+        for (const char of candidateChars) {
+            const ext = char?.data?.extensions?.image_display_extension;
+            if (!ext || typeof ext !== 'object') continue;
+
+            let changed = false;
+            for (const k of detachedKeysSet) {
+                if (Object.prototype.hasOwnProperty.call(ext, k)) {
+                    delete ext[k];
+                    changed = true;
+                    anyDeleted = true;
+                }
+            }
+
+            if (changed) {
+                try {
+                    if (typeof window.CharStore?.saveCharacterExtension === 'function') {
+                        window.CharStore.saveCharacterExtension('image_display_extension', ext, {
+                            immediate: true,
+                            charName: char.name,
+                        });
+                    }
+                } catch (err) {
+                    console.warn('[STJ Editor] CharStore 削除保存エラー:', err);
+                }
+            }
+        }
+
+        // キャラクター保存APIを呼んでサーバー側へも反映
+        if (anyDeleted) {
+            try {
+                if (typeof window.saveCharacterDebounced === 'function') {
+                    window.saveCharacterDebounced();
+                } else if (typeof ctx?.saveCharacterDebounced === 'function') {
+                    ctx.saveCharacterDebounced();
+                }
+            } catch (err) {
+                console.warn('[STJ Editor] saveCharacterDebounced 呼び出しエラー:', err);
+            }
+        }
+
+        return anyDeleted;
     }
     
     function _stjCollectVisibleTreeKeywords() {
@@ -9365,15 +9431,22 @@ if (addBtn) {
                 _stjScheduleTreeLayout();
             }, 100);
         });
+        
         // ★ ギャラリーが開く度に最新のロアブック状態へ自動アップデート
         window.addEventListener('gic-gallery-opened', async () => {
             const charName = detectCharacterNameFromDOM()
                 || document.getElementById('stj_char_name_display')?.textContent
+                || window.SillyTavern?.getContext?.()?.name2
                 || '';
             if (!charName) return;
             const nameEl = document.getElementById('stj_char_name_display');
             if (nameEl) nameEl.textContent = charName;
-            await syncEditorWithLatestLorebook(charName);
+            try {
+                if (typeof syncEditorWithLatestLorebook === 'function') {
+                    await syncEditorWithLatestLorebook(charName);
+                }
+            } catch (_) { /* ignore */ }
+
             try {
                 reconcileOrphanedKeywordImages(charName, { reloadForm: true, saveImmediate: true });
                 _stjRequestGalleryRefresh(charName, []);
@@ -9381,6 +9454,7 @@ if (addBtn) {
                 console.warn('[STJ Editor] ギャラリー表示時のキーワード画像照合エラー:', err);
             }
         });
+
         // ★ LEXデータ更新や画像生成完了時にも一括JSONを自動出力
         window.addEventListener('lbe-lex-data-updated', () => {
             scheduleUnifiedBundleExport('', 800);
