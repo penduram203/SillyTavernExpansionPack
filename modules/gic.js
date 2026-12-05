@@ -1685,19 +1685,16 @@ function adjustSplitImageGap(container, overlay) {
         'img, video, canvas, .stj-media-zoom-content'
     );
     if (!mediaEl) return;
-
+    // ★ 前回の targetGap をキャッシュ（ループ防止）
+    const lastGap = container.dataset.gicLastGap;
     mediaEl.style.setProperty('margin-left', '0px', 'important');
     mediaEl.style.setProperty('margin-right', 'auto', 'important');
-
     requestAnimationFrame(() => {
         const hostRect = container.getBoundingClientRect();
         const ovRect = overlay.getBoundingClientRect();
         const imgRect = mediaEl.getBoundingClientRect();
         if (!hostRect.width || !ovRect.width || !imgRect.height) return;
-
         const rightAreaWidth = Math.max(0, hostRect.width - ovRect.width);
-
-        // 実描画幅を取得（width: auto なら imgRect.width がそのまま実幅、念のため自然比率からも算出）
         let renderedWidth = imgRect.width;
         const natW = mediaEl.naturalWidth || mediaEl.videoWidth || 0;
         const natH = mediaEl.naturalHeight || mediaEl.videoHeight || 0;
@@ -1705,14 +1702,13 @@ function adjustSplitImageGap(container, overlay) {
             const fitByHeight = imgRect.height * (natW / natH);
             renderedWidth = Math.min(rightAreaWidth, fitByHeight);
         }
-
-        // 本来中央配置だった場合の左側の隙間
         const originalGap = Math.max(0, (rightAreaWidth - renderedWidth) / 2);
         const targetGap = Math.round(originalGap * 0.25);
-
+        // ★ targetGap が変わっていない場合は style 変更をスキップ
+        if (lastGap === String(targetGap)) return;
+        container.dataset.gicLastGap = String(targetGap);
         mediaEl.style.setProperty('margin-left', `${targetGap}px`, 'important');
         mediaEl.style.setProperty('margin-right', 'auto', 'important');
-
         gicOverlayLog('split-gap-adjusted', {
             rightAreaWidth: Math.round(rightAreaWidth),
             renderedWidth: Math.round(renderedWidth),
@@ -1818,7 +1814,9 @@ function applySplitOverlayLayout(container, overlay) {
     );
     if (!isModalOrZoom) return;
 
-    container.classList.add('gic-split-host');
+    if (!container.classList.contains('gic-split-host')) {
+        container.classList.add('gic-split-host');
+    }
 
     overlay.style.setProperty('position', 'relative', 'important');
     overlay.style.setProperty('top', 'auto', 'important');
@@ -5904,6 +5902,11 @@ function updatePromptOverlay(panel) {
         gicOverlayLog('updatePromptOverlay aborted: panel is null/undefined');
         return;
     }
+
+    // ★ 100ms以内の再呼び出しを抑制（MutationObserver連鎖によるチラつき防止）
+    if (panel.dataset.gicUpdating === '1') return;
+    panel.dataset.gicUpdating = '1';
+    setTimeout(() => { delete panel.dataset.gicUpdating; }, 100);
 
     const img = panel.tagName === 'IMG' ? panel : panel.querySelector('img');
     if (!img) {
@@ -10335,7 +10338,6 @@ function initializeGIC() {
             list.forEach((box) => {
                 updatePromptOverlay(box);
             });
-            cleanupNonZoomOverlays();
         };
 
         // クリック直後にもスキャン（拡大画像がDOM生成・表示されるタイミングを捕捉）
