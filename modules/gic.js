@@ -1685,10 +1685,14 @@ function adjustSplitImageGap(container, overlay) {
         'img, video, canvas, .stj-media-zoom-content'
     );
     if (!mediaEl) return;
-    // ★ 前回の targetGap をキャッシュ（ループ防止）
-    const lastGap = container.dataset.gicLastGap;
-    mediaEl.style.setProperty('margin-left', '0px', 'important');
-    mediaEl.style.setProperty('margin-right', 'auto', 'important');
+
+    // ★ 初回のみ 0px に初期化。2回目以降は現在値を維持して ResizeObserver ループを防止
+    if (!container.dataset.gicGapInitialized) {
+        mediaEl.style.setProperty('margin-left', '0px', 'important');
+        mediaEl.style.setProperty('margin-right', 'auto', 'important');
+        container.dataset.gicGapInitialized = '1';
+    }
+
     requestAnimationFrame(() => {
         const hostRect = container.getBoundingClientRect();
         const ovRect = overlay.getBoundingClientRect();
@@ -1704,9 +1708,12 @@ function adjustSplitImageGap(container, overlay) {
         }
         const originalGap = Math.max(0, (rightAreaWidth - renderedWidth) / 2);
         const targetGap = Math.round(originalGap * 0.25);
-        // ★ targetGap が変わっていない場合は style 変更をスキップ
+
+        // ★ targetGap が変化していない場合は style 変更をスキップ
+        const lastGap = container.dataset.gicLastGap;
         if (lastGap === String(targetGap)) return;
         container.dataset.gicLastGap = String(targetGap);
+
         mediaEl.style.setProperty('margin-left', `${targetGap}px`, 'important');
         mediaEl.style.setProperty('margin-right', 'auto', 'important');
         gicOverlayLog('split-gap-adjusted', {
@@ -1805,18 +1812,24 @@ function applySplitOverlayLayout(container, overlay) {
     if (typeof isExpandedZoomBox === 'function' && !isExpandedZoomBox(container)) {
         overlay.remove();
         container.classList.remove('gic-split-host');
+        delete container.dataset.gicSplitApplied;
         return;
     }
     injectSplitOverlayStyle();
-
     const isModalOrZoom = Boolean(
         container.closest('#stj_cell_modal, .stj-cell-modal, #stj_media_zoom, .stj-media-zoom, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"], [class*="lightbox"]')
     );
     if (!isModalOrZoom) return;
 
+    // ★ 既に適用済みの場合は style 再設定をスキップ
+    if (container.classList.contains('gic-split-host') && container.dataset.gicSplitApplied === '1') {
+        return;
+    }
+
     if (!container.classList.contains('gic-split-host')) {
         container.classList.add('gic-split-host');
     }
+    container.dataset.gicSplitApplied = '1';
 
     overlay.style.setProperty('position', 'relative', 'important');
     overlay.style.setProperty('top', 'auto', 'important');
@@ -5928,6 +5941,19 @@ function updatePromptOverlay(panel) {
     const prompt = getImagePrompt(charName, fileName) || '';
     const negativePrompt = getImageNegativePrompt(charName, fileName) || '';
 
+    // ★ 既存オーバーレイの内容が変わっていない場合は以降の処理をスキップ
+    //   MutationObserver → syncModalPreviews → updatePromptOverlay のループを断つ
+    const existingOverlay =
+        (panel.tagName === 'IMG' ? panel.parentElement : panel)?.querySelector('.' + PROMPT_OVERLAY_CLASS);
+    if (existingOverlay) {
+        const samePrompt = (existingOverlay.dataset.gicPrompt || '') === prompt;
+        const sameNeg    = (existingOverlay.dataset.gicNegPrompt || '') === negativePrompt;
+        if (samePrompt && sameNeg) {
+            gicOverlayLog('updatePromptOverlay: content unchanged, skip redraw');
+            return;
+        }
+    }
+        
     gicOverlayLog('prompt lookup result:', {
         charName,
         fileName,
@@ -10332,7 +10358,6 @@ function initializeGIC() {
         }
 
         const syncModalPreviews = (reason = 'mutation') => {
-            cleanupNonZoomOverlays();
             const list = findCandidateContainers();
             gicOverlayLog('syncModalPreviews triggered:', { reason, candidateCount: list.length });
             list.forEach((box) => {
@@ -10370,7 +10395,7 @@ let isSyncing = false;
                     childList: true,
                     subtree: true,
                     attributes: true,
-                    attributeFilter: ['src', 'class', 'data-expanded'],
+                    attributeFilter: ['src', 'data-expanded'],
                 });
             }
         };
@@ -10396,14 +10421,14 @@ let isSyncing = false;
             if (!hasRelevantChange) return;
 
             clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => runSync('mutation'), 120);
+            debounceTimer = setTimeout(() => runSync('mutation'), 250);
         });
 
         mo.observe(document.body, {
             childList: true,
             subtree: true,
             attributes: true,
-            attributeFilter: ['src', 'class', 'data-expanded'],
+            attributeFilter: ['src', 'data-expanded'],
         });
     })();
     
