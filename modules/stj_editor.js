@@ -474,6 +474,84 @@
             }, delay);
         }
     }
+
+    function _stjPersistDetachedImageState(charName, imageMap, detachedKeysSet) {
+        try {
+            if (typeof saveImageMapToCharData === 'function') {
+                saveImageMapToCharData(charName, imageMap);
+            }
+        } catch (err) {
+            console.warn('[STJ Editor] saveImageMapToCharData 失敗:', err);
+        }
+
+        try {
+            const ctx = typeof getSTContext === 'function' ? getSTContext() : window.SillyTavern?.getContext?.();
+            const char =
+                (Array.isArray(ctx?.characters) ? ctx.characters.find((c) => c?.name === charName) : null) ||
+                ctx?.characters?.[ctx?.characterId] ||
+                ctx?.character;
+
+            if (char?.data?.extensions) {
+                char.data.extensions.image_display_extension = imageMap;
+            }
+
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension(
+                    'image_display_extension',
+                    imageMap,
+                    { immediate: true }
+                );
+            }
+
+            // キャラクター自体の保存APIがあれば呼び出してF5後も残骸が戻らないようにする
+            if (typeof window.saveCharacterDebounced === 'function') {
+                window.saveCharacterDebounced();
+            } else if (typeof ctx?.saveCharacterDebounced === 'function') {
+                ctx.saveCharacterDebounced();
+            } else if (typeof window.saveSettingsDebounced === 'function') {
+                window.saveSettingsDebounced();
+            }
+        } catch (err) {
+            console.warn('[STJ Editor] キャラクター拡張永続化エラー:', err);
+        }
+
+        _stjDetachOrphanedKeysFromBagAndSettings(charName, detachedKeysSet);
+    }
+
+    async function _stjCollectEffectiveKeywordsForReconcile(charName) {
+        const keywords = _stjCollectCurrentlyDisplayedKeywords();
+        if (keywords.size > 0) {
+            return keywords;
+        }
+
+        // モーダルが閉じていてツリーDOMが未描画の場合でも、現在のワールドロアブックから正式キーワードを補完
+        try {
+            const worldName =
+                window.LorebookExpansion?.getChoicesWorldName?.() ||
+                window.LorebookExpansion?.getCurrentWorldName?.() ||
+                null;
+            if (!worldName) return keywords;
+
+            const entries =
+                window.world_info?.[worldName]?.entries ||
+                window.SillyTavern?.getContext?.()?.world_info?.[worldName]?.entries ||
+                null;
+            if (!entries || typeof entries !== 'object') return keywords;
+
+            for (const entry of Object.values(entries)) {
+                if (!entry || typeof entry !== 'object') continue;
+                const keys = Array.isArray(entry.key) ? entry.key : [];
+                const comment = String(entry.comment || '').trim();
+                if (comment) keywords.add(comment);
+                for (const k of keys) {
+                    const trimmed = String(k || '').trim();
+                    if (trimmed) keywords.add(trimmed);
+                }
+            }
+        } catch (_) { /* ignore */ }
+
+        return keywords;
+    }
     
     function reconcileOrphanedKeywordImages(charName, options = {}) {
         const { reloadForm = false, saveImmediate = true } = options;
@@ -546,8 +624,11 @@
  
         if (detachedKeys.length > 0) {
             const detachedSet = new Set(detachedKeys.map((k) => String(k).trim()));
+            if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
+                detachedSet.forEach((k) => _explicitlyDeletedKeys.add(k));
+            }
             _stjDetachOrphanedKeysFromBagAndSettings(targetCharName, detachedSet);
-            saveImageMapToCharData(targetCharName, imageMap);
+            _stjPersistDetachedImageState(targetCharName, imageMap, detachedSet);
  
             if (reloadForm && typeof populateFormFromImageMap === 'function') {
                 populateFormFromImageMap(imageMap, true);
@@ -9294,7 +9375,8 @@ if (addBtn) {
             if (nameEl) nameEl.textContent = charName;
             await syncEditorWithLatestLorebook(charName);
             try {
-                reconcileOrphanedKeywordImages(charName, { reloadForm: true });
+                reconcileOrphanedKeywordImages(charName, { reloadForm: true, saveImmediate: true });
+                _stjRequestGalleryRefresh(charName, []);
             } catch (err) {
                 console.warn('[STJ Editor] ギャラリー表示時のキーワード画像照合エラー:', err);
             }
