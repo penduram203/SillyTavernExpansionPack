@@ -1666,7 +1666,7 @@ function getCurrentCharacterName() {
             display: inline-flex !important;
             align-items: center !important;
             gap: calc(var(--exp-scale, 1) * 4px) !important;
-            visiblity: collapse;
+            visiblity: collapse !important;
         }
         .dragTitle > .flex-container > .menu_button.menu_button_icon > i,
         .dragTitle > .flex-container > .menu_button.menu_button_icon > div {
