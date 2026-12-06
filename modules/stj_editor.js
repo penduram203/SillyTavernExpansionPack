@@ -7860,6 +7860,34 @@ setTimeout(forceCleanGhostDom, 2500);
         try { await saveCleanedCharacterExtensions(latestChar, latestCtx); } catch (e) { /* ignore */ }
     }
 
+    function isStaleLorebookExpansionKey(key, worldName) {
+        if (typeof key !== 'string') return false;
+        if (/(?:^|\u001f)new_\d+$/.test(key)) return true;
+
+        const sepIdx = key.indexOf('\u001f');
+        if (sepIdx > 0) {
+            const keyWorld = key.slice(0, sepIdx);
+            const uid = key.slice(sepIdx + 1);
+            const targetWorld = worldName || keyWorld;
+            const deletedMap = typeof _stjDeletedRecords !== 'undefined'
+                ? _stjDeletedRecords.get(targetWorld)
+                : null;
+            if (deletedMap && deletedMap.has(String(uid))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function stripStaleLorebookExpansionKeys(obj, worldName = '') {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+        for (const k of Object.keys(obj)) {
+            if (isStaleLorebookExpansionKey(k, worldName)) {
+                delete obj[k];
+            }
+        }
+    }
+
     async function saveCleanedCharacterExtensions(char, ctx) {
         const latestCtx = ctx || getSTContext();
         const latestChar =
@@ -7912,6 +7940,25 @@ setTimeout(forceCleanGhostDom, 2500);
             latestChar.data.extensions.image_display_extension = cleanedImg;
         }
 
+        const activeWorld = typeof getCharacterWorldInfoName === 'function'
+            ? (getCharacterWorldInfoName() || '')
+            : '';
+        for (const extRoot of [latestChar.data.extensions, latestChar.extensions]) {
+            if (!extRoot || typeof extRoot !== 'object') continue;
+            if (extRoot.lorebook_expansion && typeof extRoot.lorebook_expansion === 'object') {
+                stripStaleLorebookExpansionKeys(extRoot.lorebook_expansion, activeWorld);
+            }
+        }
+
+        const cleanLex = latestChar.data.extensions.lorebook_expansion;
+        if (cleanLex && typeof cleanLex === 'object' && window.CharStore?.saveCharacterExtension) {
+            await window.CharStore.saveCharacterExtension(
+                'lorebook_expansion',
+                { ...cleanLex },
+                { immediate: true, replace: true }
+            );
+        }
+
         if (window.CharStore?.saveCharacterExtension) {
             await window.CharStore.saveCharacterExtension(
                 'random_prompt_wildcard',
@@ -7919,6 +7966,15 @@ setTimeout(forceCleanGhostDom, 2500);
                 { immediate: true, replace: true }
             );
         }
+
+        try {
+            if (typeof window.saveCharacterDebounced === 'function') {
+                await window.saveCharacterDebounced();
+            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+                await latestCtx.saveCharacterDebounced();
+            }
+        } catch (e) { /* ignore */ }
+
         persistSettings();
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
     }
