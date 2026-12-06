@@ -7097,6 +7097,13 @@ setTimeout(forceCleanGhostDom, 2500);
 
                     _explicitlyDeletedKeys.clear();
                 }
+                if (typeof saveCleanedCharacterExtensions === 'function') {
+                    const ctx = getSTContext();
+                    const targetChar = ctx?.characters?.[ctx?.characterId] || ctx?.character || null;
+                    if (targetChar && targetChar.name === charName) {
+                        saveCleanedCharacterExtensions(targetChar, ctx).catch(() => {});
+                    }
+                }
             } catch (e) {
                 console.warn('[STJ Editor] character.json 保存エラー:', e);
             }
@@ -7850,8 +7857,167 @@ setTimeout(forceCleanGhostDom, 2500);
     
         persistSettings();
         try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+        try { await saveCleanedCharacterExtensions(latestChar, latestCtx); } catch (e) { /* ignore */ }
     }
-    
+
+    function isStaleLorebookExpansionKey(key, worldName) {
+        if (typeof key !== 'string') return false;
+        if (/(?:^|\u001f)new_\d+$/.test(key)) return true;
+
+        const sepIdx = key.indexOf('\u001f');
+        if (sepIdx > 0) {
+            const keyWorld = key.slice(0, sepIdx);
+            const uid = key.slice(sepIdx + 1);
+            const targetWorld = worldName || keyWorld;
+            const deletedMap = typeof _stjDeletedRecords !== 'undefined'
+                ? _stjDeletedRecords.get(targetWorld)
+                : null;
+            if (deletedMap && deletedMap.has(String(uid))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function stripStaleLorebookExpansionKeys(obj, worldName = '') {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+        for (const k of Object.keys(obj)) {
+            if (isStaleLorebookExpansionKey(k, worldName)) {
+                delete obj[k];
+            }
+        }
+    }
+
+    async function saveCleanedCharacterExtensions(char, ctx) {
+        const latestCtx = ctx || getSTContext();
+        const latestChar =
+            latestCtx?.characters?.[latestCtx?.characterId] ||
+            latestCtx?.character ||
+            char;
+        if (!latestChar || typeof latestChar !== 'object') return;
+
+        if (!latestChar.data || typeof latestChar.data !== 'object') latestChar.data = {};
+        if (!latestChar.data.extensions || typeof latestChar.data.extensions !== 'object') {
+            latestChar.data.extensions = {};
+        }
+
+        const charKeys = [
+            latestChar.name,
+            latestChar.avatar,
+            latestChar.avatar?.replace(/\.[^.]+$/, ''),
+        ].filter(Boolean);
+
+        const currentWildcard = latestChar.data.extensions.random_prompt_wildcard;
+        const cleanWildcard = (currentWildcard && typeof currentWildcard === 'object')
+            ? (() => {
+                const rawText = typeof currentWildcard.rawText === 'string'
+                    ? currentWildcard.rawText
+                    : serializeWildcardForTextarea(latestChar, getExtensionSettings()._wildcardRawByChar);
+                const isPlainBlank = String(rawText || '').trim() === 'blank';
+                const parsed = isPlainBlank ? {} : parseWildcardLinesSafe(rawText || '');
+                return isPlainBlank
+                    ? { rawText: 'blank', wildcards: {} }
+                    : { rawText: rawText || '', wildcards: { ...parsed }, ...parsed };
+            })()
+            : { rawText: 'blank', wildcards: {} };
+
+        latestChar.data.extensions.random_prompt_wildcard = { ...cleanWildcard };
+        if (latestChar.extensions && typeof latestChar.extensions === 'object') {
+            latestChar.extensions.random_prompt_wildcard = { ...cleanWildcard };
+        }
+
+        if (latestCtx?.extensionSettings?.lorebook_expansion && typeof purgeWildcardFromObjectTree === 'function') {
+            purgeWildcardFromObjectTree(latestCtx.extensionSettings.lorebook_expansion, charKeys, cleanWildcard);
+        }
+
+        const extImg = latestChar.data.extensions.image_display_extension;
+        if (extImg && typeof extImg === 'object') {
+            const cleanedImg = {};
+            for (const [k, v] of Object.entries(extImg)) {
+                if (!k || v === null || v === undefined) continue;
+                cleanedImg[k] = v;
+            }
+            latestChar.data.extensions.image_display_extension = cleanedImg;
+        }
+
+        const activeWorld = typeof getCharacterWorldInfoName === 'function'
+            ? (getCharacterWorldInfoName() || '')
+            : '';
+        for (const extRoot of [latestChar.data.extensions, latestChar.extensions]) {
+            if (!extRoot || typeof extRoot !== 'object') continue;
+            if (extRoot.lorebook_expansion && typeof extRoot.lorebook_expansion === 'object') {
+                stripStaleLorebookExpansionKeys(extRoot.lorebook_expansion, activeWorld);
+            }
+        }
+
+        const cleanLex = latestChar.data.extensions.lorebook_expansion;
+        if (cleanLex && typeof cleanLex === 'object' && window.CharStore?.saveCharacterExtension) {
+            await window.CharStore.saveCharacterExtension(
+                'lorebook_expansion',
+                { ...cleanLex },
+                { immediate: true, replace: true }
+            );
+        }
+
+        if (window.CharStore?.saveCharacterExtension) {
+            await window.CharStore.saveCharacterExtension(
+                'random_prompt_wildcard',
+                { ...cleanWildcard },
+                { immediate: true, replace: true }
+            );
+        }
+
+        try {
+            if (typeof window.saveCharacterDebounced === 'function') {
+                await window.saveCharacterDebounced();
+            } else if (typeof latestCtx?.saveCharacterDebounced === 'function') {
+                await latestCtx.saveCharacterDebounced();
+            }
+        } catch (e) { /* ignore */ }
+
+        persistSettings();
+        try { await latestCtx?.saveSettingsDebounced?.(); } catch (e) { /* ignore */ }
+    }
+
+    function buildCleanExportCharacter(char) {
+        if (!char || typeof char !== 'object') return null;
+        const cloned = JSON.parse(JSON.stringify(char));
+        if (!cloned.data || typeof cloned.data !== 'object') cloned.data = {};
+        if (!cloned.data.extensions || typeof cloned.data.extensions !== 'object') {
+            cloned.data.extensions = {};
+        }
+
+        const rawWc = cloned.data.extensions.random_prompt_wildcard;
+        if (rawWc && typeof rawWc === 'object') {
+            const isPlainBlank = String(rawWc.rawText || '').trim() === 'blank';
+            const parsed = isPlainBlank
+                ? {}
+                : sanitizeWildcardObject(
+                    rawWc.wildcards && typeof rawWc.wildcards === 'object'
+                        ? rawWc.wildcards
+                        : rawWc
+                );
+            cloned.data.extensions.random_prompt_wildcard = isPlainBlank
+                ? { rawText: 'blank', wildcards: {} }
+                : {
+                    rawText: typeof rawWc.rawText === 'string' ? rawWc.rawText : '',
+                    wildcards: { ...parsed },
+                    ...parsed,
+                };
+        }
+
+        const rawImgExt = cloned.data.extensions.image_display_extension;
+        if (rawImgExt && typeof rawImgExt === 'object') {
+            const cleanImgExt = {};
+            for (const [k, v] of Object.entries(rawImgExt)) {
+                if (!k || v === null || v === undefined) continue;
+                cleanImgExt[k] = v;
+            }
+            cloned.data.extensions.image_display_extension = cleanImgExt;
+        }
+
+        return cloned;
+    }    
     function serializeWildcardForTextarea(char, rawCache) {
         const charKeys = [
             char?.name,
@@ -9735,6 +9901,7 @@ if (addBtn) {
                 }
             },
             exportUnifiedBundleJson: (opts) => exportUnifiedBundleJson(opts),
+            buildCleanExportCharacter: (char) => buildCleanExportCharacter(char),
             cleanMissingFiles: async function (targetCharName) {
                 const charName = targetCharName
                     || document.getElementById('stj_char_name_display')?.textContent
