@@ -5153,24 +5153,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 _cellVideoIO = null;
                 _cellVideoIORoot = null;
             }
-        // ============================================================
-        // ★ 登録解除完了後、ギャラリーが開いていれば自動更新
-        //   「決定」ボタン押下 → showDeleteConfirmDialog → doApplyCellModal の
-        //   フロー完了後に発動。ギャラリーを一旦閉じて開き直す手間を不要にする。
-        // ============================================================
-        try {
-            const g = document.getElementById('gallery');
-            const isGalleryVisible = g && (() => {
-                const cs = window.getComputedStyle(g);
-                return cs.display !== 'none'
-                    && cs.visibility !== 'hidden'
-                    && parseFloat(cs.opacity || '1') !== 0;
-            })();
-            if (isGalleryVisible && typeof window.GicApi?.forceRefreshGallery === 'function') {
-                // forceRefreshGallery は async なので fire-and-forget で実行
-                window.GicApi.forceRefreshGallery().catch(() => {});
-            }
-        } catch (e) { /* ignore */ }            
+            
         } finally {
             _cellModalIsApplying = false;
         }
