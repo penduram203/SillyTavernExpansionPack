@@ -421,7 +421,7 @@ function getImageNegativePrompt(charName, fileName) {
 })();
 
 // ===== 定数 =====
-const GIC_SHOW_ONLY_UNREGISTERED_IMAGES = false;
+let GIC_SHOW_ONLY_UNREGISTERED_IMAGES = false;
 const MODULE_NAME      = 'generate_image_controller';
 const UNREGISTER_BUTTON_ID = 'gic-unregister-button';
 const DELETE_IMAGE_BUTTON_ID = 'gic-delete-image-button';
@@ -7301,6 +7301,81 @@ function createBulkDeleteButton() {
 }
 
 // ============================================================
+// ★ ギャラリーヘッダー用「key」フィルター切り替えボタン
+//   クリックで GIC_SHOW_ONLY_UNREGISTERED_IMAGES を切り替え、表示を更新する
+// ============================================================
+function createToggleKeyFilterButton() {
+    let btn = document.getElementById('gic-toggle-key-filter-button');
+    if (btn) return btn;
+    
+    const S = window.S || ((px) => px);
+    btn = document.createElement('button');
+    btn.id = 'gic-toggle-key-filter-button';
+    btn.type = 'button';
+    btn.className = 'gic-toggle-key-filter-button menu_button';
+    btn.textContent = 'key';
+    btn.title = 'キーワード登録済み画像の表示/非表示を切り替えます';
+    
+    btn.style.setProperty('min-width', S(50) + 'px', 'important');
+    btn.style.setProperty('height', S(28) + 'px', 'important');
+    btn.style.setProperty('padding', `0 ${S(8)}px`, 'important');
+    btn.style.setProperty('margin', '0', 'important');
+    btn.style.setProperty('flex', '0 0 auto', 'important');
+    btn.style.setProperty('display', 'inline-flex', 'important');
+    btn.style.setProperty('align-items', 'center', 'important');
+    btn.style.setProperty('justify-content', 'center', 'important');
+    btn.style.setProperty('font-size', S(12) + 'px', 'important');
+    btn.style.setProperty('font-weight', 'bold', 'important');
+    btn.style.setProperty('color', '#ffffff', 'important');
+    btn.style.setProperty('border', '1px solid #718096', 'important');
+    btn.style.setProperty('border-radius', S(4) + 'px', 'important');
+    btn.style.setProperty('cursor', 'pointer', 'important');
+    btn.style.setProperty('white-space', 'nowrap', 'important');
+    btn.style.setProperty('box-sizing', 'border-box', 'important');
+    
+    // 初期状態のスタイル適用
+    const updateBtnStyle = () => {
+        if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
+            btn.style.setProperty('background-color', '#2b6cb0', 'important'); // アクティブ時: 青
+        } else {
+            btn.style.setProperty('background-color', '#4a5568', 'important'); // 非アクティブ時: グレー
+        }
+    };
+    updateBtnStyle();
+    
+    btn.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        
+        // 状態を反転
+        GIC_SHOW_ONLY_UNREGISTERED_IMAGES = !GIC_SHOW_ONLY_UNREGISTERED_IMAGES;
+        updateBtnStyle();
+        
+        // ギャラリーの表示を再構築して切り替えを即時反映
+        try {
+            enforceGalleryGridLayout();
+            scanAndSyncVideoBadges();
+        } catch (err) {
+            console.warn('[GIC] key filter toggle error:', err);
+        }
+    });
+    
+    btn.addEventListener('mouseenter', () => {
+        if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
+            btn.style.setProperty('background-color', '#2c5282', 'important');
+        } else {
+            btn.style.setProperty('background-color', '#2d3748', 'important');
+        }
+    });
+    btn.addEventListener('mouseleave', () => {
+        updateBtnStyle();
+    });
+    
+    return btn;
+}
+
+// ============================================================
 // ★ ギャラリーヘッダー用「🔄 更新」ボタン
 //   クリックで manualRefreshGallery() を実行する。
 //   ボタンは #gic-header-right-group 内に配置される。
@@ -7975,8 +8050,9 @@ function restructureGalleryHeader() {
 
     const refreshBtn      = createRefreshButton();
     const headerDeleteBtn = createHeaderDeleteButton();
+    const toggleKeyFilterBtn = createToggleKeyFilterButton(); // ★ 追加
 
-    [flexContainer, refreshBtn, bulkBtn, headerDeleteBtn].forEach(el => {
+    [flexContainer, refreshBtn, toggleKeyFilterBtn, bulkBtn, headerDeleteBtn].forEach(el => {
         if (el && el.parentNode !== rightGroup) rightGroup.appendChild(el);
     });
 
