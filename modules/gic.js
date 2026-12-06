@@ -421,7 +421,7 @@ function getImageNegativePrompt(charName, fileName) {
 })();
 
 // ===== 定数 =====
-const GIC_SHOW_ONLY_UNREGISTERED_IMAGES = false;
+const GIC_SHOW_ONLY_UNREGISTERED_IMAGES = true;
 const MODULE_NAME      = 'generate_image_controller';
 const UNREGISTER_BUTTON_ID = 'gic-unregister-button';
 const DELETE_IMAGE_BUTTON_ID = 'gic-delete-image-button';
