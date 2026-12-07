@@ -9669,8 +9669,15 @@ if (addBtn) {
             } catch (_) { /* ignore */ }
 
             try {
-                reconcileOrphanedKeywordImages(charName, { reloadForm: true, saveImmediate: true });
-                _stjRequestGalleryRefresh(charName, []);
+                // ★ 表示同期による保存で PNG 出力を誘発しない
+                window.StjAutoExport?.suppress('gallery-opened');
+                try {
+                    reconcileOrphanedKeywordImages(charName, { reloadForm: true, saveImmediate: false });
+                    _stjRequestGalleryRefresh(charName, []);
+                } finally {
+                    window.StjAutoExport?.suppressFor(2000);
+                    window.StjAutoExport?.resume('gallery-opened');
+                }
             } catch (err) {
                 console.warn('[STJ Editor] ギャラリー表示時のキーワード画像照合エラー:', err);
             }
