@@ -311,13 +311,6 @@ function getImageNegativePrompt(charName, fileName) {
     return store[`${charName}:${fileName}`] || null;
 }
 
-// ============================================================
-// ★ /api/images/list で「元画像 → サムネイル」置換
-//    - _img_thum.png 自体はリストから除外（2倍表示防止）
-//    - 動画サムネイル (_thum.png) は置換対象外（二重サムネ防止）
-//    - 元画像 image.png を image_img_thum.png に置換（存在時のみ）
-//    - ★ 同一サムネ名の衝突時は元画像名のまま残す（表示数維持）
-// ============================================================
 (function installImgThumbListFilter() {
     if (window.__gicImgThumbListFilterInstalled) return;
     window.__gicImgThumbListFilterInstalled = true;
@@ -332,38 +325,42 @@ function getImageNegativePrompt(charName, fileName) {
         try {
             const data = await resp.clone().json();
             if (!Array.isArray(data)) return resp;
-            
-            // ★ トグル: キーワード未登録のみ表示モードの場合のみ除外フィルタを適用
-            const keywordReverseMap = GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? buildKeywordReverseMap() : null;
-            const registeredOriginalFiles = keywordReverseMap ? new Set() : null;
-            if (keywordReverseMap) {
-                keywordReverseMap.forEach((kw, fileName) => {
-                    const baseName = fileName.split('/').pop().split('?')[0];
-                    registeredOriginalFiles.add(baseName);
-                });
+
+            // ★ キーワード未登録のみ表示モードの場合、登録済みファイルを除外
+            let keywordExcluded = 0;
+            let registeredFiles = null;
+            if (typeof GIC_SHOW_ONLY_UNREGISTERED_IMAGES !== 'undefined' && GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
+                try {
+                    const reverseMap = buildKeywordReverseMap();
+                    registeredFiles = new Set();
+                    for (const fileName of reverseMap.keys()) {
+                        registeredFiles.add(fileName);
+                        // サムネイル名も追加
+                        const thumbName = imageFileToThumbName(fileName);
+                        if (thumbName) registeredFiles.add(thumbName);
+                    }
+                } catch (e) { /* ignore */ }
             }
 
             const set = new Set(data.filter(f => typeof f === 'string'));
             let replaced = 0;
             let removed = 0;
             let duplicateKept = 0;
-            let keywordExcluded = 0;
             const filtered = [];
             const usedThumbs = new Set();
             for (const f of data) {
                 if (typeof f !== 'string') { filtered.push(f); continue; }
-                if (typeof f !== 'string') { filtered.push(f); continue; }
-                // ★ キーワードフィルター適用
-                if (keywordReverseMap && registeredOriginalFiles) {
+
+                // ★ キーワード登録済みファイルは除外
+                if (registeredFiles) {
                     let checkName = f;
                     if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
                         const orig = resolveOriginalFileName(f);
                         if (orig) checkName = orig;
                     }
-                    const cleanCheckName = checkName.split('/').pop().split('?')[0];
-                    if (registeredOriginalFiles.has(cleanCheckName)) {
+                    if (registeredFiles.has(checkName) || registeredFiles.has(f)) {
                         keywordExcluded++;
-                        continue; // 登録済みなのでリストに含めない
+                        continue;
                     }
                 }
 
@@ -438,7 +435,7 @@ async function toggleKeyFilterMode() {
     
     console.log(`[GIC] 🔄 キーワードフィルターモード切替: ${GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? '未登録のみ表示' : '全て表示'}`);
     
-    // ★ ボタンの色を更新（!important 統一）
+    // ★ ボタンの色を更新
     const btn = document.getElementById('gic-toggle-key-filter-button');
     if (btn) {
         if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
@@ -454,18 +451,9 @@ async function toggleKeyFilterMode() {
     if (!galleryEl || window.getComputedStyle(galleryEl).display === 'none') return;
     
     try {
-        // ★ ページネーション状態をリセット
-        _paginationSnapshot = { count: -1, since: 0, stable: false };
-        _lastPagerSignature = '';
-        _galleryTotalPagesCache = 0;
-        
-        // ★ DOMレベルで表示/非表示を切り替え + レイアウト再計算
-        enforceGalleryGridLayout();
-        scanAndSyncVideoBadges();
-        
-        // ★ ページネーションを再構築
-        applyPageNumbers();
-        
+        // ★ APIレベルでフィルタリングするため、ギャラリーを再描画
+        //   nanogallery2のデータソースが変わるため、再読み込みが必須
+        await manualRefreshGallery();
     } catch (err) {
         console.warn('[GIC] key filter toggle error:', err);
     }
@@ -8272,57 +8260,24 @@ function enforceGalleryGridLayout() {
             delete thumb.dataset.gicOffscreen;
         }
     });
-    
-    // ★ キーワードフィルター適用
-    const keywordReverseMap = GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? buildKeywordReverseMap() : null;
-    const registeredOriginalFiles = keywordReverseMap ? new Set() : null;
-    if (keywordReverseMap) {
-        keywordReverseMap.forEach((kw, fileName) => {
-            const baseName = fileName.split('/').pop().split('?')[0];
-            registeredOriginalFiles.add(baseName);
-        });
-    }
-    
+
     const visibleThumbs = allThumbs.filter(thumb => {
         const title = (thumb.getAttribute('title') || '').trim();
         if (title.endsWith('_thum_img_thum.png')) {
             thumb.style.setProperty('display', 'none', 'important');
             return false;
         }
-        
-        // ★ キーワード登録済みのサムネイルは非表示
-        if (keywordReverseMap && registeredOriginalFiles && title) {
-            let checkName = title;
-            if (title.endsWith('_thum.png') || title.endsWith('_img_thum.png')) {
-                const orig = resolveOriginalFileName(title);
-                if (orig) checkName = orig;
-            }
-            const cleanCheckName = checkName.split('/').pop().split('?')[0];
-            if (registeredOriginalFiles.has(cleanCheckName)) {
-                thumb.dataset.gicHiddenByKeyword = '1';
-                thumb.style.setProperty('display', 'none', 'important');
-                return false;
-            }
-        }
-        
-        // ★ キーワード未登録 → 表示フラグをクリア
-        if (thumb.dataset.gicHiddenByKeyword === '1') {
-            thumb.style.removeProperty('display');
-            delete thumb.dataset.gicHiddenByKeyword;
-        }
-        
         const cs = window.getComputedStyle(thumb);
         if (cs.display === 'none') return false;
         if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
         return true;
     });
-    
+
     if (visibleThumbs.length === 0) return;
     
     const S             = window.S || ((px) => px);
     const COLS          = 3;
-    // ★ キーワード未登録モード時は MAX_ROWS 制限を撤廃
-    const MAX_ROWS      = GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? Math.ceil(visibleThumbs.length / COLS) : 4;
+    const MAX_ROWS      = 4;
     const H_GAP         = 0;
     const V_GAP         = 0;
     const RIGHT_EXTRA   = 0;
@@ -8527,12 +8482,10 @@ async function handlePageSwitchAsync() {
     }
 
     try {
-        /* ★ 待機時間を大幅短縮: 最大1000ms、2フレーム安定判定 */
         const startTime = Date.now();
         const MAX_WAIT = 1000;
         let lastSig = '';
         let stableFrames = 0;
-        const keywordReverseMap = GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? buildKeywordReverseMap() : null;
         while (Date.now() - startTime < MAX_WAIT) {
             await new Promise(r => requestAnimationFrame(r));
 
@@ -8542,18 +8495,6 @@ async function handlePageSwitchAsync() {
             const visibleThumbs = allThumbs.filter(thumb => {
                 const title = (thumb.getAttribute('title') || '').trim();
                 if (title.endsWith('_thum_img_thum.png')) return false;
-                
-                // ★ キーワード登録済みは除外（トグル有効時のみ）
-                if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES && title) {
-                    let checkName = title;
-                    if (title.endsWith('_thum.png') || title.endsWith('_img_thum.png')) {
-                        const orig = resolveOriginalFileName(title);
-                        if (orig) checkName = orig;
-                    }
-                    const cleanCheckName = checkName.split('/').pop().split('?')[0];
-                    const keywordReverseMap = buildKeywordReverseMap();
-                    if (keywordReverseMap.has(cleanCheckName)) return false;
-                }
                 
                 const cs = window.getComputedStyle(thumb);
                 if (cs.display === 'none') return false;
