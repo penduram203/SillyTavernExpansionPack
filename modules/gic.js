@@ -8249,6 +8249,7 @@ function restructureGalleryHeader() {
 function enforceGalleryGridLayout() {
     const gallery = document.getElementById('gallery');
     if (!gallery) return;
+    
     gallery.querySelectorAll(
         '.dragTitle, .panelControlBar, .nGY2GalleryTop, .nGY2GalleryHeader, ' +
         '.gallery-folder-input, .gallery-sort-select, .gic-bulk-delete-button, ' +
@@ -8260,8 +8261,10 @@ function enforceGalleryGridLayout() {
         h.style.setProperty('z-index', '200', 'important');
         h.style.setProperty('pointer-events', 'auto', 'important');
     });
+    
     const allThumbs = Array.from(gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item'));
     if (allThumbs.length === 0) return;
+    
     allThumbs.forEach(thumb => {
         if (thumb.dataset.gicOffscreen === '1') {
             thumb.style.removeProperty('left');
@@ -8269,8 +8272,8 @@ function enforceGalleryGridLayout() {
             delete thumb.dataset.gicOffscreen;
         }
     });
-
-    // ★ トグル: キーワード未登録のみ表示モードの場合のみ除外
+    
+    // ★ キーワードフィルター適用
     const keywordReverseMap = GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? buildKeywordReverseMap() : null;
     const registeredOriginalFiles = keywordReverseMap ? new Set() : null;
     if (keywordReverseMap) {
@@ -8279,26 +8282,23 @@ function enforceGalleryGridLayout() {
             registeredOriginalFiles.add(baseName);
         });
     }
-
+    
     const visibleThumbs = allThumbs.filter(thumb => {
         const title = (thumb.getAttribute('title') || '').trim();
-        /* 不正な二重サムネのみ非表示 */
         if (title.endsWith('_thum_img_thum.png')) {
             thumb.style.setProperty('display', 'none', 'important');
             return false;
         }
         
-        // ★ キーワード登録済みのサムネイルは非表示（トグル有効時のみ）
-        if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES && title) {
+        // ★ キーワード登録済みのサムネイルは非表示
+        if (keywordReverseMap && registeredOriginalFiles && title) {
             let checkName = title;
             if (title.endsWith('_thum.png') || title.endsWith('_img_thum.png')) {
                 const orig = resolveOriginalFileName(title);
                 if (orig) checkName = orig;
             }
             const cleanCheckName = checkName.split('/').pop().split('?')[0];
-            
-            const keywordReverseMap = buildKeywordReverseMap();
-            if (keywordReverseMap.has(cleanCheckName)) {
+            if (registeredOriginalFiles.has(cleanCheckName)) {
                 thumb.dataset.gicHiddenByKeyword = '1';
                 thumb.style.setProperty('display', 'none', 'important');
                 return false;
@@ -8319,10 +8319,10 @@ function enforceGalleryGridLayout() {
     
     if (visibleThumbs.length === 0) return;
     
-    // 以降のレイアウト計算ロジックは既存のコードをそのまま維持
     const S             = window.S || ((px) => px);
     const COLS          = 3;
-    const MAX_ROWS      = 4;
+    // ★ キーワード未登録モード時は MAX_ROWS 制限を撤廃
+    const MAX_ROWS      = GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? Math.ceil(visibleThumbs.length / COLS) : 4;
     const H_GAP         = 0;
     const V_GAP         = 0;
     const RIGHT_EXTRA   = 0;
@@ -8330,6 +8330,7 @@ function enforceGalleryGridLayout() {
     const PAGER_RESERVE = S(70);
     const THUMB_MAX     = S(180);
     const THUMB_MIN     = S(120);
+    
     const galleryRect0 = gallery.getBoundingClientRect();
     const halfH = galleryRect0.height / 2;
     let headerBottom = 0;
@@ -8345,12 +8346,14 @@ function enforceGalleryGridLayout() {
             }
         });
     });
+    
     const headerH = Math.max(S(40), Math.ceil(headerBottom) + S(6));
     const containerW = Math.max(100, Math.round(galleryRect0.width)  || 830);
     const containerH = Math.max(100, Math.round(galleryRect0.height) || 922);
     const availH      = containerH - headerH - PAGER_RESERVE;
     const maxThumbByH = Math.floor((containerH - headerH - (MAX_ROWS - 1) * V_GAP) / MAX_ROWS);
     const THUMB       = Math.min(THUMB_MAX, Math.max(THUMB_MIN, maxThumbByH));
+    
     const totalRows = Math.min(Math.ceil(visibleThumbs.length / COLS), MAX_ROWS);
     const gridW = COLS * THUMB + (COLS - 1) * H_GAP;
     const gridH = totalRows * THUMB + Math.max(0, totalRows - 1) * V_GAP;
@@ -8358,9 +8361,11 @@ function enforceGalleryGridLayout() {
     const offsetX = Math.max(0, Math.floor((usableW - gridW) / 2));
     const offsetY = TOP_PADDING;
     const containerInnerH = Math.max(gridH + offsetY, availH);
+    
     const parent    = visibleThumbs[0].parentElement;
     const galleryEl = gallery.querySelector('.nGY2Gallery');
     const subEl     = gallery.querySelector('.nGY2GallerySub');
+    
     if (galleryEl) {
         galleryEl.style.setProperty('position', 'absolute', 'important');
         galleryEl.style.setProperty('top', headerH + 'px', 'important');
@@ -8378,6 +8383,7 @@ function enforceGalleryGridLayout() {
         galleryEl.style.setProperty('overflow', 'hidden', 'important');
         galleryEl.style.setProperty('box-sizing', 'border-box', 'important');
     }
+    
     [subEl, parent].forEach(el => {
         if (!el || el === galleryEl) return;
         el.style.setProperty('position', 'relative', 'important');
@@ -8396,6 +8402,7 @@ function enforceGalleryGridLayout() {
         el.style.setProperty('overflow', 'hidden', 'important');
         el.style.setProperty('box-sizing', 'border-box', 'important');
     });
+    
     visibleThumbs.forEach((thumb, i) => {
         const row = Math.floor(i / COLS);
         const col = i % COLS;
@@ -8427,6 +8434,17 @@ function enforceGalleryGridLayout() {
         thumb.style.setProperty('background-color', '#000', 'important');
         thumb.style.setProperty('opacity', '1', 'important');
     });
+    // ★ キーワード未登録モード時：nanogallery2 のページネーションを非表示
+    if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
+        const pager = document.querySelector('.gic-pagination-pager');
+        if (pager) {
+            pager.style.setProperty('display', 'none', 'important');
+        }
+        // nanogallery2 のページネーションドットも非表示
+        gallery.querySelectorAll('.nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage').forEach(dot => {
+            dot.style.setProperty('display', 'none', 'important');
+        });
+    }
     try {
         const charName = getCurrentCharacterName();
         if (charName) {
