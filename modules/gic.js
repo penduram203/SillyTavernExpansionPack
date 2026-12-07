@@ -423,9 +423,7 @@ let GIC_SHOW_ONLY_UNREGISTERED_IMAGES = false;
 async function toggleKeyFilterMode() {
     GIC_SHOW_ONLY_UNREGISTERED_IMAGES = !GIC_SHOW_ONLY_UNREGISTERED_IMAGES;
     
-    console.log(`[GIC] 🔄 キーワードフィルターモード切替: ${GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? '未登録のみ表示' : '全て表示'}`);
-    
-    // ★ ボタンの色を更新
+    // ボタンの色とタイトルを更新
     const btn = document.getElementById('gic-toggle-key-filter-button');
     if (btn) {
         if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
@@ -436,16 +434,41 @@ async function toggleKeyFilterMode() {
             btn.title = '全ての画像を表示しています（クリックで未登録のみ表示）';
         }
     }
-    
+
     const galleryEl = document.getElementById('gallery');
     if (!galleryEl || window.getComputedStyle(galleryEl).display === 'none') return;
-    
+
     try {
-        // ★ APIレベルでフィルタリングするため、ギャラリーを再描画
-        //   nanogallery2のデータソースが変わるため、再読み込みが必須
-        await manualRefreshGallery();
+        console.log('[GIC] 🔄 keyフィルター切り替え: 軽量リフレッシュを試みます');
+        
+        // nanogallery2 インスタンスを直接取得
+        const ng2 = $('#gallery').data('nanogallery2');
+        if (ng2 && typeof ng2.closeGallery === 'function') {
+            // ★ 軽量な閉じる・開く処理
+            // SillyTavern本体の重いイベント（PNGエクスポート等）を回避し、
+            // nanogallery2レベルでの再描画だけを促す
+            ng2.closeGallery();
+            await wait(150);
+            ng2.openGallery();
+            
+            // レイアウト再適用とバッジ同期を少し遅らせて実行
+            setTimeout(() => {
+                applyGalleryLayout();
+                scanAndSyncVideoBadges();
+            }, 300);
+            
+            console.log('[GIC] ✅ 軽量リフレッシュ完了');
+            return;
+        }
     } catch (err) {
-        console.warn('[GIC] key filter toggle error:', err);
+        console.warn('[GIC] 軽量リフレッシュ失敗、従来の処理にフォールバック:', err);
+    }
+
+    // フォールバック: 何らかの理由で軽量処理が失敗した場合のみ従来の重い処理を実行
+    try {
+        await manualRefreshGallery();
+    } catch (e) {
+        console.warn('[GIC] manualRefreshGallery error:', e);
     }
 }
 
