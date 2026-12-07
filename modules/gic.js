@@ -7253,8 +7253,7 @@ function updateBulkDeleteButton() {
     const btn = document.getElementById('gic-bulk-delete-button');
     const refreshBtn = document.getElementById('gic-refresh-gallery-button');
     const floatingBtn = document.getElementById('gic-floating-bulk-exit');
-    const keyFilterBtn = document.getElementById('gic-toggle-key-filter-button'); // ★ 追加
-    
+    const pageBulkBtn = document.getElementById('gic-page-bulk-select-button'); // ★ 追加
     let text;
     if (!_bulkDeleteMode) {
         text = _t('gic.button.bulk_select', '一括選択');
@@ -7264,7 +7263,6 @@ function updateBulkDeleteButton() {
     } else {
         text = _t('gic.button.bulk_end', '選択終了');
     }
-    
     if (btn) {
         btn.classList.remove('gic-bulk-delete-disabled');
         btn.disabled = false;
@@ -7274,7 +7272,18 @@ function updateBulkDeleteButton() {
         btn.style.setProperty('text-align', 'center', 'important');
     }
     if (floatingBtn) floatingBtn.textContent = text;
-     
+    
+    // ★ ページ一括ボタンの表示制御
+    if (pageBulkBtn) {
+        if (_bulkDeleteMode) {
+            pageBulkBtn.style.setProperty('display', 'inline-flex', 'important');
+            pageBulkBtn.style.setProperty('pointer-events', 'auto', 'important');
+        } else {
+            pageBulkBtn.style.setProperty('display', 'none', 'important');
+            pageBulkBtn.style.setProperty('pointer-events', 'none', 'important');
+        }
+    }
+    
     if (refreshBtn) {
         if (_bulkDeleteMode) {
             refreshBtn.style.setProperty('display', 'none', 'important');
@@ -7284,18 +7293,6 @@ function updateBulkDeleteButton() {
             refreshBtn.style.setProperty('pointer-events', 'auto', 'important');
         }
     }
-    
-    // ★ keyフィルターボタンの表示制御を追加
-    if (keyFilterBtn) {
-        if (_bulkDeleteMode) {
-            keyFilterBtn.style.setProperty('display', 'none', 'important');
-            keyFilterBtn.style.setProperty('pointer-events', 'none', 'important');
-        } else {
-            keyFilterBtn.style.setProperty('display', 'inline-flex', 'important');
-            keyFilterBtn.style.setProperty('pointer-events', 'auto', 'important');
-        }
-    }
-     
     updateHeaderDeleteButtonState();
 }
 
@@ -7311,6 +7308,102 @@ function updateBulkDeleteBanner() {
              { count })
         : _t('gic.banner.bulk_mode', '一括選択モード — 画像クリックで選択');
     gallery.style.setProperty('--gic-bulk-banner-text', `"${text}"`);
+}
+
+// ============================================================
+// ★ ページ一括選択ボタン
+// ============================================================
+function createPageBulkSelectButton() {
+    let btn = document.getElementById('gic-page-bulk-select-button');
+    if (btn) return btn;
+    const _t = (k, fb) => window.ExpI18n?.t(k, fb) ?? fb;
+    const S = window.S || ((px) => px);
+    btn = document.createElement('button');
+    btn.id = 'gic-page-bulk-select-button';
+    btn.type = 'button';
+    btn.className = 'gic-page-bulk-select-button menu_button';
+    btn.textContent = _t('gic.button.page_bulk_select', 'ページ一括');
+    btn.title = _t('gic.title.page_bulk_select', '現在のページの画像をまとめて選択/解除');
+    btn.style.setProperty('min-width', S(80) + 'px', 'important');
+    btn.style.setProperty('height', S(28) + 'px', 'important');
+    btn.style.setProperty('padding', `0 ${S(8)}px`, 'important');
+    btn.style.setProperty('font-size', S(12) + 'px', 'important');
+    btn.style.setProperty('border-radius', S(4) + 'px', 'important');
+    btn.style.setProperty('box-sizing', 'border-box', 'important');
+    btn.style.setProperty('text-align', 'center', 'important');
+    btn.style.setProperty('margin', '0', 'important');
+    btn.style.setProperty('flex', '0 0 auto', 'important');
+    btn.style.setProperty('display', 'inline-flex', 'important');
+    btn.style.setProperty('align-items', 'center', 'important');
+    btn.style.setProperty('justify-content', 'center', 'important');
+    btn.style.setProperty('vertical-align', 'middle', 'important');
+    // 一括選択ボタンと同じ配色
+    btn.style.setProperty('color', '#ffffff', 'important');
+    btn.style.setProperty('background-color', '#0e2dc7', 'important');
+    btn.style.setProperty('border', '1px solid #63b3ed', 'important');
+    btn.style.setProperty('cursor', 'pointer', 'important');
+    btn.style.setProperty('user-select', 'none', 'important');
+    btn.style.setProperty('white-space', 'nowrap', 'important');
+    btn.style.setProperty('opacity', '1', 'important');
+    btn.style.setProperty('pointer-events', 'auto', 'important');
+    btn.style.setProperty('transition', 'background-color 0.15s ease, opacity 0.15s ease', 'important');
+    
+    btn.addEventListener('mouseenter', () => {
+        btn.style.setProperty('background-color', '#3239e1', 'important');
+    });
+    btn.addEventListener('mouseleave', () => {
+        btn.style.setProperty('background-color', '#0e2dc7', 'important');
+    });
+    
+    btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        togglePageBulkSelection();
+    });
+    return btn;
+}
+
+function togglePageBulkSelection() {
+    const gallery = document.getElementById('gallery');
+    if (!gallery) return;
+    
+    // 現在のページに表示されているサムネイルを取得
+    // gicOffscreen !== '1' かつ display !== 'none' のもの
+    const visibleThumbs = Array.from(gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item')).filter(thumb => {
+        if (thumb.dataset.gicOffscreen === '1') return false;
+        const cs = window.getComputedStyle(thumb);
+        if (cs.display === 'none') return false;
+        if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
+        return true;
+    });
+    
+    if (visibleThumbs.length === 0) return;
+    
+    // 全てが既に選択されているかチェック
+    const allSelected = visibleThumbs.every(thumb => _bulkDeleteSelected.has(thumb));
+    
+    if (allSelected) {
+        // 選択解除
+        visibleThumbs.forEach(thumb => {
+            if (_bulkDeleteSelected.has(thumb)) {
+                _bulkDeleteSelected.delete(thumb);
+                thumb.classList.remove('gic-bulk-selected');
+            }
+        });
+    } else {
+        // 選択
+        visibleThumbs.forEach(thumb => {
+            if (!_bulkDeleteSelected.has(thumb)) {
+                const path = extractImagePathFromItem(thumb);
+                _bulkDeleteSelected.set(thumb, path);
+                thumb.classList.add('gic-bulk-selected');
+            }
+        });
+    }
+    
+    updateBulkDeleteButton();
+    updateBulkDeleteBanner();
 }
 
 function createBulkDeleteButton() {
@@ -8083,18 +8176,29 @@ function restructureGalleryHeader() {
     rightGroup.style.setProperty('margin-right', S(15) + 'px', 'important');
     rightGroup.style.setProperty('box-sizing', 'border-box', 'important');
 
-    const refreshBtn      = createRefreshButton();
-    const headerDeleteBtn = createHeaderDeleteButton();
-    const toggleKeyFilterBtn = createToggleKeyFilterButton(); // ★ 追加
+    const refreshBtn         = createRefreshButton();
+    const headerDeleteBtn    = createHeaderDeleteButton();
+    const toggleKeyFilterBtn = createToggleKeyFilterButton();
+    const pageBulkBtn        = createPageBulkSelectButton(); // ★ ページ一括ボタンを追加
 
-    [flexContainer, refreshBtn, toggleKeyFilterBtn, bulkBtn, headerDeleteBtn].forEach(el => {
+    // 要素を rightGroup に追加
+    [flexContainer, refreshBtn, toggleKeyFilterBtn, pageBulkBtn, bulkBtn, headerDeleteBtn].forEach(el => {
         if (el && el.parentNode !== rightGroup) rightGroup.appendChild(el);
     });
 
-    if (refreshBtn && bulkBtn && refreshBtn.nextElementSibling !== bulkBtn) {
-        rightGroup.insertBefore(refreshBtn, bulkBtn);
+    // ★ ボタンの順序を強制
+    // 基本順序: refreshBtn -> toggleKeyFilterBtn -> pageBulkBtn -> bulkBtn -> headerDeleteBtn
+    // (pageBulkBtn は _bulkDeleteMode のときのみ表示されるが、DOM順序は維持しておく)
+    if (refreshBtn && toggleKeyFilterBtn && refreshBtn.nextElementSibling !== toggleKeyFilterBtn) {
+        rightGroup.insertBefore(toggleKeyFilterBtn, refreshBtn.nextSibling);
     }
-    if (bulkBtn && headerDeleteBtn && headerDeleteBtn.previousElementSibling !== bulkBtn) {
+    if (toggleKeyFilterBtn && pageBulkBtn && toggleKeyFilterBtn.nextElementSibling !== pageBulkBtn) {
+        rightGroup.insertBefore(pageBulkBtn, toggleKeyFilterBtn.nextSibling);
+    }
+    if (pageBulkBtn && bulkBtn && pageBulkBtn.nextElementSibling !== bulkBtn) {
+        rightGroup.insertBefore(bulkBtn, pageBulkBtn.nextSibling);
+    }
+    if (bulkBtn && headerDeleteBtn && bulkBtn.nextElementSibling !== headerDeleteBtn) {
         rightGroup.insertBefore(headerDeleteBtn, bulkBtn.nextSibling);
     }
 
@@ -8119,7 +8223,6 @@ function restructureGalleryHeader() {
     });
 
     // ★ 「Add Image」ボタンを JS からも確実に非表示
-    //   （CSS :has() 非対応ブラウザや、ST本体の再描画による復活対策）
     const addImageSelectors = [
         '.menu_button_icon[title="Add Image"]',
         '.menu_button_icon[title="画像を追加"]',
@@ -8140,7 +8243,6 @@ function restructureGalleryHeader() {
             btn.setAttribute('aria-hidden', 'true');
         });
     }
-    // ★ :has() フォールバック: fa-plus を含む menu_button_icon を走査
     dragTitle.querySelectorAll('.menu_button_icon').forEach(btn => {
         if (btn.querySelector('.fa-plus')) {
             btn.style.setProperty('display', 'none', 'important');
@@ -8188,6 +8290,28 @@ function restructureGalleryHeader() {
         } else {
             refreshBtn.style.setProperty('display', 'inline-flex', 'important');
             refreshBtn.style.setProperty('pointer-events', 'auto', 'important');
+        }
+    }
+
+    // ★ toggleKeyFilterBtn の表示制御（一括選択モード中は非表示）
+    if (toggleKeyFilterBtn) {
+        if (_bulkDeleteMode) {
+            toggleKeyFilterBtn.style.setProperty('display', 'none', 'important');
+            toggleKeyFilterBtn.style.setProperty('pointer-events', 'none', 'important');
+        } else {
+            toggleKeyFilterBtn.style.setProperty('display', 'inline-flex', 'important');
+            toggleKeyFilterBtn.style.setProperty('pointer-events', 'auto', 'important');
+        }
+    }
+
+    // ★ pageBulkBtn の表示制御（一括選択モード中のみ表示）
+    if (pageBulkBtn) {
+        if (_bulkDeleteMode) {
+            pageBulkBtn.style.setProperty('display', 'inline-flex', 'important');
+            pageBulkBtn.style.setProperty('pointer-events', 'auto', 'important');
+        } else {
+            pageBulkBtn.style.setProperty('display', 'none', 'important');
+            pageBulkBtn.style.setProperty('pointer-events', 'none', 'important');
         }
     }
 
