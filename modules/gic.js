@@ -644,6 +644,7 @@ let _lastPagerSignature = '';
 let _galleryOpenInFlight = false;
 let _galleryOpenInFlightSetAt = 0;
 const GALLERY_OPEN_IN_FLIGHT_MS = 1500;
+const GALLERY_OPEN_IN_FLIGHT_MAX_MS = 3000;
 
 function markGalleryOpenInFlight() {
     _galleryOpenInFlight = true;
@@ -657,7 +658,9 @@ function clearGalleryOpenInFlight() {
 
 function isGalleryOpenInFlight() {
     if (!_galleryOpenInFlight) return false;
-    if (Date.now() - _galleryOpenInFlightSetAt > GALLERY_OPEN_IN_FLIGHT_MS) {
+    // ★ 通常タイムアウトまたは最大タイムアウトを超えたら強制解除
+    if (Date.now() - _galleryOpenInFlightSetAt > GALLERY_OPEN_IN_FLIGHT_MAX_MS) {
+        console.warn('[GIC] 🚨 in-flight フラグがタイムアウトしたため強制解除します');
         clearGalleryOpenInFlight();
         return false;
     }
@@ -3047,54 +3050,78 @@ async function manualRefreshGallery() {
         return false;
     }
     console.log(`[GIC] 🔄 手動リフレッシュ開始: ${charName}`);
-
+    
     // ── 1) 画像キャッシュ全クリア ──
     const n = await clearImageCacheForChar(charName);
     console.log(`[GIC] 🧹 ${n} 件のキャッシュをクリア`);
-
+    
     // ── 2) サムネ関連のメモリ状態もクリア ──
     try {
         _failedThumbs.clear();
         _staticFrameCache.clear();
         _animatedMediaCache.clear();
     } catch (e) { /* ignore */ }
-
+    
     // ── 3) ギャラリーを閉じて再オープン ──
     const savedState = captureGalleryUiState();
     closeGalleryProgrammatically();
-    await wait(400);
-
+    
+    // ★ 閉じる処理が確実に完了するのを待つ（負荷が高い場合は長めに）
+    await wait(600);
+    
     if (typeof window.__gicMarkPendingReopen === 'function') {
         window.__gicMarkPendingReopen();
     }
-
-    openGalleryFromGic();
-
+    
+    // ★ 強制オープンフラグを立てて呼び出す
+    openGalleryFromGic(true);
+    
+    // ★ 開くまで待つロジックを強化（最大5秒、かつより寛容な判定）
     const openStart = Date.now();
-    while (!isGalleryOpen() && Date.now() - openStart < 3000) {
-        await wait(100);
+    let isOpened = false;
+    while (Date.now() - openStart < 5000) {
+        await wait(150);
+        // isGalleryOpen() は DOM の表示状態をチェックするが、
+        // 負荷が高いと getComputedStyle が遅れるため、クラスやフラグも併用して判定する余裕を持たせる
+        if (isGalleryOpen() || document.getElementById('gallery')?.classList.contains('gic-page-switching')) {
+            isOpened = true;
+            break;
+        }
     }
-
+    
+    if (!isOpened) {
+        console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウトしました。状態を強制リセットします。');
+        clearGalleryOpenInFlight();
+        _galleryOpenCache = { value: false, timestamp: 0 };
+        lastGalleryStateForGic = null;
+        if (typeof window.__gicClearPendingReopen === 'function') {
+            window.__gicClearPendingReopen();
+        }
+        // 再試行
+        openGalleryFromGic(true);
+        await wait(1000);
+    }
+    
     if (typeof window.__gicMarkUserOpened === 'function') {
         window.__gicMarkUserOpened();
     }
     if (typeof window.__gicClearPendingReopen === 'function') {
         window.__gicClearPendingReopen();
     }
-
-    await wait(900);
+    
+    await wait(500);
     await restoreGalleryUiState(savedState);
-
+    
     // ── 4) ページャ・レイアウト再計算 ──
     _paginationSnapshot = { count: -1, since: 0, stable: false };
     _lastPagerSignature = '';
     _galleryTotalPagesCache = 0;
     applyPageNumbers();
     applyGalleryLayout();
-
+    
     // ── 5) バックグラウンド先読み ──
     preloadGalleryImagesInBackground().catch(() => {});
-
+    
     console.log(`[GIC] ✅ 手動リフレッシュ完了: ${charName}`);
     return true;
 }
@@ -8987,6 +9014,22 @@ function hideGalleryAttachmentsImmediately(reason = '') {
 
     lastGalleryStateForGic = null;
     _galleryOpenCache = { value: false, timestamp: 0 };
+    
+    // ★ メモリ圧迫防止: ギャラリークローズ時に、一時キャッシュの Blob URL を積極的に解放する
+    try {
+        // 動画サムネイルキャッシュの解放
+        for (const [key, url] of _thumbUrlCache.entries()) {
+            try { URL.revokeObjectURL(url); } catch (e) {}
+        }
+        _thumbUrlCache.clear();
+        
+        // 失敗記録もリセット（次回開いた時に新鮮な状態で取得するため）
+        _failedThumbs.clear();
+        
+        console.log('[GIC] 🧹 ギャラリークローズに伴い一時メモリキャッシュを解放しました');
+    } catch (e) {
+        console.warn('[GIC] メモリキャッシュ解放中にエラー:', e);
+    }
 }
 
 function installGalleryCloseInterceptor() {
