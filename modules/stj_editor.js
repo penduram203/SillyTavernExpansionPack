@@ -2,6 +2,39 @@
 (function() {
     const MODULE_NAME = 'stj_editor';
 
+    // ============================================================
+    // ★ 自動キャラカード出力の抑止・スロットル機構
+    //   ギャラリー開閉やエディタ再オープンのような「読み込み」では
+    //   PNG アップロードを発生させない。
+    // ============================================================
+    let _autoExportSuppressCount = 0;
+    let _autoExportSuppressUntil = 0;
+    let _lastAutoExportAt = 0;
+    const AUTO_EXPORT_MIN_INTERVAL_MS = 30000;  // 自動出力は最短30秒間隔
+    
+    window.StjAutoExport = {
+        suppress(reason = '') {
+            _autoExportSuppressCount++;
+            console.debug(`[STJ Editor] 🔇 auto-export suppress: ${reason} (${_autoExportSuppressCount})`);
+        },
+        resume(reason = '') {
+            _autoExportSuppressCount = Math.max(0, _autoExportSuppressCount - 1);
+            console.debug(`[STJ Editor] 🔈 auto-export resume: ${reason} (${_autoExportSuppressCount})`);
+        },
+        // 解除後も一定時間は trailing タイマーを無効化する
+        suppressFor(ms = 3000) {
+            _autoExportSuppressUntil = Math.max(_autoExportSuppressUntil, Date.now() + ms);
+        },
+        isSuppressed() {
+            return _autoExportSuppressCount > 0 || Date.now() < _autoExportSuppressUntil;
+        },
+        shouldThrottle(silent) {
+            if (!silent) return false;               // 手動出力は常に許可
+            return (Date.now() - _lastAutoExportAt) < AUTO_EXPORT_MIN_INTERVAL_MS;
+        },
+        markDone() { _lastAutoExportAt = Date.now(); },
+    };
+    
     // ★ 多言語対応ヘルパー（window.ExpI18n が読まれていなくても安全）
     function _t(k, fb, p) {
         try {
@@ -2940,6 +2973,18 @@ setTimeout(forceCleanGhostDom, 2500);
 
     async function exportUnifiedBundleJson(options = {}) {
         const { silent = true, charName: explicitCharName = '' } = options;
+
+        // ★ 抑止期間中（ギャラリー開閉・エディタロード中）は一切出力しない
+        if (window.StjAutoExport?.isSuppressed()) {
+            return { ok: false, reason: 'suppressed' };
+        }
+        // ★ 自動出力は最短間隔を空ける（手動 silent:false は常に通す）
+        if (window.StjAutoExport?.shouldThrottle(silent)) {
+            console.debug('[STJ Editor] ⏭ auto-export throttled');
+            return { ok: false, reason: 'throttled' };
+        }
+        window.StjAutoExport?.markDone();
+
         const charName = explicitCharName || detectCharacterNameFromDOM();
         if (!charName) {
             console.warn('[STJ Editor] ❌ 一括JSON出力スキップ: キャラクター名が取得できません');
@@ -3145,9 +3190,13 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     function scheduleUnifiedBundleExport(charName = '', delayMs = 800) {
+        // ★ 読み込み中・ギャラリー開閉中は予約しない
+        if (window.StjAutoExport?.isSuppressed()) return;
         if (_bundleExportTimer) clearTimeout(_bundleExportTimer);
         _bundleExportTimer = setTimeout(() => {
             _bundleExportTimer = null;
+            // ★ タイマー発火時点でも再チェック（800ms 以内に抑止が入るケース）
+            if (window.StjAutoExport?.isSuppressed()) return;
             exportUnifiedBundleJson({ silent: true, charName });
         }, delayMs);
     }
@@ -3302,9 +3351,11 @@ setTimeout(forceCleanGhostDom, 2500);
         if (nameEl) nameEl.textContent = charName;
 
         _editorLoading = true;
-
         resetFormToEmpty();
-
+        // ★ エディタのロードは「読み込み」であり編集ではない。
+        //   loadExistingJSONData → saveData → scheduleUnifiedBundleExport
+        //   による PNG 再アップロードを禁止する。
+        window.StjAutoExport?.suppress('openExportModal');
         (async () => {
             try {
                 let effectiveCharName = charName;
@@ -3342,6 +3393,9 @@ setTimeout(forceCleanGhostDom, 2500);
                 console.error('[STJ Editor] モーダル表示エラー:', err);
             } finally {
                 _editorLoading = false;
+                // ★ 解除後 2 秒は trailing タイマーも無効化
+                window.StjAutoExport?.suppressFor(2000);
+                window.StjAutoExport?.resume('openExportModal');
             }
         })();
     }
