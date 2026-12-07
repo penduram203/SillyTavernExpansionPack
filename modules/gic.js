@@ -7,16 +7,6 @@ import { getContext } from '../../../../extensions.js';
 
 console.log('[GIC] モジュールロード開始');
 
-// ===========================================================
-// ★ 画像リソース インターセプタ（サムネ 404 防止 / 完全版）
-//   - HTMLImageElement.src セッター
-//   - Element.setAttribute('src')
-//   - Element.innerHTML
-//   - Element.insertAdjacentHTML
-//   - CSSStyleDeclaration.backgroundImage セッター
-//   - CSSStyleDeclaration.setProperty('background-image')
-//   すべてで _thum.png URL を data URI / blob URL に差し替える
-// ===========================================================
 (function installGicImageSrcInterceptor() {
     if (window.__gicImageSrcInterceptorInstalled) return;
     window.__gicImageSrcInterceptorInstalled = true;
@@ -7263,7 +7253,8 @@ function updateBulkDeleteButton() {
     const btn = document.getElementById('gic-bulk-delete-button');
     const refreshBtn = document.getElementById('gic-refresh-gallery-button');
     const floatingBtn = document.getElementById('gic-floating-bulk-exit');
-
+    const keyFilterBtn = document.getElementById('gic-toggle-key-filter-button'); // ★ 追加
+    
     let text;
     if (!_bulkDeleteMode) {
         text = _t('gic.button.bulk_select', '一括選択');
@@ -7273,7 +7264,7 @@ function updateBulkDeleteButton() {
     } else {
         text = _t('gic.button.bulk_end', '選択終了');
     }
-
+    
     if (btn) {
         btn.classList.remove('gic-bulk-delete-disabled');
         btn.disabled = false;
@@ -7283,6 +7274,7 @@ function updateBulkDeleteButton() {
         btn.style.setProperty('text-align', 'center', 'important');
     }
     if (floatingBtn) floatingBtn.textContent = text;
+     
     if (refreshBtn) {
         if (_bulkDeleteMode) {
             refreshBtn.style.setProperty('display', 'none', 'important');
@@ -7292,6 +7284,18 @@ function updateBulkDeleteButton() {
             refreshBtn.style.setProperty('pointer-events', 'auto', 'important');
         }
     }
+    
+    // ★ keyフィルターボタンの表示制御を追加
+    if (keyFilterBtn) {
+        if (_bulkDeleteMode) {
+            keyFilterBtn.style.setProperty('display', 'none', 'important');
+            keyFilterBtn.style.setProperty('pointer-events', 'none', 'important');
+        } else {
+            keyFilterBtn.style.setProperty('display', 'inline-flex', 'important');
+            keyFilterBtn.style.setProperty('pointer-events', 'auto', 'important');
+        }
+    }
+     
     updateHeaderDeleteButtonState();
 }
 
