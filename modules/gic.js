@@ -440,28 +440,48 @@ async function toggleKeyFilterMode() {
     const btn = document.getElementById('gic-toggle-key-filter-button');
     if (btn) {
         if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
-            btn.style.backgroundColor = '#2b6cb0'; // アクティブ時: 青
+            btn.style.setProperty('background-color', '#2b6cb0', 'important');
             btn.title = 'キーワード登録済み画像を非表示にしています';
         } else {
-            btn.style.backgroundColor = '#4a5568'; // 非アクティブ時: グレー
+            btn.style.setProperty('background-color', '#4a5568', 'important');
             btn.title = '全ての画像を表示しています';
         }
     }
 
     console.log(`[GIC] 🔄 キーワードフィルターモード切替: ${GIC_SHOW_ONLY_UNREGISTERED_IMAGES ? '未登録のみ表示' : '全て表示'}`);
 
-    // ★ 重要: nanogallery2 のデータソースを再取得・再描画させる
     const galleryEl = document.getElementById('gallery');
     if (!galleryEl || window.getComputedStyle(galleryEl).display === 'none') return;
 
     try {
-        // 1. キャッシュをクリアして最新の状態を反映（ページネーションも再計算される）
-        await manualRefreshGallery(); 
-    } catch (e) {
-        console.warn('[GIC] Refresh error on toggle:', e);
-        // フォールバック: 手動リフレッシュ失敗時はレイアウト再計算のみ試行
+        // ★ 軽量更新: ギャラリーを閉じずに、DOMとページネーションだけ再構築
+        //   1. キーワード登録済みのサムネイルを display:none にする
+        //   2. ページネーションをリセットして再計算する
+        //   3. キャッシュはクリアしない（切り替えは高速に）
+        
+        // ページネーションのスナップショットをリセット（再計算を強制）
+        _paginationSnapshot = { count: -1, since: 0, stable: false };
+        _lastPagerSignature = '';
+        _galleryTotalPagesCache = 0;
+        
+        // DOMレベルで表示/非表示を切り替え + レイアウト再計算
         enforceGalleryGridLayout();
         scanAndSyncVideoBadges();
+        
+        // ページネーションを再構築
+        applyPageNumbers();
+        
+        // ギャラリーレイアウトを再適用
+        applyGalleryLayout();
+        
+    } catch (err) {
+        console.warn('[GIC] key filter toggle error:', err);
+        // フォールバック: 軽量更新が失敗した場合のみ手動リフレッシュ
+        try {
+            await manualRefreshGallery();
+        } catch (e) {
+            console.warn('[GIC] manualRefreshGallery fallback error:', e);
+        }
     }
 }
 
