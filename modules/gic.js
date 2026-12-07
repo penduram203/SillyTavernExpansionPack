@@ -439,40 +439,34 @@ async function toggleKeyFilterMode() {
     if (!galleryEl || window.getComputedStyle(galleryEl).display === 'none') return;
 
     try {
-        console.log('[GIC] 🔄 keyフィルター切り替え: 軽量リフレッシュを試みます');
+        console.log('[GIC] 🔄 keyフィルター切り替え: レイアウトとページネーションを再計算します');
         
-        // nanogallery2 インスタンスを直接取得
-        const ng2 = $('#gallery').data('nanogallery2');
-        if (ng2 && typeof ng2.closeGallery === 'function') {
-            // ★ 軽量な閉じる・開く処理
-            // SillyTavern本体の重いイベント（PNGエクスポート等）を回避し、
-            // nanogallery2レベルでの再描画だけを促す
-            ng2.closeGallery();
-            await wait(150);
-            ng2.openGallery();
-            
-            // レイアウト再適用とバッジ同期を少し遅らせて実行
-            setTimeout(() => {
-                applyGalleryLayout();
-                scanAndSyncVideoBadges();
-            }, 300);
-            
-            console.log('[GIC] ✅ 軽量リフレッシュ完了');
-            return;
-        }
+        // ★ nanogallery2 の close/open は呼ばない（ST本体の重いPNGエクスポートを回避するため）
+        // 代わりに、カスタムレイアウト関数を直接呼び出して現在のDOM状態を再整理する
+        
+        // ページネーション状態をリセットして再計算を強制
+        _paginationSnapshot = { count: -1, since: 0, stable: false };
+        _lastPagerSignature = '';
+        _galleryTotalPagesCache = 0;
+        
+        // レイアウト再適用
+        // （内部の enforceGalleryGridLayout で GIC_SHOW_ONLY_UNREGISTERED_IMAGES に応じて
+        //  キーワード登録済みのサムネを display: none にし、隙間なく詰める処理が含まれています）
+        applyGalleryLayout();
+        
+        // ページネーション再構築（非表示要素を除外した正しいページ数に更新）
+        applyPageNumbers();
+        
+        // バッジ同期
+        scanAndSyncVideoBadges();
+        
+        console.log('[GIC] ✅ keyフィルター切り替え完了（軽量）');
     } catch (err) {
-        console.warn('[GIC] 軽量リフレッシュ失敗、従来の処理にフォールバック:', err);
-    }
-
-    // フォールバック: 何らかの理由で軽量処理が失敗した場合のみ従来の重い処理を実行
-    try {
-        await manualRefreshGallery();
-    } catch (e) {
-        console.warn('[GIC] manualRefreshGallery error:', e);
+        console.warn('[GIC] keyフィルター切り替えエラー:', err);
     }
 }
 
-const MODULE_NAME      = 'generate_image_controller';
+const MODULE_NAME = 'generate_image_controller';
 const UNREGISTER_BUTTON_ID = 'gic-unregister-button';
 const DELETE_IMAGE_BUTTON_ID = 'gic-delete-image-button';
 const DELETE_CONFIRM_DIALOG_ID = 'gic-delete-confirm-dialog';
@@ -3073,7 +3067,18 @@ async function manualRefreshGallery() {
         return false;
     }
     console.log(`[GIC] 🔄 手動リフレッシュ開始: ${charName}`);
-    
+
+    // ★ ギャラリー閉→開に伴う STJEditor 再ロードでの PNG 出力を禁止
+    window.StjAutoExport?.suppress('manualRefreshGallery');
+    try {
+        return await _manualRefreshGalleryImpl(charName);
+    } finally {
+        window.StjAutoExport?.suppressFor(4000);
+        window.StjAutoExport?.resume('manualRefreshGallery');
+    }
+}
+
+async function _manualRefreshGalleryImpl(charName) {    
     // ── 1) 画像キャッシュ全クリア ──
     const n = await clearImageCacheForChar(charName);
     console.log(`[GIC] 🧹 ${n} 件のキャッシュをクリア`);
