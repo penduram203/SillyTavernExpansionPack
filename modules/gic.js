@@ -439,30 +439,29 @@ async function toggleKeyFilterMode() {
     if (!galleryEl || window.getComputedStyle(galleryEl).display === 'none') return;
 
     try {
-        console.log('[GIC] 🔄 keyフィルター切り替え: レイアウトとページネーションを再計算します');
+        console.log('[GIC] 🔄 keyフィルター切り替え: ギャラリーを再描画します');
         
-        // ★ nanogallery2 の close/open は呼ばない（ST本体の重いPNGエクスポートを回避するため）
-        // 代わりに、カスタムレイアウト関数を直接呼び出して現在のDOM状態を再整理する
-        
-        // ページネーション状態をリセットして再計算を強制
-        _paginationSnapshot = { count: -1, since: 0, stable: false };
-        _lastPagerSignature = '';
-        _galleryTotalPagesCache = 0;
-        
-        // レイアウト再適用
-        // （内部の enforceGalleryGridLayout で GIC_SHOW_ONLY_UNREGISTERED_IMAGES に応じて
-        //  キーワード登録済みのサムネを display: none にし、隙間なく詰める処理が含まれています）
-        applyGalleryLayout();
-        
-        // ページネーション再構築（非表示要素を除外した正しいページ数に更新）
-        applyPageNumbers();
-        
-        // バッジ同期
-        scanAndSyncVideoBadges();
-        
-        console.log('[GIC] ✅ keyフィルター切り替え完了（軽量）');
+        // ★ stj_editor.js の自動エクスポートを一時的に抑制
+        if (typeof window.StjAutoExport?.suppress === 'function') {
+            window.StjAutoExport.suppress('toggleKeyFilterMode');
+        }
+
+        // ★ manualRefreshGallery を使用して、確実に閉じて開き直す（表示切り替えを保証）
+        //   この関数内で /api/images/list が呼ばれ、新しい GIC_SHOW_ONLY_UNREGISTERED_IMAGES 
+        //   の値に基づいてフィルタリングされた画像リストが取得・再描画されます。
+        await manualRefreshGallery();
+
     } catch (err) {
         console.warn('[GIC] keyフィルター切り替えエラー:', err);
+    } finally {
+        // ★ 抑制を解除し、次回以降の通常操作は許可する
+        //   直後のエクスポートも防ぐため、数秒間の猶予（suppressFor）を設ける
+        if (typeof window.StjAutoExport?.suppressFor === 'function') {
+            window.StjAutoExport.suppressFor(4000); // 4秒間はエクスポートを抑制
+        }
+        if (typeof window.StjAutoExport?.resume === 'function') {
+            window.StjAutoExport.resume('toggleKeyFilterMode');
+        }
     }
 }
 
