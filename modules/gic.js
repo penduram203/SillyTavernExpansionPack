@@ -7345,7 +7345,7 @@ function createPageBulkSelectButton() {
     btn.style.setProperty('user-select', 'none', 'important');
     btn.style.setProperty('white-space', 'nowrap', 'important');
     btn.style.setProperty('opacity', '1', 'important');
-    btn.style.setProperty('filter', 'grayscale(0.1)', 'important');
+    btn.style.setProperty('filter', 'grayscale(0.9)', 'important');
     btn.style.setProperty('pointer-events', 'auto', 'important');
     btn.style.setProperty('transition', 'background-color 0.15s ease, opacity 0.15s ease', 'important');
     
