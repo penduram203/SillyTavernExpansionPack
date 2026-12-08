@@ -531,61 +531,74 @@ function getImageNegativePrompt(charName, fileName) {
         try {
             const data = await resp.clone().json();
             if (!Array.isArray(data)) return resp;
+ 
+            // ============================================================
+            // ★ キーワードフィルター適用（nanogallery2に渡す前に除外）
+            //   これにより、nanogallery2は「表示対象の画像数」で正しく
+            //   ページネーションを計算し、自然なページ送りが実現する。
+            // ============================================================
+            let filterExcluded = 0;
+            let registeredFiles = null;
+            let keywordMatchedFiles = null;
+            const currentFilter = (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined') ? GIC_SELECTED_KEYWORD_FILTER : 'ALL';
 
-            // ★ キーワードフィルター用のマップ構築
-            //   buildKeywordReverseMap: ファイル名 -> キーワード
-            //   keywordToFiles: キーワード -> ファイル名セット
-            const keywordReverseMap = buildKeywordReverseMap();
-            const registeredFiles = new Set();
-            const keywordToFiles = new Map();
-            for (const [fileName, kw] of keywordReverseMap.entries()) {
-                registeredFiles.add(fileName);
-                if (!keywordToFiles.has(kw)) {
-                    keywordToFiles.set(kw, new Set());
-                }
-                keywordToFiles.get(kw).add(fileName);
+            if (currentFilter !== 'ALL') {
+                try {
+                    const reverseMap = buildKeywordReverseMap();
+                    if (currentFilter === 'NO-KEY') {
+                        // キーワード登録済みのファイル名セット
+                        registeredFiles = new Set(reverseMap.keys());
+                    } else if (currentFilter.startsWith('KEY:')) {
+                        // 特定のキーワードに登録されているファイル名セット
+                        const targetKw = currentFilter.slice(4);
+                        keywordMatchedFiles = new Set();
+                        for (const [fileName, kw] of reverseMap.entries()) {
+                            if (kw === targetKw) {
+                                keywordMatchedFiles.add(fileName);
+                            }
+                        }
+                    }
+                } catch (e) { /* ignore */ }
             }
 
             const set = new Set(data.filter(f => typeof f === 'string'));
             let replaced = 0;
             let removed = 0;
             let duplicateKept = 0;
-            let filterExcluded = 0;
             const filtered = [];
             const usedThumbs = new Set();
-
             for (const f of data) {
                 if (typeof f !== 'string') { filtered.push(f); continue; }
 
-                // ★ キーワードフィルター適用
-                //   GIC_SELECTED_KEYWORD_FILTER: 'ALL' | 'NO-KEY' | 'KEY:xxx'
-                if (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined' && GIC_SELECTED_KEYWORD_FILTER !== 'ALL') {
+                // ★ nanogallery2に渡す前に、対象外ファイルを除外
+                if (currentFilter !== 'ALL') {
                     let checkName = f;
-                    // サムネイル名・動画サムネイル名を元ファイル名に戻して照合
+                    // サムネイル名や動画サムネイル名は元ファイル名に戻して照合
                     if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
                         const orig = resolveOriginalFileName(f);
                         if (orig) checkName = orig;
                     }
                     const cleanCheckName = checkName.split('/').pop().split('?')[0];
 
-                    if (GIC_SELECTED_KEYWORD_FILTER === 'NO-KEY') {
-                        // キーワード登録済みは除外
-                        if (registeredFiles.has(cleanCheckName)) {
-                            filterExcluded++;
-                            continue;
+                    let shouldExclude = false;
+                    if (currentFilter === 'NO-KEY') {
+                        // NO-KEY: キーワード登録済みは除外
+                        if (registeredFiles && registeredFiles.has(cleanCheckName)) {
+                            shouldExclude = true;
                         }
-                    } else if (GIC_SELECTED_KEYWORD_FILTER.startsWith('KEY:')) {
-                        // 特定のキーワードが登録されていないファイルは除外
-                        const targetKw = GIC_SELECTED_KEYWORD_FILTER.slice(4);
-                        const allowedFiles = keywordToFiles.get(targetKw) || new Set();
-                        if (!allowedFiles.has(cleanCheckName)) {
-                            filterExcluded++;
-                            continue;
+                    } else if (currentFilter.startsWith('KEY:')) {
+                        // KEY:xxx: 指定キーワードに登録されていないものは除外
+                        if (keywordMatchedFiles && !keywordMatchedFiles.has(cleanCheckName)) {
+                            shouldExclude = true;
                         }
+                    }
+
+                    if (shouldExclude) {
+                        filterExcluded++;
+                        continue;
                     }
                 }
 
-                // --- 既存のサムネイル処理ロジック ---
                 if (f.endsWith('_img_thum.png')) { removed++; continue; }
                 if (f.endsWith('_thum.png')) {
                     filtered.push(f);
@@ -614,7 +627,6 @@ function getImageNegativePrompt(charName, fileName) {
                 }
                 filtered.push(f);
             }
-
             // ★ nanogallery2 に返す前にサムネを事前生成（fire-and-forget）
             try {
                 let charName = null;
@@ -630,7 +642,6 @@ function getImageNegativePrompt(charName, fileName) {
                     }
                 }
             } catch (e) { /* ignore */ }
-
             if (replaced === 0 && removed === 0 && duplicateKept === 0 && filterExcluded === 0) return resp;
             console.debug(
                 `[GIC] 🚫 /api/images/list: 入力=${data.length}, ` +
