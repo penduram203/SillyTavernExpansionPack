@@ -40,104 +40,6 @@ function _gicCollectKeywords() {
     return Array.from(keywords).sort();
 }
 
-// ============================================================
-// ★ ギャラリーを閉じずにキーワードフィルターを即座に適用
-//   nanogallery2 の setItems API を使用してデータソースのみを置き換える
-// ============================================================
-async function applyKeywordFilterWithoutReopen() {
-    const gallery = document.getElementById('gallery');
-    if (!gallery) return;
-    
-    const charName = getCurrentCharacterName();
-    if (!charName) return;
-    
-    try {
-        console.log(`[GIC] 🔄 ギャラリーを閉じずにフィルター適用開始: ${GIC_SELECTED_KEYWORD_FILTER}`);
-        
-        // 1. /api/images/list を再取得
-        //    (installImgThumbListFilter インターセプタが GIC_SELECTED_KEYWORD_FILTER に基づいて除外を行う)
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) {
-            console.warn('[GIC] /api/images/list 再取得失敗');
-            return;
-        }
-        const files = await resp.json();
-        if (!Array.isArray(files)) return;
-        
-        console.log(`[GIC] 📥 フィルター適用後: ${files.length} 件を取得`);
-        
-        // 2. nanogallery2 用のアイテム配列を構築
-        const items = files.map(f => {
-            const thumbUrl = `/user/images/${encodeURIComponent(charName)}/${encodeURIComponent(f)}`;
-            let srcUrl = thumbUrl;
-            
-            // サムネイル名の場合は元ファイル名を解決して src に設定
-            if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
-                const orig = resolveOriginalFileName(f);
-                if (orig) {
-                    srcUrl = `/user/images/${encodeURIComponent(charName)}/${encodeURIComponent(orig)}`;
-                }
-            }
-            
-            return {
-                src: srcUrl,
-                thumb: thumbUrl,
-                title: f,
-            };
-        });
-        
-        // 3. nanogallery2 の setItems API でデータソースを置き換え
-        if (typeof window.$ !== 'undefined' && window.$.fn?.nanogallery2) {
-            try {
-                // 現在のページを1ページ目にリセットしてから setItems を実行
-                window.$('#gallery').nanogallery2('displayPage', 1);
-                window.$('#gallery').nanogallery2('setItems', items);
-                console.log(`[GIC] ✅ nanogallery2 setItems 成功: ${items.length} 件`);
-            } catch (e) {
-                console.warn('[GIC] ⚠️ setItems 失敗, destroy → 再初期化 にフォールバック:', e);
-                try {
-                    window.$('#gallery').nanogallery2('destroy');
-                } catch (e2) { /* ignore */ }
-                
-                // 再初期化
-                const S = window.S || ((px) => px);
-                window.$('#gallery').nanogallery2({
-                    items: items,
-                    thumbnailWidth: Math.floor(S(480 + 88) / 3) + 'px',
-                    thumbnailHeight: S(180),
-                    galleryMaxRows: 4,
-                });
-                console.log('[GIC] 🔄 nanogallery2 再初期化 完了');
-            }
-        } else {
-            console.warn('[GIC] ⚠️ nanogallery2 API が利用できません');
-            return;
-        }
-        
-        // 4. ページネーション状態をリセットして再計算を強制
-        _paginationSnapshot = { count: -1, since: 0, stable: false };
-        _lastPagerSignature = '';
-        _galleryTotalPagesCache = 0;
-        
-        // 5. レイアウトとバッジの再適用を少し遅らせて実行
-        setTimeout(() => {
-            applyPageNumbers();
-            applyGalleryLayout();
-            scanAndSyncVideoBadges();
-        }, 200);
-        
-    } catch (err) {
-        console.warn('[GIC] ❌ フィルター適用エラー:', err);
-        // 万が一失敗した場合のみ、従来のギャラリー再起動処理にフォールバック
-        await manualRefreshGallery();
-    }
-}
-
 function createKeywordFilterDropdown() {
     let wrap = document.getElementById('gic-keyword-filter-dropdown');
     if (wrap) return wrap;
@@ -240,7 +142,7 @@ function createKeywordFilterDropdown() {
     }, true);
 
     // リスト項目クリック（委譲）
-    list.addEventListener('click', async (e) => {
+    list.addEventListener('click', async (e) => { // ★ async を追加
         const opt = e.target.closest('.gic-kw-option');
         if (!opt) return;
         e.preventDefault();
@@ -251,13 +153,30 @@ function createKeywordFilterDropdown() {
         labelSpan.textContent = _gicKwFilterLabel(value);
         wrap.dataset.value = value;
         closeList();
-        
-        // フィルター適用
+         
+        // ★ フィルター適用：ギャラリーを閉じずに再描画する軽量処理
         try {
-            // ★ ギャラリーを閉じずに即座に切り替え
-            await applyKeywordFilterWithoutReopen();
+            console.log(`[GIC] 🔄 キーワードフィルター切り替え: ${GIC_SELECTED_KEYWORD_FILTER}`);
+            
+            // ★ stj_editor.js の自動エクスポートを一時的に抑制
+            if (typeof window.StjAutoExport?.suppress === 'function') {
+                window.StjAutoExport.suppress('dropdownFilterChange');
+            }
+
+            // ★ manualRefreshGallery を使用して、確実に閉じて開き直す
+            //   抑止機構により、PNG エクスポートはスキップされ、高速に再描画されます。
+            await manualRefreshGallery();
+
         } catch (err) {
             console.warn('[GIC] keyword filter change error:', err);
+        } finally {
+            // ★ 抑制を解除し、次回以降の通常操作は許可する
+            if (typeof window.StjAutoExport?.suppressFor === 'function') {
+                window.StjAutoExport.suppressFor(4000); // 4秒間はエクスポートを抑制
+            }
+            if (typeof window.StjAutoExport?.resume === 'function') {
+                window.StjAutoExport.resume('dropdownFilterChange');
+            }
         }
     }, true);
 
@@ -636,24 +555,32 @@ function getImageNegativePrompt(charName, fileName) {
             let registeredFiles = null;
             let keywordMatchedFiles = null;
             const currentFilter = (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined') ? GIC_SELECTED_KEYWORD_FILTER : 'ALL';
-
+            
             if (currentFilter !== 'ALL') {
-                try {
-                    const reverseMap = buildKeywordReverseMap();
-                    if (currentFilter === 'NO-KEY') {
-                        // キーワード登録済みのファイル名セット
-                        registeredFiles = new Set(reverseMap.keys());
-                    } else if (currentFilter.startsWith('KEY:')) {
-                        // 特定のキーワードに登録されているファイル名セット
-                        const targetKw = currentFilter.slice(4);
-                        keywordMatchedFiles = new Set();
-                        for (const [fileName, kw] of reverseMap.entries()) {
-                            if (kw === targetKw) {
-                                keywordMatchedFiles.add(fileName);
-                            }
-                        }
+                let checkName = f;
+                if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
+                    const orig = resolveOriginalFileName(f);
+                    if (orig) checkName = orig;
+                }
+                const cleanCheckName = checkName.split('/').pop().split('?')[0];
+                
+                let shouldExclude = false;
+                if (currentFilter === 'NO-KEY') {
+                    if (registeredFiles.has(cleanCheckName)) {
+                        shouldExclude = true;
                     }
-                } catch (e) { /* ignore */ }
+                } else if (currentFilter.startsWith('KEY:')) {
+                    const targetKw = currentFilter.slice(4);
+                    const allowedFiles = keywordToFiles.get(targetKw) || new Set();
+                    if (!allowedFiles.has(cleanCheckName)) {
+                        shouldExclude = true;
+                    }
+                }
+            
+                if (shouldExclude) {
+                    filterExcluded++;
+                    continue;
+                }
             }
 
             const set = new Set(data.filter(f => typeof f === 'string'));
