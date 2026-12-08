@@ -57,16 +57,14 @@ function _gicCollectKeywords() {
     return Array.from(keywords).sort();
 }
 
-// ============================================================
-// ★ ドロップダウン表示前に残骸キーワードを物理削除する関数
-//   ロアブックの実際のエントリを権威ソースとして照合し、
-//   image_display_extension から存在しないキーを削除する。
-// ============================================================
 async function purgeOrphanedKeywordsBeforeDropdown() {
     try {
         const charName = document.getElementById('stj_char_name_display')?.textContent?.trim() || 
                          (typeof detectCharacterNameFromDOM === 'function' ? detectCharacterNameFromDOM() : '');
-        if (!charName) return;
+        if (!charName) {
+            console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: charName が解決できません');
+            return;
+        }
 
         // 1. ロアブックの有効キーワードを取得
         const validKeywords = new Set();
@@ -74,7 +72,12 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             const worldName = (typeof getCharacterWorldInfoName === 'function') ? getCharacterWorldInfoName() : 
                               (window.LorebookExpansion?.getChoicesWorldName?.() || window.LorebookExpansion?.getCurrentWorldName?.());
             
-            if (worldName && typeof loadWorldInfoEntries === 'function') {
+            if (!worldName) {
+                console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: worldName が解決できません。削除をスキップします。');
+                return; // ★ worldName が取得できない場合は安全のためスキップ
+            }
+            
+            if (typeof loadWorldInfoEntries === 'function') {
                 const entries = await loadWorldInfoEntries(worldName);
                 if (entries && typeof entries === 'object') {
                     const list = Array.isArray(entries) ? entries : Object.values(entries);
@@ -95,12 +98,21 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             console.warn('[GIC] ロアブックキーワード取得エラー:', e);
         }
 
-        if (validKeywords.size === 0) return; // 取得失敗時は安全のため何もしない
+        // ★ 安全機構: 有効キーワードが0件の場合は削除処理を完全にスキップ
+        if (validKeywords.size === 0) {
+            console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: 有効キーワードが0件です。誤削除防止のため削除をスキップします。');
+            return;
+        }
+
+        console.log(`[GIC] 🔍 purgeOrphanedKeywordsBeforeDropdown: ロアブックに有効キーワード ${validKeywords.size} 件を検出`);
 
         // 2. image_display_extension から残骸を削除
         const ctx = typeof getSTContext === 'function' ? getSTContext() : window.SillyTavern?.getContext?.();
         const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (!char || char.name !== charName) return;
+        if (!char || char.name !== charName) {
+            console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: キャラクター不一致。削除をスキップします。');
+            return;
+        }
 
         const ext = char?.data?.extensions?.image_display_extension;
         if (!ext || typeof ext !== 'object') return;
@@ -123,7 +135,17 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             }
         }
 
+        // ★ 削除前にログ出力（何件削除されるか確認）
         if (keysToDelete.length > 0) {
+            console.log(`[GIC] 🧹 削除対象キーワード: ${keysToDelete.length} 件`, keysToDelete);
+            
+            // ★ 安全機構: 全キーが削除対象になる場合は異常と判定してスキップ
+            const totalKeys = Object.keys(ext).filter(k => !protectedKeys.has(k)).length;
+            if (keysToDelete.length >= totalKeys && totalKeys > 0) {
+                console.warn('[GIC] ⚠️ 全てのキーワードが削除対象になります。誤削除防止のため削除をスキップします。');
+                return;
+            }
+            
             for (const key of keysToDelete) {
                 delete ext[key];
             }
@@ -150,6 +172,8 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
                     detail: { charName, imageMap: ext }
                 }));
             } catch (e) { /* ignore */ }
+        } else {
+            console.log('[GIC] ✅ 残骸キーワードは検出されませんでした');
         }
     } catch (e) {
         console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown error:', e);
@@ -316,6 +340,7 @@ function updateKeywordFilterDropdownOptions() {
 
     // 2. ロアブックの実際のエントリから有効なキーワードを取得（権威ソース）
     const validKeywords = new Set();
+    let lorebookLoadSuccess = false;
     try {
         const worldName = (typeof getCharacterWorldInfoName === 'function') 
             ? getCharacterWorldInfoName() 
@@ -327,11 +352,10 @@ function updateKeywordFilterDropdownOptions() {
                             (typeof getSTContext === 'function' ? getSTContext()?.world_info?.[worldName]?.entries : null);
             
             if (entries && typeof entries === 'object') {
+                lorebookLoadSuccess = true;
                 const entryList = Array.isArray(entries) ? entries : Object.values(entries);
                 for (const entry of entryList) {
                     if (!entry || typeof entry !== 'object') continue;
-                    
-                    // comment を登録
                     const comment = String(entry.comment || '').trim();
                     if (comment) validKeywords.add(comment);
                     
@@ -346,11 +370,20 @@ function updateKeywordFilterDropdownOptions() {
         }
     } catch (e) { /* ignore */ }
 
-    // 3. 「image_display_extension にある」かつ「ロアブックに存在する」キーワードのみを抽出
-    // （これで残骸データは確実に除外される）
-    const finalKeywords = Array.from(candidateKeywords)
-        .filter(kw => validKeywords.has(kw))
-        .sort();
+    // 3. フィルタリングロジック
+    //    - ロアブック取得成功時: 両方に存在するキーワードのみ
+    //    - ロアブック取得失敗時: image_display_extension のキーワードをそのまま使用
+    let finalKeywords;
+    if (lorebookLoadSuccess && validKeywords.size > 0) {
+        finalKeywords = Array.from(candidateKeywords)
+            .filter(kw => validKeywords.has(kw))
+            .sort();
+        console.log(`[GIC] 📋 ドロップダウン更新: 候補=${candidateKeywords.size}件, 有効=${validKeywords.size}件, 表示=${finalKeywords.length}件`);
+    } else {
+        // ロアブック取得失敗時は安全のため全ての候補を表示
+        finalKeywords = Array.from(candidateKeywords).sort();
+        console.warn('[GIC] ⚠️ ロアブック取得失敗または有効キーワード0件。全ての候補を表示します。');
+    }
 
     // 4. キーワード数が変わらなければ再構築しない（点滅防止）
     const sig = finalKeywords.length + '|' + finalKeywords.join('\u0001');
@@ -369,7 +402,7 @@ function updateKeywordFilterDropdownOptions() {
         opt.style.setProperty('font-size', S(13) + 'px', 'important');
         opt.style.setProperty('color', '#ffffff', 'important');
         opt.style.setProperty('cursor', 'pointer', 'important');
-        opt.style.setProperty('white-space', 'normal', 'important'); // ★ 折り返して全文表示
+        opt.style.setProperty('white-space', 'normal', 'important');
         opt.style.setProperty('word-break', 'break-word', 'important');
         opt.style.setProperty('border-bottom', '1px solid rgba(255,255,255,0.1)', 'important');
         opt.addEventListener('mouseenter', () => {
@@ -384,14 +417,13 @@ function updateKeywordFilterDropdownOptions() {
     list.appendChild(makeOption('ALL', 'ALL'));
     list.appendChild(makeOption('NO-KEY', 'NO-KEY'));
     for (const kw of finalKeywords) {
-        list.appendChild(makeOption('KEY:' + kw, kw)); // ★ 全文表示（省略しない）
+        list.appendChild(makeOption('KEY:' + kw, kw));
     }
 
     // 5. 選択状態の復元
     const cur = wrap.dataset.value || 'ALL';
     if (cur !== 'ALL' && cur !== 'NO-KEY' && cur.startsWith('KEY:')) {
         const kw = cur.slice(4);
-        // 選択されていたキーワードが削除されていた場合は ALL に戻す
         if (!finalKeywords.includes(kw)) {
             wrap.dataset.value = 'ALL';
             GIC_SELECTED_KEYWORD_FILTER = 'ALL';
