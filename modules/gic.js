@@ -541,52 +541,6 @@ function getImageNegativePrompt(charName, fileName) {
     console.log('[GIC] 🚫 /api/images/list で元画像→サムネイル置換 + キーワードフィルターを有効化');
 })();
 
-// ★ トグル実行関数（ボタンクリック時に呼ぶ）
-async function toggleKeyFilterMode() {
-    GIC_SHOW_ONLY_UNREGISTERED_IMAGES = !GIC_SHOW_ONLY_UNREGISTERED_IMAGES;
-    
-    // ボタンの色とタイトルを更新
-    const btn = document.getElementById('gic-toggle-key-filter-button');
-    if (btn) {
-        if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
-            btn.style.setProperty('background-color', '#2b6cb0', 'important');
-            btn.title = 'キーワード登録済み画像を非表示にしています（クリックで全表示）';
-        } else {
-            btn.style.setProperty('background-color', '#4a5568', 'important');
-            btn.title = '全ての画像を表示しています（クリックで未登録のみ表示）';
-        }
-    }
-
-    const galleryEl = document.getElementById('gallery');
-    if (!galleryEl || window.getComputedStyle(galleryEl).display === 'none') return;
-
-    try {
-        console.log('[GIC] 🔄 keyフィルター切り替え: ギャラリーを再描画します');
-        
-        // ★ stj_editor.js の自動エクスポートを一時的に抑制
-        if (typeof window.StjAutoExport?.suppress === 'function') {
-            window.StjAutoExport.suppress('toggleKeyFilterMode');
-        }
-
-        // ★ manualRefreshGallery を使用して、確実に閉じて開き直す（表示切り替えを保証）
-        //   この関数内で /api/images/list が呼ばれ、新しい GIC_SHOW_ONLY_UNREGISTERED_IMAGES 
-        //   の値に基づいてフィルタリングされた画像リストが取得・再描画されます。
-        await manualRefreshGallery();
-
-    } catch (err) {
-        console.warn('[GIC] keyフィルター切り替えエラー:', err);
-    } finally {
-        // ★ 抑制を解除し、次回以降の通常操作は許可する
-        //   直後のエクスポートも防ぐため、数秒間の猶予（suppressFor）を設ける
-        if (typeof window.StjAutoExport?.suppressFor === 'function') {
-            window.StjAutoExport.suppressFor(4000); // 4秒間はエクスポートを抑制
-        }
-        if (typeof window.StjAutoExport?.resume === 'function') {
-            window.StjAutoExport.resume('toggleKeyFilterMode');
-        }
-    }
-}
-
 const MODULE_NAME = 'generate_image_controller';
 const UNREGISTER_BUTTON_ID = 'gic-unregister-button';
 const DELETE_IMAGE_BUTTON_ID = 'gic-delete-image-button';
@@ -3864,29 +3818,28 @@ function syncKeywordLabelForThumb(thumb, reverseMap) {
         keyword = reverseMap.get(orig) || reverseMap.get(title);
     }
     const existing = thumb.querySelector(':scope > .gic-keyword-label');
+    
     if (!keyword) {
         if (existing) existing.remove();
-        // ★ トグル無効時は表示に戻す
-        if (!GIC_SHOW_ONLY_UNREGISTERED_IMAGES && thumb.dataset.gicHiddenByKeyword === '1') {
+        
+        // ★ 修正: GIC_SHOW_ONLY_UNREGISTERED_IMAGES の判定を削除し、
+        //   単に非表示フラグがあれば解除して表示に戻すようにする
+        if (thumb.dataset.gicHiddenByKeyword === '1') {
             thumb.style.removeProperty('display');
             delete thumb.dataset.gicHiddenByKeyword;
         }
         return;
     }
-    // ★ トグル有効時のみサムネイルを非表示
-    if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
-        if (thumb.dataset.gicHiddenByKeyword !== '1') {
-            thumb.dataset.gicHiddenByKeyword = '1';
-            thumb.style.setProperty('display', 'none', 'important');
-        }
-    }
+    
     // 既に同じ内容なら何もしない（300ms 間隔の再描画でちらつかない）
     if (existing && existing.textContent === keyword) return;
     if (existing) existing.remove();
+    
     const cs = window.getComputedStyle(thumb);
     if (cs.position === 'static') {
         thumb.style.setProperty('position', 'relative', 'important');
     }
+    
     const label = document.createElement('div');
     label.className = 'gic-keyword-label';
     label.textContent = keyword;
@@ -8643,17 +8596,6 @@ function enforceGalleryGridLayout() {
         thumb.style.setProperty('background-color', '#000', 'important');
         thumb.style.setProperty('opacity', '1', 'important');
     });
-    // ★ キーワード未登録モード時：nanogallery2 のページネーションを非表示
-    if (GIC_SHOW_ONLY_UNREGISTERED_IMAGES) {
-        const pager = document.querySelector('.gic-pagination-pager');
-        if (pager) {
-            pager.style.setProperty('display', 'none', 'important');
-        }
-        // nanogallery2 のページネーションドットも非表示
-        gallery.querySelectorAll('.nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage').forEach(dot => {
-            dot.style.setProperty('display', 'none', 'important');
-        });
-    }
     try {
         const charName = getCurrentCharacterName();
         if (charName) {
