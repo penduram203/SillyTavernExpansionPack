@@ -7580,7 +7580,7 @@ function createPageBulkSelectButton() {
     btn.style.setProperty('opacity', '1', 'important');
     btn.style.setProperty('pointer-events', 'auto', 'important');
     btn.style.setProperty('transition', 'background-color 0.15s ease, opacity 0.15s ease', 'important');
-    btn.style.setProperty('filter', 'grayscale(0.0) important);
+    btn.style.setProperty('filter', 'grayscale(0.0)', 'important');
     
     btn.addEventListener('mouseenter', () => {
         btn.style.setProperty('background-color', '#3239e1', 'important');
