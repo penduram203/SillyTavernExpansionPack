@@ -44,6 +44,86 @@ function _gicCollectKeywords() {
     return Array.from(keywords).sort();
 }
 
+// ============================================================
+// ★ ロアブック取得ヘルパー（gic.js 単独で /api/worldinfo/get を叩く）
+//   window.world_info は gic.js のスコープから参照できないため、
+//   stj_editor.js と同等の fetch ロジックをここに実装する。
+// ============================================================
+function _gicResolveWorldName() {
+    try {
+        // 1. LorebookExpansion の getChoicesWorldName を優先
+        if (window.LorebookExpansion?.getChoicesWorldName) {
+            const wiName = window.LorebookExpansion.getChoicesWorldName();
+            if (wiName) return wiName;
+        }
+        // 2. ST Context から直接取得
+        const ctx = typeof getSTContext === 'function' ? getSTContext() : window.SillyTavern?.getContext?.();
+        if (ctx) {
+            const char = ctx.characters?.[ctx.characterId] || ctx.character;
+            if (char) {
+                const fromExt = char.data?.extensions?.world;
+                if (fromExt && typeof fromExt === 'string' && fromExt.trim()) return fromExt.trim();
+                const fromData = char.data?.world;
+                if (fromData && typeof fromData === 'string' && fromData.trim()) return fromData.trim();
+            }
+        }
+        // 3. LorebookExpansion の getCurrentWorldName
+        if (window.LorebookExpansion?.getCurrentWorldName) {
+            const currentWi = window.LorebookExpansion.getCurrentWorldName();
+            if (currentWi) return currentWi;
+        }
+    } catch (e) { /* ignore */ }
+    return null;
+}
+
+async function _gicLoadWorldInfoEntriesForFilter() {
+    const worldName = _gicResolveWorldName();
+    if (!worldName) {
+        console.warn('[GIC] ⚠️ _gicLoadWorldInfoEntriesForFilter: worldName が解決できません');
+        return null;
+    }
+    
+    // 1. /api/worldinfo/get を直接 fetch（最優先・サーバー最新）
+    for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+            const ctx = typeof getSTContext === 'function' ? getSTContext() : window.SillyTavern?.getContext?.();
+            const headers = (ctx && typeof ctx.getRequestHeaders === 'function')
+                ? ctx.getRequestHeaders()
+                : { 'Content-Type': 'application/json' };
+            const resp = await fetch('/api/worldinfo/get', {
+                method: 'POST',
+                headers,
+                body: JSON.stringify({ name: worldName }),
+                cache: 'no-store',
+            });
+            if (resp.ok) {
+                const data = await resp.json();
+                if (data && data.entries && Object.keys(data.entries).length > 0) {
+                    console.log(`[GIC] ✅ ロアブック直接取得成功: "${worldName}" (${Object.keys(data.entries).length} 件)`);
+                    return data.entries;
+                }
+            }
+        } catch (err) {
+            console.warn(`[GIC] ⚠️ ロアブック直接取得 試行${attempt}/2 例外:`, err);
+        }
+        if (attempt < 2) await new Promise(r => setTimeout(r, 100));
+    }
+    
+    // 2. フォールバック: LorebookExpansion のキャッシュ
+    try {
+        if (window.LorebookExpansion?.loadWorldInfoEntriesByName) {
+            const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+            if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
+                console.log(`[GIC] ✅ LorebookExpansion キャッシュから取得: ${Object.keys(entries).length} 件`);
+                return entries;
+            }
+        }
+    } catch (err) { /* ignore */ }
+    
+    console.warn(`[GIC] ❌ ロアブック "${worldName}" を全経路で取得できませんでした`);
+    return null;
+}
+
 async function purgeOrphanedKeywordsBeforeDropdown() {
     try {
         const charName = document.getElementById('stj_char_name_display')?.textContent?.trim() || 
@@ -53,39 +133,28 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             return;
         }
 
-        // 1. ロアブックの有効キーワードを取得
-        const validKeywords = new Set();
-        try {
-            const worldName = (typeof getCharacterWorldInfoName === 'function') ? getCharacterWorldInfoName() : 
-                              (window.LorebookExpansion?.getChoicesWorldName?.() || window.LorebookExpansion?.getCurrentWorldName?.());
-            
-            if (!worldName) {
-                console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: worldName が解決できません。削除をスキップします。');
-                return; // ★ worldName が取得できない場合は安全のためスキップ
-            }
-            
-            if (typeof loadWorldInfoEntries === 'function') {
-                const entries = await loadWorldInfoEntries(worldName);
-                if (entries && typeof entries === 'object') {
-                    const list = Array.isArray(entries) ? entries : Object.values(entries);
-                    for (const entry of list) {
-                        if (!entry || typeof entry !== 'object') continue;
-                        const comment = String(entry.comment || '').trim();
-                        if (comment) validKeywords.add(comment);
-                        
-                        const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
-                        for (const k of keys) {
-                            const trimmed = String(k || '').trim();
-                            if (trimmed) validKeywords.add(trimmed);
-                        }
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('[GIC] ロアブックキーワード取得エラー:', e);
+        // ★ 新しいヘルパーでロアブックエントリを直接取得
+        const entries = await _gicLoadWorldInfoEntriesForFilter();
+        if (!entries || typeof entries !== 'object') {
+            console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: ロアブック取得失敗。削除をスキップします。');
+            return;
         }
 
-        // ★ 安全機構: 有効キーワードが0件の場合は削除処理を完全にスキップ
+        // 有効キーワード集合を構築
+        const validKeywords = new Set();
+        const entryList = Array.isArray(entries) ? entries : Object.values(entries);
+        for (const entry of entryList) {
+            if (!entry || typeof entry !== 'object') continue;
+            const comment = String(entry.comment || '').trim();
+            if (comment) validKeywords.add(comment);
+            
+            const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
+            for (const k of keys) {
+                const trimmed = String(k || '').trim();
+                if (trimmed) validKeywords.add(trimmed);
+            }
+        }
+
         if (validKeywords.size === 0) {
             console.warn('[GIC] purgeOrphanedKeywordsBeforeDropdown: 有効キーワードが0件です。誤削除防止のため削除をスキップします。');
             return;
@@ -93,7 +162,7 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
 
         console.log(`[GIC] 🔍 purgeOrphanedKeywordsBeforeDropdown: ロアブックに有効キーワード ${validKeywords.size} 件を検出`);
 
-        // 2. image_display_extension から残骸を削除
+        // image_display_extension から残骸を削除
         const ctx = typeof getSTContext === 'function' ? getSTContext() : window.SillyTavern?.getContext?.();
         const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
         if (!char || char.name !== charName) {
@@ -114,7 +183,6 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
                 keysToDelete.push(key);
                 continue;
             }
-            // カンマ区切りキーに対応
             const keyParts = trimmedKey.split(',').map(s => s.trim()).filter(Boolean);
             const isStillValid = keyParts.some(part => validKeywords.has(part));
             if (!isStillValid) {
@@ -122,22 +190,19 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             }
         }
 
-        // ★ 削除前にログ出力（何件削除されるか確認）
         if (keysToDelete.length > 0) {
-            console.log(`[GIC] 🧹 削除対象キーワード: ${keysToDelete.length} 件`, keysToDelete);
-            
-            // ★ 安全機構: 全キーが削除対象になる場合は異常と判定してスキップ
             const totalKeys = Object.keys(ext).filter(k => !protectedKeys.has(k)).length;
             if (keysToDelete.length >= totalKeys && totalKeys > 0) {
                 console.warn('[GIC] ⚠️ 全てのキーワードが削除対象になります。誤削除防止のため削除をスキップします。');
                 return;
             }
             
+            console.log(`[GIC] 🧹 削除対象キーワード: ${keysToDelete.length} 件`, keysToDelete);
+            
             for (const key of keysToDelete) {
                 delete ext[key];
             }
             
-            // 保存処理
             try {
                 if (window.CharStore?.saveCharacterExtension) {
                     window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
@@ -153,7 +218,6 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             
             console.log(`[GIC] 🧹 ドロップダウン表示前に残骸キーワード ${keysToDelete.length} 件を物理削除`);
             
-            // ギャラリー側にも状態変更を通知
             try {
                 window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
                     detail: { charName, imageMap: ext }
@@ -333,34 +397,28 @@ async function updateKeywordFilterDropdownOptions() {
         }
     } catch (e) { /* ignore */ }
 
-    // 2. loadWorldInfoEntries を直接使って最新のロアブックエントリを取得
+    // 2. ★ 新しいヘルパーでロアブックエントリを直接取得
     const validKeywords = new Set();
     let lorebookLoadSuccess = false;
     try {
-        const worldName = (typeof getCharacterWorldInfoName === 'function') 
-            ? getCharacterWorldInfoName() 
-            : (window.LorebookExpansion?.getChoicesWorldName?.() || window.LorebookExpansion?.getCurrentWorldName?.());
-        
-        if (worldName && typeof loadWorldInfoEntries === 'function') {
-            const entries = await loadWorldInfoEntries(worldName);
-            if (entries && typeof entries === 'object') {
-                lorebookLoadSuccess = true;
-                const entryList = Array.isArray(entries) ? entries : Object.values(entries);
-                for (const entry of entryList) {
-                    if (!entry || typeof entry !== 'object') continue;
-                    const comment = String(entry.comment || '').trim();
-                    if (comment) validKeywords.add(comment);
-                    
-                    const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
-                    for (const k of keys) {
-                        const trimmed = String(k || '').trim();
-                        if (trimmed) validKeywords.add(trimmed);
-                    }
+        const entries = await _gicLoadWorldInfoEntriesForFilter();
+        if (entries && typeof entries === 'object') {
+            lorebookLoadSuccess = true;
+            const entryList = Array.isArray(entries) ? entries : Object.values(entries);
+            for (const entry of entryList) {
+                if (!entry || typeof entry !== 'object') continue;
+                const comment = String(entry.comment || '').trim();
+                if (comment) validKeywords.add(comment);
+                
+                const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
+                for (const k of keys) {
+                    const trimmed = String(k || '').trim();
+                    if (trimmed) validKeywords.add(trimmed);
                 }
             }
         }
     } catch (e) {
-        console.warn('[GIC] ロアブックエントリ取得エラー:', e);
+        console.warn('[GIC] updateKeywordFilterDropdownOptions: ロアブック取得エラー:', e);
     }
 
     // 3. フィルタリングロジック
@@ -371,9 +429,8 @@ async function updateKeywordFilterDropdownOptions() {
             .sort();
         console.log(`[GIC] 📋 ドロップダウン更新: 候補=${candidateKeywords.size}件, 有効=${validKeywords.size}件, 表示=${finalKeywords.length}件`);
     } else {
-        // ロアブック取得失敗時は安全のため全ての候補を表示
         finalKeywords = Array.from(candidateKeywords).sort();
-        console.warn('[GIC] ⚠️ ロアブック取得失敗。全ての候補を表示します。');
+        console.warn('[GIC] ⚠️ ロアブック取得失敗。全ての候補を表示します（残骸が残る可能性あり）。');
     }
 
     // 4. キーワード数が変わらなければ再構築しない（点滅防止）
