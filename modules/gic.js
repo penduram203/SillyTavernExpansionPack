@@ -7320,9 +7320,10 @@ function updateBulkDeleteButton() {
     const S = window.S || ((px) => px);
     const btn = document.getElementById('gic-bulk-delete-button');
     const refreshBtn = document.getElementById('gic-refresh-gallery-button');
-    const keywordFilterDropdown = document.getElementById('gic-keyword-filter-dropdown');
     const floatingBtn = document.getElementById('gic-floating-bulk-exit');
-    const pageBulkBtn = document.getElementById('gic-page-bulk-select-button'); // ★ 追加
+    // ★ 修正: toggleKeyFilterBtn を keywordFilterDropdown に変更
+    const keywordFilterDropdown = document.getElementById('gic-keyword-filter-dropdown');
+    
     let text;
     if (!_bulkDeleteMode) {
         text = _t('gic.button.bulk_select', '一括選択');
@@ -7332,6 +7333,7 @@ function updateBulkDeleteButton() {
     } else {
         text = _t('gic.button.bulk_end', '選択終了');
     }
+    
     if (btn) {
         btn.classList.remove('gic-bulk-delete-disabled');
         btn.disabled = false;
@@ -7341,17 +7343,6 @@ function updateBulkDeleteButton() {
         btn.style.setProperty('text-align', 'center', 'important');
     }
     if (floatingBtn) floatingBtn.textContent = text;
-    
-    // ★ ページ一括ボタンの表示制御
-    if (pageBulkBtn) {
-        if (_bulkDeleteMode) {
-            pageBulkBtn.style.setProperty('display', 'inline-flex', 'important');
-            pageBulkBtn.style.setProperty('pointer-events', 'auto', 'important');
-        } else {
-            pageBulkBtn.style.setProperty('display', 'none', 'important');
-            pageBulkBtn.style.setProperty('pointer-events', 'none', 'important');
-        }
-    }
     
     if (refreshBtn) {
         if (_bulkDeleteMode) {
@@ -7363,7 +7354,7 @@ function updateBulkDeleteButton() {
         }
     }
     
-    // ★ キーワードフィルタードロップダウンの表示制御
+    // ★ 修正: keywordFilterDropdown の表示制御
     if (keywordFilterDropdown) {
         if (_bulkDeleteMode) {
             keywordFilterDropdown.style.setProperty('display', 'none', 'important');
@@ -7373,7 +7364,7 @@ function updateBulkDeleteButton() {
             keywordFilterDropdown.style.setProperty('pointer-events', 'auto', 'important');
         }
     }
-
+    
     updateHeaderDeleteButtonState();
 }
 
@@ -7531,15 +7522,17 @@ function createKeywordFilterDropdown() {
     
     select = document.createElement('select');
     select.id = 'gic-keyword-filter-dropdown';
-    select.className = 'text_pole';
+    select.className = 'text_pole gic-keyword-filter-dropdown';
     select.title = 'キーワードでギャラリーをフィルター';
     
     const S = window.S || ((px) => px);
-    select.style.setProperty('min-width', S(140) + 'px', 'important');
+    // ★ 幅を制限し、他のボタンを押し出さないようにする
+    select.style.setProperty('min-width', S(100) + 'px', 'important');
+    select.style.setProperty('max-width', S(180) + 'px', 'important');
     select.style.setProperty('height', S(28) + 'px', 'important');
-    select.style.setProperty('padding', `0 ${S(8)}px`, 'important');
+    select.style.setProperty('padding', `0 ${S(6)}px`, 'important');
     select.style.setProperty('margin', '0', 'important');
-    select.style.setProperty('flex', '0 0 auto', 'important');
+    select.style.setProperty('flex', '0 1 auto', 'important'); // ★ shrink を許可
     select.style.setProperty('display', 'inline-flex', 'important');
     select.style.setProperty('align-items', 'center', 'important');
     select.style.setProperty('font-size', S(12) + 'px', 'important');
@@ -7554,8 +7547,13 @@ function createKeywordFilterDropdown() {
         GIC_SELECTED_KEYWORD_FILTER = e.target.value;
         e.target.blur(); // フォーカスを外してUIを安定させる
         try {
-            // ギャラリーの再描画をトリガーしてフィルターを適用
-            await manualRefreshGallery();
+            // ★ 軽量な再描画のみを実行（manualRefreshGallery は重いため避ける）
+            _paginationSnapshot = { count: -1, since: 0, stable: false };
+            _lastPagerSignature = '';
+            _galleryTotalPagesCache = 0;
+            applyPageNumbers();
+            enforceGalleryGridLayout();
+            scanAndSyncVideoBadges();
         } catch (err) {
             console.warn('[GIC] keyword filter change error:', err);
         }
@@ -7566,59 +7564,69 @@ function createKeywordFilterDropdown() {
 
 // ============================================================
 // ★ ドロップダウンのオプションを更新する関数
-//   キャラクター変更時や画像マップ更新時に呼び出す
 // ============================================================
 function updateKeywordFilterDropdownOptions() {
     const select = document.getElementById('gic-keyword-filter-dropdown');
     if (!select) return;
     
     const currentVal = select.value || 'ALL';
+    
+    // ★ 既存のオプション数とキーワード数が一致していれば再構築をスキップ（点滅防止）
+    const ctx = getContext();
+    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+    const ext = char?.data?.extensions?.image_display_extension;
+    let keywordCount = 0;
+    if (ext && typeof ext === 'object') {
+        for (const key of Object.keys(ext)) {
+            if (key !== 'default' && key !== 'thumbnail') keywordCount++;
+        }
+    }
+    
+    // 現在のオプション数 (ALL, NO-KEY + keywords)
+    if (select.options.length === keywordCount + 2) {
+        return; // 変更なしとみなしてスキップ
+    }
+
     select.innerHTML = '';
     
     // 1. ALL オプション
     const optAll = document.createElement('option');
     optAll.value = 'ALL';
-    optAll.textContent = 'ALL (全て表示)';
+    optAll.textContent = 'ALL';
     select.appendChild(optAll);
     
     // 2. NO-KEY オプション
     const optNoKey = document.createElement('option');
     optNoKey.value = 'NO-KEY';
-    optNoKey.textContent = 'NO-KEY (未登録のみ)';
+    optNoKey.textContent = 'NO-KEY';
     select.appendChild(optNoKey);
     
     // 3. キャラクターに登録されたキーワードを抽出
     const keywords = new Set();
-    try {
-        const ctx = getContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        const ext = char?.data?.extensions?.image_display_extension;
-        if (ext && typeof ext === 'object') {
-            for (const key of Object.keys(ext)) {
-                if (key !== 'default' && key !== 'thumbnail') {
-                    keywords.add(key);
-                }
+    if (ext && typeof ext === 'object') {
+        for (const key of Object.keys(ext)) {
+            if (key !== 'default' && key !== 'thumbnail') {
+                keywords.add(key);
             }
         }
-    } catch (e) { /* ignore */ }
+    }
     
     // キーワードをソートして追加
     const sortedKeywords = Array.from(keywords).sort();
     for (const kw of sortedKeywords) {
         const opt = document.createElement('option');
         opt.value = `KEY:${kw}`;
-        opt.textContent = kw;
+        opt.textContent = kw.length > 15 ? kw.substring(0, 12) + '...' : kw; // 長すぎるキーワードは省略
         select.appendChild(opt);
     }
     
-    // 以前の選択状態を復元（存在する場合）、なければ ALL に戻す
+    // 以前の選択状態を復元
     if (Array.from(select.options).some(o => o.value === currentVal)) {
         select.value = currentVal;
         GIC_SELECTED_KEYWORD_FILTER = currentVal;
     } else {
         select.value = 'ALL';
         GIC_SELECTED_KEYWORD_FILTER = 'ALL';
-        select.style.setProperty('background-color', '#2c5282', 'important');
     }
 }
 
@@ -8249,10 +8257,8 @@ function setupBulkDelete() {
 function restructureGalleryHeader() {
     const gallery = document.getElementById('gallery');
     if (!gallery) return;
-
     const dragTitle = gallery.querySelector('.dragTitle');
     if (!dragTitle) return;
-
     const S = window.S || ((px) => px);
 
     dragTitle.querySelectorAll(':scope > span').forEach(span => {
@@ -8297,31 +8303,23 @@ function restructureGalleryHeader() {
 
     const refreshBtn         = createRefreshButton();
     const headerDeleteBtn    = createHeaderDeleteButton();
-    const keywordFilterDropdown = createKeywordFilterDropdown();
-    const pageBulkBtn        = createPageBulkSelectButton(); // ★ ページ一括ボタンを追加
-
+    // ★ 修正: toggleKeyFilterBtn を keywordFilterDropdown に変更
+    const keywordFilterDropdown = createKeywordFilterDropdown(); 
+    
     // ドロップダウンのオプションを最新化
     updateKeywordFilterDropdownOptions();
 
-    // 要素を rightGroup に追加
-    [flexContainer, refreshBtn, keywordFilterDropdown, pageBulkBtn, bulkBtn, headerDeleteBtn].forEach(el => {
+    // ★ 修正: 配列内の変数名を keywordFilterDropdown に合わせる
+    [flexContainer, refreshBtn, keywordFilterDropdown, bulkBtn, headerDeleteBtn].forEach(el => {
         if (el && el.parentNode !== rightGroup) rightGroup.appendChild(el);
     });
 
-    // ★ ボタンの順序を強制
-    // 基本順序: refreshBtn -> toggleKeyFilterBtn -> pageBulkBtn -> bulkBtn -> headerDeleteBtn
-    // (pageBulkBtn は _bulkDeleteMode のときのみ表示されるが、DOM順序は維持しておく)
-    if (refreshBtn && toggleKeyFilterBtn && refreshBtn.nextElementSibling !== toggleKeyFilterBtn) {
-        rightGroup.insertBefore(toggleKeyFilterBtn, refreshBtn.nextSibling);
+    // ★ 修正: 順序を強制するロジックも keywordFilterDropdown に合わせる
+    if (refreshBtn && keywordFilterDropdown && refreshBtn.nextElementSibling !== keywordFilterDropdown) {
+        rightGroup.insertBefore(keywordFilterDropdown, refreshBtn.nextSibling);
     }
-    if (toggleKeyFilterBtn && pageBulkBtn && toggleKeyFilterBtn.nextElementSibling !== pageBulkBtn) {
-        rightGroup.insertBefore(pageBulkBtn, toggleKeyFilterBtn.nextSibling);
-    }
-    if (pageBulkBtn && bulkBtn && pageBulkBtn.nextElementSibling !== bulkBtn) {
-        rightGroup.insertBefore(bulkBtn, pageBulkBtn.nextSibling);
-    }
-    if (bulkBtn && headerDeleteBtn && bulkBtn.nextElementSibling !== headerDeleteBtn) {
-        rightGroup.insertBefore(headerDeleteBtn, bulkBtn.nextSibling);
+    if (keywordFilterDropdown && bulkBtn && bulkBtn.previousElementSibling !== keywordFilterDropdown) {
+        rightGroup.insertBefore(bulkBtn, keywordFilterDropdown.nextSibling);
     }
 
     if (flexContainer) {
