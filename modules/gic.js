@@ -15,6 +15,23 @@ console.log('[GIC] モジュールロード開始');
 // ============================================================
 let GIC_SELECTED_KEYWORD_FILTER = 'ALL';
 
+// ============================================================
+// ★ STJEditor 保護フラグ
+//   key ボタン切り替え時に、ギャラリーだけを再描画し、
+//   右側の JSON ツリー (STJEditor) は完全に触らないための機構。
+// ============================================================
+let _gicPreserveStjEditor = false;
+
+function _gicBeginPreserveStjEditor() {
+    _gicPreserveStjEditor = true;
+    console.log('[GIC] 🛡️ STJEditor 保護開始');
+}
+
+function _gicEndPreserveStjEditor() {
+    _gicPreserveStjEditor = false;
+    console.log('[GIC] 🛡️ STJEditor 保護解除');
+}
+
 function _gicKwFilterLabel(value) {
     if (value === 'ALL') return 'ALL';
     if (value === 'NO-KEY') return 'NO-KEY';
@@ -142,7 +159,7 @@ function createKeywordFilterDropdown() {
     }, true);
 
     // リスト項目クリック（委譲）
-    list.addEventListener('click', async (e) => { // ★ async を追加
+    list.addEventListener('click', async (e) => {
         const opt = e.target.closest('.gic-kw-option');
         if (!opt) return;
         e.preventDefault();
@@ -153,33 +170,16 @@ function createKeywordFilterDropdown() {
         labelSpan.textContent = _gicKwFilterLabel(value);
         wrap.dataset.value = value;
         closeList();
-         
-        // ★ フィルター適用：ギャラリーを閉じずに再描画する軽量処理
+        
+        // フィルター適用
         try {
-            console.log(`[GIC] 🔄 キーワードフィルター切り替え: ${GIC_SELECTED_KEYWORD_FILTER}`);
-            
-            // ★ stj_editor.js の自動エクスポートを一時的に抑制
-            if (typeof window.StjAutoExport?.suppress === 'function') {
-                window.StjAutoExport.suppress('dropdownFilterChange');
-            }
-
-            // ★ manualRefreshGallery を使用して、確実に閉じて開き直す
-            //   抑止機構により、PNG エクスポートはスキップされ、高速に再描画されます。
-            await manualRefreshGallery();
-
+            // ★ 新関数: ギャラリーだけを閉じて開き直す（STJEditor は保護）
+            await applyKeywordFilterGalleryOnly();
         } catch (err) {
             console.warn('[GIC] keyword filter change error:', err);
-        } finally {
-            // ★ 抑制を解除し、次回以降の通常操作は許可する
-            if (typeof window.StjAutoExport?.suppressFor === 'function') {
-                window.StjAutoExport.suppressFor(4000); // 4秒間はエクスポートを抑制
-            }
-            if (typeof window.StjAutoExport?.resume === 'function') {
-                window.StjAutoExport.resume('dropdownFilterChange');
-            }
         }
     }, true);
-
+    
     wrap.dataset.value = 'ALL';
     return wrap;
 }
@@ -3268,10 +3268,106 @@ async function clearImageCacheForChar(charName) {
 }
 
 // ============================================================
-// ★ ギャラリー手動リフレッシュ
-//   キャッシュを全クリア → ギャラリーを閉じて再オープン → 状態復元
-//   ユーザーがヘッダーの「🔄 更新」ボタンを押した時のみ実行される。
+// ★ キーワードフィルター切り替え専用: ギャラリーのみ再描画
+//   STJEditor (JSONツリー) は完全に保護し、一切触らない。
 // ============================================================
+async function applyKeywordFilterGalleryOnly() {
+    const charName = getCurrentCharacterName();
+    if (!charName) {
+        console.warn('[GIC] キャラクターが選択されていません');
+        return false;
+    }
+    console.log(`[GIC] 🔄 キーワードフィルター専用リフレッシュ開始: ${charName}`);
+
+    // ★ STJEditor 保護開始
+    _gicBeginPreserveStjEditor();
+
+    try {
+        // ── 1) 画像キャッシュ全クリア ──
+        const n = await clearImageCacheForChar(charName);
+        console.log(`[GIC] 🧹 ${n} 件のキャッシュをクリア`);
+
+        // ── 2) サムネ関連のメモリ状態もクリア ──
+        try {
+            _failedThumbs.clear();
+            _staticFrameCache.clear();
+            _animatedMediaCache.clear();
+        } catch (e) { /* ignore */ }
+
+        // ── 3) ギャラリーを閉じて再オープン ──
+        //   hideGalleryAttachmentsImmediately は STJEditor を閉じない（保護フラグが立っている）
+        closeGalleryProgrammatically();
+
+        // ★ 閉じる処理が確実に完了するのを待つ
+        await wait(600);
+
+        if (typeof window.__gicMarkPendingReopen === 'function') {
+            window.__gicMarkPendingReopen();
+        }
+
+        // ★ 強制オープンフラグを立てて呼び出す
+        openGalleryFromGic(true);
+
+        // ★ 開くまで待つ（最大5秒）
+        const openStart = Date.now();
+        let isOpened = false;
+        while (Date.now() - openStart < 5000) {
+            await wait(150);
+            if (isGalleryOpen() || document.getElementById('gallery')?.classList.contains('gic-page-switching')) {
+                isOpened = true;
+                break;
+            }
+        }
+
+        if (!isOpened) {
+            console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウト。状態を強制リセットして再試行');
+            clearGalleryOpenInFlight();
+            _galleryOpenCache = { value: false, timestamp: 0 };
+            lastGalleryStateForGic = null;
+            if (typeof window.__gicClearPendingReopen === 'function') {
+                window.__gicClearPendingReopen();
+            }
+            openGalleryFromGic(true);
+            await wait(1000);
+        }
+
+        if (typeof window.__gicMarkUserOpened === 'function') {
+            window.__gicMarkUserOpened();
+        }
+        if (typeof window.__gicClearPendingReopen === 'function') {
+            window.__gicClearPendingReopen();
+        }
+
+        await wait(500);
+
+        // ── 4) ページャ・レイアウト再計算 ──
+        _paginationSnapshot = { count: -1, since: 0, stable: false };
+        _lastPagerSignature = '';
+        _galleryTotalPagesCache = 0;
+        applyPageNumbers();
+        applyGalleryLayout();
+
+        // ── 5) バックグラウンド先読み ──
+        preloadGalleryImagesInBackground().catch(() => {});
+
+        console.log(`[GIC] ✅ キーワードフィルター専用リフレッシュ完了 (STJEditor 保護維持)`);
+        return true;
+    } catch (err) {
+        console.warn('[GIC] applyKeywordFilterGalleryOnly error:', err);
+        return false;
+    } finally {
+        // ★ 直後の自動エクスポートも防ぐため、数秒間の猶予を設けてから保護解除
+        if (typeof window.StjAutoExport?.suppressFor === 'function') {
+            window.StjAutoExport.suppressFor(4000);
+        }
+        if (typeof window.StjAutoExport?.resume === 'function') {
+            window.StjAutoExport.resume('applyKeywordFilterGalleryOnly');
+        }
+        // ★ STJEditor 保護解除
+        _gicEndPreserveStjEditor();
+    }
+}
+
 async function manualRefreshGallery() {
     const charName = getCurrentCharacterName();
     if (!charName) {
@@ -8932,6 +9028,11 @@ function applyGalleryLayout() {
 }
 
 function scheduleSTJEditorReopen() {
+    // ★ STJEditor 保護フラグが立っている場合は、再オープンを完全にスキップ
+    if (_gicPreserveStjEditor) {
+        console.log('[GIC] 🛡️ STJEditor 保護中のため scheduleSTJEditorReopen を早期リターン');
+        return;
+    }
     if (_stjReopenScheduled) return;
     _stjReopenScheduled = true;
 
@@ -8979,19 +9080,14 @@ function syncGalleryButtonVisibility() {
     if (galleryOpen === lastGalleryStateForGic) return;
     const wasOpen = lastGalleryStateForGic === true;
     lastGalleryStateForGic = galleryOpen;
-
     if (_galleryOpenInFlight) clearGalleryOpenInFlight();
-
     if (galleryOpen) dedupeGalleryElements();
-
     const btn = document.getElementById(GALLERY_BUTTON_ID);
     if (btn) {
         if (galleryOpen) {
             btn.style.setProperty('display', 'none', 'important');
         } else {
             btn.style.removeProperty('display');
-            // ★ display 解除直後は getBoundingClientRect が古い値を返す場合があるため
-            //   次フレーム+αで再配置する
             requestAnimationFrame(() => {
                 try { positionGalleryButton(); } catch (e) { /* ignore */ }
             });
@@ -9000,32 +9096,37 @@ function syncGalleryButtonVisibility() {
             }, 50);
         }
     }
-
     if (galleryOpen) {
         applyGalleryLayout();
-
         const charName = getCurrentCharacterName();
         if (charName) {
             warmupImageMemoryCacheForChar(charName).catch(() => {});
         }
-
         setTimeout(() => {
             if (!isGalleryOpen()) return;
             setupGalleryVideoThumbs().catch(e => console.warn('[GIC] video thumbs setup error:', e));
             preloadGalleryImagesInBackground().catch(e => console.warn('[GIC] preload error:', e));
         }, 100);
-
-        if (warmupState !== 'running') {
-            scheduleSTJEditorReopen();
+        // ★ STJEditor 保護フラグが立っている場合は、再オープンをスキップ
+        if (!_gicPreserveStjEditor) {
+            if (warmupState !== 'running') {
+                scheduleSTJEditorReopen();
+            }
+        } else {
+            console.log('[GIC] 🛡️ STJEditor 保護中のため scheduleSTJEditorReopen をスキップ');
         }
     } else {
         const previewsAll = getAllPreviews();
         if (previewsAll.length > 0) return;
-
         resetGalleryHeightCache();
         closeAllPreviews();
-        if (wasOpen && window.STJEditor?.isOpen?.()) {
-            try { window.STJEditor.close({ fromGallery: true, force: true }); } catch (e) { /* ignore */ }
+        // ★ STJEditor 保護フラグが立っている場合は、JSONツリーを閉じない
+        if (!_gicPreserveStjEditor) {
+            if (wasOpen && window.STJEditor?.isOpen?.()) {
+                try { window.STJEditor.close({ fromGallery: true, force: true }); } catch (e) { /* ignore */ }
+            }
+        } else {
+            console.log('[GIC] 🛡️ STJEditor 保護中のため close をスキップ (syncGallery)');
         }
     }
 }
@@ -9111,19 +9212,15 @@ function openGalleryFromGic(force = false) {
 
 function hideGalleryAttachmentsImmediately(reason = '') {
     if (reason) console.log(`[GIC] 🚪 付属UIを即座に非表示 (${reason})`);
-
-    // ★ ギャラリー本体も display: none で強制クローズ（closeGalleryProgrammatically の実効性担保）
+    // ★ ギャラリー本体も display: none で強制クローズ
     const g = document.getElementById('gallery');
     if (g) {
         g.style.setProperty('display', 'none', 'important');
         g.style.setProperty('visibility', 'hidden', 'important');
     }
-    
     window.__gicPendingPreview = null;
-
     const pager = document.querySelector('.gic-pagination-pager');
     if (pager) { pager.remove(); _lastPagerSignature = ''; }
-
     const previews = getAllPreviews();
     for (const el of previews) {
         el.style.setProperty('display', 'none', 'important');
@@ -9133,7 +9230,6 @@ function hideGalleryAttachmentsImmediately(reason = '') {
     }
     currentPreviewEl = null;
     hideStatusMessage();
-
     if (_bulkDeleteMode) {
         document.body.classList.remove('gic-bulk-delete-mode');
         _bulkDeleteMode = false;
@@ -9141,7 +9237,6 @@ function hideGalleryAttachmentsImmediately(reason = '') {
     }
     const floatingBtn = document.getElementById('gic-floating-bulk-exit');
     if (floatingBtn) floatingBtn.remove();
-
     for (const sel of GALLERY_WINDOW_SELECTORS) {
         const elements = document.querySelectorAll(sel);
         for (const el of elements) {
@@ -9149,34 +9244,20 @@ function hideGalleryAttachmentsImmediately(reason = '') {
             if (galleryBaseWidthCache.has(el)) galleryBaseWidthCache.delete(el);
         }
     }
-
     _paginationSnapshot = { count: -1, since: 0, stable: false };
     _paginationWindowStart = 0;
     _paginationWindowManual = false;
     _galleryTotalPagesCache = 0;
-
-    if (window.STJEditor?.isOpen?.()) {
-        try { window.STJEditor.close({ fromGallery: true, force: true }); } catch (e) { /* ignore */ }
+    // ★ STJEditor 保護フラグが立っている場合は、JSONツリーを閉じない
+    if (!_gicPreserveStjEditor) {
+        if (window.STJEditor?.isOpen?.()) {
+            try { window.STJEditor.close({ fromGallery: true, force: true }); } catch (e) { /* ignore */ }
+        }
+    } else {
+        console.log('[GIC] 🛡️ STJEditor 保護中のため close をスキップ');
     }
-
     lastGalleryStateForGic = null;
     _galleryOpenCache = { value: false, timestamp: 0 };
-    
-    // ★ メモリ圧迫防止: ギャラリークローズ時に、一時キャッシュの Blob URL を積極的に解放する
-    try {
-        // 動画サムネイルキャッシュの解放
-        for (const [key, url] of _thumbUrlCache.entries()) {
-            try { URL.revokeObjectURL(url); } catch (e) {}
-        }
-        _thumbUrlCache.clear();
-        
-        // 失敗記録もリセット（次回開いた時に新鮮な状態で取得するため）
-        _failedThumbs.clear();
-        
-        console.log('[GIC] 🧹 ギャラリークローズに伴い一時メモリキャッシュを解放しました');
-    } catch (e) {
-        console.warn('[GIC] メモリキャッシュ解放中にエラー:', e);
-    }
 }
 
 function installGalleryCloseInterceptor() {
