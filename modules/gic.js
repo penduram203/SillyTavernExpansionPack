@@ -14,7 +14,13 @@ let GIC_SELECTED_KEYWORD_FILTER = 'ALL';
 
 function createKeywordFilterDropdown() {
     let select = document.getElementById('gic-keyword-filter-dropdown');
-    if (select) return select;
+    if (select) {
+        // ★ 既存の要素が見つかった場合でも、スタイルを強制的に上書きして幅を広げる
+        select.style.setProperty('min-width', '150px', 'important');
+        select.style.setProperty('max-width', '250px', 'important');
+        select.style.setProperty('width', 'auto', 'important');
+        return select;
+    }
     
     select = document.createElement('select');
     select.id = 'gic-keyword-filter-dropdown';
@@ -22,8 +28,11 @@ function createKeywordFilterDropdown() {
     select.title = 'キーワードでギャラリーをフィルター';
     
     const S = window.S || ((px) => px);
-    select.style.setProperty('min-width', S(100) + 'px', 'important');
-    select.style.setProperty('max-width', S(250) + 'px', 'important');
+    // ★ 横幅を明示的に指定（120pxなどの制限を上書き）
+    select.style.setProperty('min-width', '150px', 'important');
+    select.style.setProperty('max-width', '250px', 'important');
+    select.style.setProperty('width', 'auto', 'important');
+    
     select.style.setProperty('height', S(28) + 'px', 'important');
     select.style.setProperty('padding', `0 ${S(6)}px`, 'important');
     select.style.setProperty('margin', '0', 'important');
