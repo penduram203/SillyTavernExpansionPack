@@ -1078,7 +1078,7 @@ import('./sound_effects.js').catch(err => {
         }
 
         if (!result.ok) {
-            console.debug(LOG, `updateBattleUI: result not ok (${result.reason}) → 前回状態を維持`);
+            //console.debug(LOG, `updateBattleUI: result not ok (${result.reason}) → 前回状態を維持`);
             if (shouldShowBattleStartButton()) {
                 addBattleStartButton();
             } else {
