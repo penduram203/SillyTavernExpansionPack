@@ -7504,12 +7504,14 @@ function updateBulkDeleteButton() {
             refreshBtn.style.setProperty('pointer-events', 'auto', 'important');
         }
     }
-    
+
     // ★ keywordFilterDropdown の表示制御
     if (keywordFilterDropdown) {
         if (_bulkDeleteMode) {
             keywordFilterDropdown.style.setProperty('display', 'none', 'important');
             keywordFilterDropdown.style.setProperty('pointer-events', 'none', 'important');
+            keywordFilterDropdown.style.setProperty('min-width', '10px', 'important');
+            keywordFilterDropdown.style.setProperty('max-width', '120px', 'important');
         } else {
             keywordFilterDropdown.style.setProperty('display', 'inline-flex', 'important');
             keywordFilterDropdown.style.setProperty('pointer-events', 'auto', 'important');
