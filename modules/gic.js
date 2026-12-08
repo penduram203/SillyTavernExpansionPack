@@ -41,8 +41,8 @@ function _gicCollectKeywords() {
 }
 
 // ============================================================
-// ★ キーワードフィルターをギャラリー再起動なしに適用
-//    nanogallery2 の setItems API でデータソースを再設定する
+// ★ ギャラリーを閉じずにキーワードフィルターを即座に適用
+//   nanogallery2 の setItems API を使用してデータソースのみを置き換える
 // ============================================================
 async function applyKeywordFilterWithoutReopen() {
     const gallery = document.getElementById('gallery');
@@ -52,9 +52,10 @@ async function applyKeywordFilterWithoutReopen() {
     if (!charName) return;
     
     try {
-        // ── 1) /api/images/list を再fetch ──
-        //    インターセプタ（installImgThumbListFilter）が
-        //    GIC_SELECTED_KEYWORD_FILTER に基づいてファイルを除外する
+        console.log(`[GIC] 🔄 ギャラリーを閉じずにフィルター適用開始: ${GIC_SELECTED_KEYWORD_FILTER}`);
+        
+        // 1. /api/images/list を再取得
+        //    (installImgThumbListFilter インターセプタが GIC_SELECTED_KEYWORD_FILTER に基づいて除外を行う)
         const origFetch = window.__gicOriginalFetch || window.fetch;
         const resp = await origFetch.call(window, '/api/images/list', {
             method: 'POST',
@@ -68,14 +69,14 @@ async function applyKeywordFilterWithoutReopen() {
         const files = await resp.json();
         if (!Array.isArray(files)) return;
         
-        console.log(`[GIC] 🔄 フィルター適用: ${files.length} 件を取得`);
+        console.log(`[GIC] 📥 フィルター適用後: ${files.length} 件を取得`);
         
-        // ── 2) nanogallery2 用アイテムリスト構築 ──
+        // 2. nanogallery2 用のアイテム配列を構築
         const items = files.map(f => {
             const thumbUrl = `/user/images/${encodeURIComponent(charName)}/${encodeURIComponent(f)}`;
             let srcUrl = thumbUrl;
             
-            // サムネイル名 → 元ファイル名に変換
+            // サムネイル名の場合は元ファイル名を解決して src に設定
             if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
                 const orig = resolveOriginalFileName(f);
                 if (orig) {
@@ -90,38 +91,40 @@ async function applyKeywordFilterWithoutReopen() {
             };
         });
         
-        // ── 3) nanogallery2 の setItems API で再設定 ──
+        // 3. nanogallery2 の setItems API でデータソースを置き換え
         if (typeof window.$ !== 'undefined' && window.$.fn?.nanogallery2) {
             try {
+                // 現在のページを1ページ目にリセットしてから setItems を実行
+                window.$('#gallery').nanogallery2('displayPage', 1);
                 window.$('#gallery').nanogallery2('setItems', items);
                 console.log(`[GIC] ✅ nanogallery2 setItems 成功: ${items.length} 件`);
             } catch (e) {
-                console.warn('[GIC] setItems 失敗:', e);
-                // フォールバック: destroy → 再初期化
+                console.warn('[GIC] ⚠️ setItems 失敗, destroy → 再初期化 にフォールバック:', e);
                 try {
                     window.$('#gallery').nanogallery2('destroy');
                 } catch (e2) { /* ignore */ }
                 
-                // 再初期化（最小限のオプション）
+                // 再初期化
+                const S = window.S || ((px) => px);
                 window.$('#gallery').nanogallery2({
                     items: items,
-                    thumbnailWidth: Math.floor((window.S || ((px) => px))(480 + 88) / 3) + 'px',
-                    thumbnailHeight: (window.S || ((px) => px))(180),
+                    thumbnailWidth: Math.floor(S(480 + 88) / 3) + 'px',
+                    thumbnailHeight: S(180),
                     galleryMaxRows: 4,
                 });
-                console.log('[GIC] 🔄 nanogallery2 destroy → 再初期化 完了');
+                console.log('[GIC] 🔄 nanogallery2 再初期化 完了');
             }
         } else {
-            console.warn('[GIC] nanogallery2 API が利用できません');
+            console.warn('[GIC] ⚠️ nanogallery2 API が利用できません');
             return;
         }
         
-        // ── 4) ページネーション再計算 ──
+        // 4. ページネーション状態をリセットして再計算を強制
         _paginationSnapshot = { count: -1, since: 0, stable: false };
         _lastPagerSignature = '';
         _galleryTotalPagesCache = 0;
         
-        // ── 5) レイアウト再適用 ──
+        // 5. レイアウトとバッジの再適用を少し遅らせて実行
         setTimeout(() => {
             applyPageNumbers();
             applyGalleryLayout();
@@ -129,8 +132,8 @@ async function applyKeywordFilterWithoutReopen() {
         }, 200);
         
     } catch (err) {
-        console.warn('[GIC] フィルター適用エラー:', err);
-        // 最終フォールバック: ギャラリー再起動
+        console.warn('[GIC] ❌ フィルター適用エラー:', err);
+        // 万が一失敗した場合のみ、従来のギャラリー再起動処理にフォールバック
         await manualRefreshGallery();
     }
 }
@@ -237,7 +240,7 @@ function createKeywordFilterDropdown() {
     }, true);
 
     // リスト項目クリック（委譲）
-    list.addEventListener('click', async (e) => { // ★ async を追加
+    list.addEventListener('click', async (e) => {
         const opt = e.target.closest('.gic-kw-option');
         if (!opt) return;
         e.preventDefault();
@@ -248,10 +251,11 @@ function createKeywordFilterDropdown() {
         labelSpan.textContent = _gicKwFilterLabel(value);
         wrap.dataset.value = value;
         closeList();
-        // フィルター適用（軽量）
+        
+        // フィルター適用
         try {
-            // manualRefreshGallery() を呼び出して、APIレベルでのフィルタリング結果を反映させる
-            await manualRefreshGallery();
+            // ★ ギャラリーを閉じずに即座に切り替え
+            await applyKeywordFilterWithoutReopen();
         } catch (err) {
             console.warn('[GIC] keyword filter change error:', err);
         }
