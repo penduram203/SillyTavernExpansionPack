@@ -99,7 +99,7 @@ async function _gicLoadWorldInfoEntriesForFilter() {
             if (resp.ok) {
                 const data = await resp.json();
                 if (data && data.entries && Object.keys(data.entries).length > 0) {
-                    console.log(`[GIC] ✅ ロアブック直接取得成功: "${worldName}" (${Object.keys(data.entries).length} 件)`);
+                    //console.log(`[GIC] ✅ ロアブック直接取得成功: "${worldName}" (${Object.keys(data.entries).length} 件)`);
                     return data.entries;
                 }
             }
@@ -427,7 +427,7 @@ async function updateKeywordFilterDropdownOptions() {
         finalKeywords = Array.from(candidateKeywords)
             .filter(kw => validKeywords.has(kw))
             .sort();
-        console.log(`[GIC] 📋 ドロップダウン更新: 候補=${candidateKeywords.size}件, 有効=${validKeywords.size}件, 表示=${finalKeywords.length}件`);
+        //console.log(`[GIC] 📋 ドロップダウン更新: 候補=${candidateKeywords.size}件, 有効=${validKeywords.size}件, 表示=${finalKeywords.length}件`);
     } else {
         finalKeywords = Array.from(candidateKeywords).sort();
         console.warn('[GIC] ⚠️ ロアブック取得失敗。全ての候補を表示します（残骸が残る可能性あり）。');
