@@ -130,6 +130,20 @@ function createKeywordFilterDropdown() {
         wrap.dataset.open = '0';
     };
     const openList = () => {
+        // ★ ドロップダウンを開く前に残骸データをクリーンアップ
+        try {
+            const charName = document.getElementById('stj_char_name_display')?.textContent?.trim() || 
+                            detectCharacterNameFromDOM();
+            if (charName && typeof reconcileOrphanedKeywordImages === 'function') {
+                reconcileOrphanedKeywordImages(charName, { 
+                    reloadForm: false, 
+                    saveImmediate: true 
+                });
+            }
+        } catch (e) {
+            console.warn('[GIC] reconcileOrphanedKeywordImages error:', e);
+        }
+        
         updateKeywordFilterDropdownOptions();
         const rect = box.getBoundingClientRect();
         list.style.setProperty('left', Math.round(rect.left) + 'px', 'important');
