@@ -585,6 +585,196 @@
 
         return keywords;
     }
+
+// ============================================================
+// ★ 残骸キーワードの完全削除（ロアブックを権威ソースとして照合）
+//   image_display_extension / image_display_bag_state / extensionSettings
+//   の3箇所から、ロアブックに存在しないキーワードを物理削除する。
+// ============================================================
+async function purgeOrphanedKeywordsCompletely(charName) {
+    const targetCharName =
+        charName ||
+        document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+        detectCharacterNameFromDOM() ||
+        '';
+    if (!targetCharName) {
+        console.warn('[STJ Editor] ❌ purgeOrphanedKeywordsCompletely: charName が解決できません');
+        return { ok: false, reason: 'no_char' };
+    }
+
+    // 1. ワールド名を解決
+    const worldName = getCharacterWorldInfoName();
+    if (!worldName) {
+        console.warn('[STJ Editor] ❌ purgeOrphanedKeywordsCompletely: worldName が解決できません');
+        return { ok: false, reason: 'no_world' };
+    }
+
+    // 2. ロアブックから「実際に存在するキーワード」の集合を構築
+    const validKeywords = new Set();
+    try {
+        if (typeof window.LorebookExpansion?.clearWorldInfoEntriesCache === 'function') {
+            window.LorebookExpansion.clearWorldInfoEntriesCache(worldName);
+        }
+    } catch (e) { /* ignore */ }
+
+    let entries = null;
+    try {
+        entries = await loadWorldInfoEntries(worldName);
+    } catch (e) {
+        console.warn('[STJ Editor] purgeOrphanedKeywordsCompletely: ロアブック取得失敗', e);
+    }
+
+    if (entries && typeof entries === 'object') {
+        const list = Array.isArray(entries) ? entries : Object.values(entries);
+        for (const entry of list) {
+            if (!entry || typeof entry !== 'object') continue;
+            // comment を登録
+            const comment = String(entry.comment || '').trim();
+            if (comment && !isCommonRuleName(comment)) {
+                validKeywords.add(comment);
+            }
+            // keys / key を登録
+            const keys = getEntryKeys(entry);
+            for (const k of keys) {
+                const trimmed = String(k || '').trim();
+                if (trimmed) validKeywords.add(trimmed);
+            }
+        }
+    }
+
+    console.log(`[STJ Editor] 🔍 purgeOrphanedKeywordsCompletely: ロアブック "${worldName}" に有効キーワード ${validKeywords.size} 件を検出`);
+
+    const ctx = getSTContext();
+    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+    if (!char || char.name !== targetCharName) {
+        return { ok: false, reason: 'char_mismatch' };
+    }
+
+    let totalRemoved = 0;
+    const removedKeys = [];
+
+    // 3. image_display_extension から残骸を削除
+    try {
+        const ext = char.data?.extensions?.image_display_extension;
+        if (ext && typeof ext === 'object') {
+            const protectedKeys = new Set(['default', 'thumbnail']);
+            const keysToDelete = [];
+            for (const key of Object.keys(ext)) {
+                if (protectedKeys.has(key)) continue;
+                const trimmedKey = String(key).trim();
+                if (!trimmedKey) { keysToDelete.push(key); continue; }
+                // カンマ区切りキーにも対応
+                const keyParts = trimmedKey.split(',').map(s => s.trim()).filter(Boolean);
+                const isStillValid = keyParts.some(part => validKeywords.has(part));
+                if (!isStillValid) {
+                    keysToDelete.push(key);
+                }
+            }
+            for (const key of keysToDelete) {
+                delete ext[key];
+                removedKeys.push(key);
+                totalRemoved++;
+            }
+            if (keysToDelete.length > 0) {
+                char.data.extensions.image_display_extension = ext;
+                try {
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension(
+                            'image_display_extension', ext, { immediate: true }
+                        );
+                    }
+                } catch (e) { /* ignore */ }
+            }
+        }
+    } catch (e) {
+        console.warn('[STJ Editor] purgeOrphanedKeywordsCompletely: image_display_extension クリーンアップエラー', e);
+    }
+
+    // 4. image_display_bag_state から残骸を削除
+    try {
+        const bagState = char.data?.extensions?.image_display_bag_state;
+        if (bagState && typeof bagState === 'object') {
+            const bagKeysToDelete = [];
+            for (const bagKey of Object.keys(bagState)) {
+                if (!bagKey.startsWith('kw::')) continue;
+                const kw = bagKey.slice('kw::'.length);
+                if (!validKeywords.has(kw)) {
+                    bagKeysToDelete.push(bagKey);
+                }
+            }
+            for (const bagKey of bagKeysToDelete) {
+                delete bagState[bagKey];
+                totalRemoved++;
+            }
+            if (bagKeysToDelete.length > 0) {
+                try {
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension(
+                            'image_display_bag_state', bagState, { immediate: true }
+                        );
+                    }
+                } catch (e) { /* ignore */ }
+            }
+        }
+    } catch (e) {
+        console.warn('[STJ Editor] purgeOrphanedKeywordsCompletely: bag_state クリーンアップエラー', e);
+    }
+
+    // 5. extensionSettings.stj_editor[charName].keywords から残骸を削除
+    try {
+        const stjSettings = getExtensionSettings();
+        const charData = stjSettings?.[targetCharName];
+        if (charData && Array.isArray(charData.keywords)) {
+            const filtered = charData.keywords.filter(item => {
+                const kw = String(item?.keyword || '').trim();
+                if (!kw) return false;
+                const parts = kw.split(',').map(s => s.trim()).filter(Boolean);
+                return parts.some(part => validKeywords.has(part));
+            });
+            if (filtered.length !== charData.keywords.length) {
+                charData.keywords = filtered;
+                try { persistSettings(); } catch (e) { /* ignore */ }
+                totalRemoved += (charData.keywords.length - filtered.length);
+            }
+        }
+    } catch (e) {
+        console.warn('[STJ Editor] purgeOrphanedKeywordsCompletely: stjSettings クリーンアップエラー', e);
+    }
+
+    // 6. キャラクター本体を保存（F5後も残骸が戻らないように）
+    if (totalRemoved > 0) {
+        try {
+            if (typeof window.saveCharacterDebounced === 'function') {
+                window.saveCharacterDebounced();
+            } else if (typeof ctx?.saveCharacterDebounced === 'function') {
+                ctx.saveCharacterDebounced();
+            }
+        } catch (e) { /* ignore */ }
+
+        // イベント発火でギャラリー側にも通知
+        try {
+            window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                detail: { charName: targetCharName, imageMap: char.data?.extensions?.image_display_extension || {} }
+            }));
+        } catch (e) { /* ignore */ }
+
+        console.log(
+            `[STJ Editor] 🧹 purgeOrphanedKeywordsCompletely 完了: ${totalRemoved} 件の残骸キーワードを物理削除`,
+            removedKeys
+        );
+    } else {
+        console.log('[STJ Editor] ✅ purgeOrphanedKeywordsCompletely: 残骸キーワードは検出されませんでした');
+    }
+
+    return {
+        ok: true,
+        charName: targetCharName,
+        worldName,
+        validKeywordCount: validKeywords.size,
+        removedCount: totalRemoved,
+        removedKeys,
+    };
+}
     
     function reconcileOrphanedKeywordImages(charName, options = {}) {
         const { reloadForm = false, saveImmediate = true } = options;
@@ -10035,7 +10225,18 @@ if (addBtn) {
                     return { detachedKeys: [], detachedFiles: [] };
                 }
             },
-
+            // ★ 新規: 残骸キーワードの完全削除
+            purgeOrphanedKeywordsCompletely: async function (targetCharName) {
+                try {
+                    if (typeof purgeOrphanedKeywordsCompletely === 'function') {
+                        return await purgeOrphanedKeywordsCompletely(targetCharName);
+                    }
+                    return { ok: false, reason: 'no_function' };
+                } catch (error) {
+                    console.warn('[STJ Editor] purgeOrphanedKeywordsCompletely error:', error);
+                    return { ok: false, error: String(error) };
+                }
+            },
             restoreAllKeys: async function () {
                 const charName = detectCharacterNameFromDOM();
                 if (!charName) return { ok: false, message: 'no charName' };
