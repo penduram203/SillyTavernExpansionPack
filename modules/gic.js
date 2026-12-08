@@ -8,48 +8,152 @@ import { getContext } from '../../../../extensions.js';
 console.log('[GIC] モジュールロード開始');
 
 // ============================================================
-// ★ キーワードフィルター ドロップダウン
+// ★ キーワードフィルター カスタムドロップダウン
+//   ネイティブselectをやめ、divベースで自作する。
+//   - ボックス幅は120px固定、開いたリスト幅は250px（独立制御）
+//   - オプション再構築はキーワード数が変わった時のみ（点滅防止）
 // ============================================================
 let GIC_SELECTED_KEYWORD_FILTER = 'ALL';
 
-function createKeywordFilterDropdown() {
-    let select = document.getElementById('gic-keyword-filter-dropdown');
-    if (select) {
-        // ★ 既存の要素が見つかった場合でも、スタイルを強制的に上書きして幅を広げる
-        select.style.setProperty('min-width', '150px', 'important');
-        select.style.setProperty('max-width', '250px', 'important');
-        select.style.setProperty('width', 'auto', 'important');
-        return select;
+function _gicKwFilterLabel(value) {
+    if (value === 'ALL') return 'ALL';
+    if (value === 'NO-KEY') return 'NO-KEY';
+    if (value.startsWith('KEY:')) {
+        const kw = value.slice(4);
+        return kw.length > 10 ? kw.substring(0, 9) + '…' : kw;
     }
-    
-    select = document.createElement('select');
-    select.id = 'gic-keyword-filter-dropdown';
-    select.className = 'text_pole gic-keyword-filter-dropdown';
-    select.title = 'キーワードでギャラリーをフィルター';
-    
+    return value;
+}
+
+function _gicCollectKeywords() {
+    const keywords = new Set();
+    try {
+        const ctx = getContext();
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        const ext = char?.data?.extensions?.image_display_extension;
+        if (ext && typeof ext === 'object') {
+            for (const key of Object.keys(ext)) {
+                if (key !== 'default' && key !== 'thumbnail') keywords.add(key);
+            }
+        }
+    } catch (e) { /* ignore */ }
+    return Array.from(keywords).sort();
+}
+
+function createKeywordFilterDropdown() {
+    let wrap = document.getElementById('gic-keyword-filter-dropdown');
+    if (wrap) return wrap;
+
     const S = window.S || ((px) => px);
-    // ★ 横幅を明示的に指定（120pxなどの制限を上書き）
-    select.style.setProperty('min-width', '150px', 'important');
-    select.style.setProperty('max-width', '250px', 'important');
-    select.style.setProperty('width', 'auto', 'important');
-    
-    select.style.setProperty('height', S(28) + 'px', 'important');
-    select.style.setProperty('padding', `0 ${S(6)}px`, 'important');
-    select.style.setProperty('margin', '0', 'important');
-    select.style.setProperty('flex', '0 1 auto', 'important');
-    select.style.setProperty('display', 'inline-flex', 'important');
-    select.style.setProperty('align-items', 'center', 'important');
-    select.style.setProperty('font-size', S(12) + 'px', 'important');
-    select.style.setProperty('border-radius', S(4) + 'px', 'important');
-    select.style.setProperty('cursor', 'pointer', 'important');
-    select.style.setProperty('box-sizing', 'border-box', 'important');
-    select.style.setProperty('background-color', '#2c5282', 'important');
-    select.style.setProperty('color', '#ffffff', 'important');
-    select.style.setProperty('border', '1px solid #63b3ed', 'important');
-    
-    select.addEventListener('change', async (e) => {
-        GIC_SELECTED_KEYWORD_FILTER = e.target.value;
-        e.target.blur();
+    wrap = document.createElement('div');
+    wrap.id = 'gic-keyword-filter-dropdown';
+    wrap.className = 'gic-keyword-filter-dropdown';
+    wrap.style.setProperty('position', 'relative', 'important');
+    wrap.style.setProperty('min-width', S(120) + 'px', 'important');
+    wrap.style.setProperty('max-width', S(120) + 'px', 'important');
+    wrap.style.setProperty('width', S(120) + 'px', 'important');
+    wrap.style.setProperty('height', S(28) + 'px', 'important');
+    wrap.style.setProperty('flex', '0 0 auto', 'important');
+    wrap.style.setProperty('margin', '0', 'important');
+    wrap.style.setProperty('box-sizing', 'border-box', 'important');
+
+    // ── 閉じた状態の表示ボックス ──
+    const box = document.createElement('div');
+    box.className = 'gic-kw-box';
+    box.style.setProperty('display', 'flex', 'important');
+    box.style.setProperty('align-items', 'center', 'important');
+    box.style.setProperty('justify-content', 'space-between', 'important');
+    box.style.setProperty('height', '100%', 'important');
+    box.style.setProperty('padding', `0 ${S(6)}px`, 'important');
+    box.style.setProperty('font-size', S(12) + 'px', 'important');
+    box.style.setProperty('border-radius', S(4) + 'px', 'important');
+    box.style.setProperty('cursor', 'pointer', 'important');
+    box.style.setProperty('background-color', '#2c5282', 'important');
+    box.style.setProperty('color', '#ffffff', 'important');
+    box.style.setProperty('border', '1px solid #63b3ed', 'important');
+    box.style.setProperty('box-sizing', 'border-box', 'important');
+    box.style.setProperty('white-space', 'nowrap', 'important');
+    box.style.setProperty('overflow', 'hidden', 'important');
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'gic-kw-label';
+    labelSpan.style.setProperty('overflow', 'hidden', 'important');
+    labelSpan.style.setProperty('text-overflow', 'ellipsis', 'important');
+    labelSpan.textContent = 'ALL';
+
+    const arrow = document.createElement('span');
+    arrow.textContent = '▼';
+    arrow.style.setProperty('margin-left', S(4) + 'px', 'important');
+    arrow.style.setProperty('flex', '0 0 auto', 'important');
+
+    box.appendChild(labelSpan);
+    box.appendChild(arrow);
+    wrap.appendChild(box);
+
+    // ── 開いたときのリスト本体（body直下に出してクリップ回避）──
+    const list = document.createElement('div');
+    list.className = 'gic-kw-list';
+    list.style.setProperty('position', 'fixed', 'important');
+    list.style.setProperty('z-index', '2147483647', 'important');
+    list.style.setProperty('display', 'none', 'important');
+    list.style.setProperty('width', S(250) + 'px', 'important'); // ★ リスト幅はここ（独立）
+    list.style.setProperty('max-height', '60vh', 'important');
+    list.style.setProperty('overflow-y', 'auto', 'important');
+    list.style.setProperty('background-color', '#1a2740', 'important');
+    list.style.setProperty('border', '1px solid #63b3ed', 'important');
+    list.style.setProperty('border-radius', S(4) + 'px', 'important');
+    list.style.setProperty('box-shadow', '0 4px 16px rgba(0,0,0,0.6)', 'important');
+    list.style.setProperty('box-sizing', 'border-box', 'important');
+    document.body.appendChild(list);
+    wrap._gicList = list;
+    wrap._gicLabel = labelSpan;
+
+    const closeList = () => {
+        list.style.setProperty('display', 'none', 'important');
+        wrap.dataset.open = '0';
+    };
+    const openList = () => {
+        updateKeywordFilterDropdownOptions();
+        const rect = box.getBoundingClientRect();
+        list.style.setProperty('left', Math.round(rect.left) + 'px', 'important');
+        list.style.setProperty('top', Math.round(rect.bottom + 2) + 'px', 'important');
+        // 画面右にはみ出す場合は左寄せ
+        const listW = S(250);
+        if (rect.left + listW > window.innerWidth - 8) {
+            list.style.setProperty('left', Math.round(window.innerWidth - 8 - listW) + 'px', 'important');
+        }
+        list.style.setProperty('display', 'block', 'important');
+        wrap.dataset.open = '1';
+    };
+
+    box.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (wrap.dataset.open === '1') closeList();
+        else openList();
+    }, true);
+
+    // 外側クリックで閉じる
+    document.addEventListener('click', (e) => {
+        if (wrap.dataset.open !== '1') return;
+        if (wrap.contains(e.target) || list.contains(e.target)) return;
+        closeList();
+    }, true);
+
+    // リスト項目クリック（委譲）
+    list.addEventListener('click', (e) => {
+        const opt = e.target.closest('.gic-kw-option');
+        if (!opt) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        const value = opt.dataset.value;
+        GIC_SELECTED_KEYWORD_FILTER = value;
+        labelSpan.textContent = _gicKwFilterLabel(value);
+        wrap.dataset.value = value;
+        closeList();
+        // フィルター適用（軽量）
         try {
             _paginationSnapshot = { count: -1, since: 0, stable: false };
             _lastPagerSignature = '';
@@ -60,67 +164,62 @@ function createKeywordFilterDropdown() {
         } catch (err) {
             console.warn('[GIC] keyword filter change error:', err);
         }
-    });
-    
-    return select;
+    }, true);
+
+    wrap.dataset.value = 'ALL';
+    return wrap;
 }
 
 function updateKeywordFilterDropdownOptions() {
-    const select = document.getElementById('gic-keyword-filter-dropdown');
-    if (!select) return;
-    
-    const currentVal = select.value || 'ALL';
-    
-    const ctx = getContext();
-    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-    const ext = char?.data?.extensions?.image_display_extension;
-    let keywordCount = 0;
-    if (ext && typeof ext === 'object') {
-        for (const key of Object.keys(ext)) {
-            if (key !== 'default' && key !== 'thumbnail') keywordCount++;
-        }
-    }
-    
-    // オプション数が変わっていない場合は再構築をスキップ（点滅防止）
-    if (select.options.length === keywordCount + 2) {
-        return;
+    const wrap = document.getElementById('gic-keyword-filter-dropdown');
+    if (!wrap || !wrap._gicList) return;
+    const list = wrap._gicList;
+
+    const keywords = _gicCollectKeywords();
+    // ★ キーワード数が変わらなければ再構築しない（点滅防止）
+    const sig = keywords.length + '|' + keywords.join('\u0001');
+    if (list.dataset.gicSig === sig) return;
+    list.dataset.gicSig = sig;
+
+    const S = window.S || ((px) => px);
+    list.innerHTML = '';
+
+    const makeOption = (value, text) => {
+        const opt = document.createElement('div');
+        opt.className = 'gic-kw-option';
+        opt.dataset.value = value;
+        opt.textContent = text;
+        opt.style.setProperty('padding', `${S(6)}px ${S(10)}px`, 'important');
+        opt.style.setProperty('font-size', S(13) + 'px', 'important');
+        opt.style.setProperty('color', '#ffffff', 'important');
+        opt.style.setProperty('cursor', 'pointer', 'important');
+        opt.style.setProperty('white-space', 'normal', 'important'); // ★ 折り返して全文表示
+        opt.style.setProperty('word-break', 'break-word', 'important');
+        opt.style.setProperty('border-bottom', '1px solid rgba(255,255,255,0.1)', 'important');
+        opt.addEventListener('mouseenter', () => {
+            opt.style.setProperty('background-color', '#2c5282', 'important');
+        });
+        opt.addEventListener('mouseleave', () => {
+            opt.style.removeProperty('background-color');
+        });
+        return opt;
+    };
+
+    list.appendChild(makeOption('ALL', 'ALL'));
+    list.appendChild(makeOption('NO-KEY', 'NO-KEY'));
+    for (const kw of keywords) {
+        list.appendChild(makeOption('KEY:' + kw, kw)); // ★ 全文表示（省略しない）
     }
 
-    select.innerHTML = '';
-    
-    const optAll = document.createElement('option');
-    optAll.value = 'ALL';
-    optAll.textContent = 'ALL';
-    select.appendChild(optAll);
-    
-    const optNoKey = document.createElement('option');
-    optNoKey.value = 'NO-KEY';
-    optNoKey.textContent = 'NO-KEY';
-    select.appendChild(optNoKey);
-    
-    const keywords = new Set();
-    if (ext && typeof ext === 'object') {
-        for (const key of Object.keys(ext)) {
-            if (key !== 'default' && key !== 'thumbnail') {
-                keywords.add(key);
-            }
+    // 選択状態の復元
+    const cur = wrap.dataset.value || 'ALL';
+    if (cur !== 'ALL' && cur !== 'NO-KEY' && cur.startsWith('KEY:')) {
+        const kw = cur.slice(4);
+        if (!keywords.includes(kw)) {
+            wrap.dataset.value = 'ALL';
+            GIC_SELECTED_KEYWORD_FILTER = 'ALL';
+            if (wrap._gicLabel) wrap._gicLabel.textContent = 'ALL';
         }
-    }
-    
-    const sortedKeywords = Array.from(keywords).sort();
-    for (const kw of sortedKeywords) {
-        const opt = document.createElement('option');
-        opt.value = `KEY:${kw}`;
-        opt.textContent = kw.length > 15 ? kw.substring(0, 12) + '...' : kw;
-        select.appendChild(opt);
-    }
-    
-    if (Array.from(select.options).some(o => o.value === currentVal)) {
-        select.value = currentVal;
-        GIC_SELECTED_KEYWORD_FILTER = currentVal;
-    } else {
-        select.value = 'ALL';
-        GIC_SELECTED_KEYWORD_FILTER = 'ALL';
     }
 }
 
