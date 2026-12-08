@@ -10539,73 +10539,46 @@ function exposeGicApi() {
     console.log('[GIC] ✅ window.GicApi を公開しました');
 }
 
-    // ============================================================
-    // ★ nanogallery2 遅延読み込みパッチ
-    //   全件データをキャッシュし、表示に必要なページ分（12件）だけを
-    //   itemsLoad コールバック経由で渡すことで、初期描画負荷を激減させる。
-    // ============================================================
-    let _gicFilteredItemsCache = [];
-    
-    (function patchNanogallery2ForLazyLoad() {
-        if (window.__gicNG2LazyPatched) return;
-        if (typeof window.$ === 'undefined' || !window.$.fn || typeof window.$.fn.nanogallery2 !== 'function') {
-            setTimeout(patchNanogallery2ForLazyLoad, 500);
-            return;
-        }
-        window.__gicNG2LazyPatched = true;
-        
-        const orig = window.$.fn.nanogallery2;
-        window.$.fn.nanogallery2 = function(options) {
-            try {
-                if (options && typeof options === 'object' && !Array.isArray(options)) {
-                    // ★ 遅延読み込み設定を強制
-                    options.thumbnailLazyLoad = true;
-                    options.thumbnailDisplayInterval = 30; // 描画負荷を分散させる間隔(ms)
-                    
-                    // ★ items 配列が渡された場合、遅延読み込みモードに切り替え
-                    if (Array.isArray(options.items)) {
-                        // 1. 全件データをグローバルキャッシュに保存
-                        _gicFilteredItemsCache = options.items;
-                        
-                        // 2. nanogallery2 に「総件数」だけを伝え、実際の items は空にする
-                        options.itemsCount = _gicFilteredItemsCache.length;
-                        options.items = []; 
-                        
-                        // 3. ページ切り替え時に呼ばれるコールバックを定義
-                        options.itemsLoad = function(pageNumber, itemsPerPage, callback) {
-                            const start = (pageNumber - 1) * itemsPerPage;
-                            const end = start + itemsPerPage;
-                            // キャッシュから該当ページの12件分だけを切り出して返す
-                            const pageItems = _gicFilteredItemsCache.slice(start, end);
-                            
-                            // nanogallery2 は { items: [...] } 形式を期待する
-                            callback({ items: pageItems });
-                        };
-                        
-                        // 4. 1ページあたりの表示数を 12 (3列 × 4行) に固定
-                        options.itemsPerPage = 12;
-                    }
-                    
-                    // ★ コンテナ幅とサムネイルサイズの強制設定（既存ロジック）
-                    const S = window.S || ((px) => px);
-                    const TARGET_W = S(480 + 88); // 568px
-                    const containerEl = this[0];
-                    if (containerEl) {
-                        try {
-                            containerEl.style.setProperty('width', TARGET_W + 'px', 'important');
-                            containerEl.style.setProperty('max-width', TARGET_W + 'px', 'important');
-                            containerEl.style.setProperty('min-width', TARGET_W + 'px', 'important');
-                        } catch (e) { /* ignore */ }
-                    }
-                    options.thumbnailWidth = Math.floor(TARGET_W / 3) + 'px';
-                    options.thumbnailHeight = S(180);
+// ============================================================
+// ★ nanogallery2 の galleryMaxRows を 4 に強制
+//   ★ コンテナ幅を 568px に固定し、thumbnailWidth = 189px (568/3) で
+//     3列 × 4行 = 12アイテム/ページを強制
+// ============================================================
+(function patchNanogallery2For3Cols4Rows() {
+    if (window.__gicNG2Patched) return;
+    if (typeof window.$ === 'undefined' || !window.$.fn || typeof window.$.fn.nanogallery2 !== 'function') {
+        setTimeout(patchNanogallery2For3Cols4Rows, 500);
+        return;
+    }
+    window.__gicNG2Patched = true;
+    const orig = window.$.fn.nanogallery2;
+    window.$.fn.nanogallery2 = function(options) {
+        try {
+            if (options && typeof options === 'object' && !Array.isArray(options)) {
+                const S = window.S || ((px) => px);
+                const TARGET_W = S(480 + 88); // GALLERY_WINDOW_WIDTH_EXTRA (88)
+                const containerEl = this[0];
+                if (containerEl) {
+                    try {
+                        containerEl.style.setProperty('width', TARGET_W + 'px', 'important');
+                        containerEl.style.setProperty('max-width', TARGET_W + 'px', 'important');
+                        containerEl.style.setProperty('min-width', TARGET_W + 'px', 'important');
+                    } catch (e) { /* ignore */ }
+                }
+                if (typeof options.galleryMaxRows === 'number' && options.galleryMaxRows > 4) {
+                    console.log('[GIC] 🎯 galleryMaxRows:', options.galleryMaxRows, '→ 4');
                     options.galleryMaxRows = 4;
                 }
-            } catch (e) { /* ignore */ }
-            return orig.apply(this, arguments);
-        };
-        console.log('[GIC] ✅ nanogallery2 遅延読み込みパッチ適用 (itemsLoad + 12件/ページ)');
-    })();
+                const thumbnailW = Math.floor(TARGET_W / 3);
+                console.log('[GIC] 🎯 3列強制: container=' + TARGET_W + 'px, thumbnailWidth=' + thumbnailW + 'px');
+                options.thumbnailWidth = thumbnailW + 'px';
+                options.thumbnailHeight = S(180);
+            }
+        } catch (e) { /* ignore */ }
+        return orig.apply(this, arguments);
+    };
+    console.log('[GIC] ✅ nanogallery2 patch installed (3列 × 4行 = 12アイテム/ページ強制)');
+})();
 
 // ============================================================
 // ★ #dragGallery 幅を 760px に事前固定（4列分）
