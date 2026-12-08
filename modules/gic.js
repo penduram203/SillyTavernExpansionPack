@@ -547,9 +547,7 @@ function getImageNegativePrompt(charName, fileName) {
             if (!Array.isArray(data)) return resp;
  
             // ============================================================
-            // ★ キーワードフィルター適用（nanogallery2に渡す前に除外）
-            //   これにより、nanogallery2は「表示対象の画像数」で正しく
-            //   ページネーションを計算し、自然なページ送りが実現する。
+            // ★ キーワードフィルター適用のための事前準備（ループの外）
             // ============================================================
             let filterExcluded = 0;
             let registeredFiles = null;
@@ -557,30 +555,22 @@ function getImageNegativePrompt(charName, fileName) {
             const currentFilter = (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined') ? GIC_SELECTED_KEYWORD_FILTER : 'ALL';
             
             if (currentFilter !== 'ALL') {
-                let checkName = f;
-                if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
-                    const orig = resolveOriginalFileName(f);
-                    if (orig) checkName = orig;
-                }
-                const cleanCheckName = checkName.split('/').pop().split('?')[0];
-                
-                let shouldExclude = false;
-                if (currentFilter === 'NO-KEY') {
-                    if (registeredFiles.has(cleanCheckName)) {
-                        shouldExclude = true;
+                try {
+                    const reverseMap = buildKeywordReverseMap();
+                    if (currentFilter === 'NO-KEY') {
+                        // キーワード登録済みのファイル名セット
+                        registeredFiles = new Set(reverseMap.keys());
+                    } else if (currentFilter.startsWith('KEY:')) {
+                        // 特定のキーワードに登録されているファイル名セット
+                        const targetKw = currentFilter.slice(4);
+                        keywordMatchedFiles = new Set();
+                        for (const [fileName, kw] of reverseMap.entries()) {
+                            if (kw === targetKw) {
+                                keywordMatchedFiles.add(fileName);
+                            }
+                        }
                     }
-                } else if (currentFilter.startsWith('KEY:')) {
-                    const targetKw = currentFilter.slice(4);
-                    const allowedFiles = keywordToFiles.get(targetKw) || new Set();
-                    if (!allowedFiles.has(cleanCheckName)) {
-                        shouldExclude = true;
-                    }
-                }
-            
-                if (shouldExclude) {
-                    filterExcluded++;
-                    continue;
-                }
+                } catch (e) { /* ignore */ }
             }
 
             const set = new Set(data.filter(f => typeof f === 'string'));
@@ -589,10 +579,14 @@ function getImageNegativePrompt(charName, fileName) {
             let duplicateKept = 0;
             const filtered = [];
             const usedThumbs = new Set();
+            
+            // ============================================================
+            // ★ メインのフィルタリングループ
+            // ============================================================
             for (const f of data) {
                 if (typeof f !== 'string') { filtered.push(f); continue; }
 
-                // ★ nanogallery2に渡す前に、対象外ファイルを除外
+                // ★ nanogallery2に渡す前に、対象外ファイルを除外 (ループ内)
                 if (currentFilter !== 'ALL') {
                     let checkName = f;
                     // サムネイル名や動画サムネイル名は元ファイル名に戻して照合
@@ -617,7 +611,7 @@ function getImageNegativePrompt(charName, fileName) {
 
                     if (shouldExclude) {
                         filterExcluded++;
-                        continue;
+                        continue; // ★ ここは for ループの内側なので正常に動作します
                     }
                 }
 
@@ -649,6 +643,7 @@ function getImageNegativePrompt(charName, fileName) {
                 }
                 filtered.push(f);
             }
+            
             // ★ nanogallery2 に返す前にサムネを事前生成（fire-and-forget）
             try {
                 let charName = null;
@@ -664,6 +659,7 @@ function getImageNegativePrompt(charName, fileName) {
                     }
                 }
             } catch (e) { /* ignore */ }
+            
             if (replaced === 0 && removed === 0 && duplicateKept === 0 && filterExcluded === 0) return resp;
             console.debug(
                 `[GIC] 🚫 /api/images/list: 入力=${data.length}, ` +
