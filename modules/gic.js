@@ -6,20 +6,7 @@ import { eventSource, event_types, saveChat, printMessages, getRequestHeaders } 
 import { getContext } from '../../../../extensions.js';
 
 console.log('[GIC] モジュールロード開始');
-
-// ============================================================
-// ★ キーワードフィルター カスタムドロップダウン
-//   ネイティブselectをやめ、divベースで自作する。
-//   - ボックス幅は120px固定、開いたリスト幅は250px（独立制御）
-//   - オプション再構築はキーワード数が変わった時のみ（点滅防止）
-// ============================================================
 let GIC_SELECTED_KEYWORD_FILTER = 'ALL';
-
-// ============================================================
-// ★ STJEditor 保護フラグ
-//   key ボタン切り替え時に、ギャラリーだけを再描画し、
-//   右側の JSON ツリー (STJEditor) は完全に触らないための機構。
-// ============================================================
 let _gicPreserveStjEditor = false;
 
 function _gicBeginPreserveStjEditor() {
