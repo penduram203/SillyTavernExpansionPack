@@ -245,8 +245,8 @@ function createKeywordFilterDropdown() {
         // ★ ドロップダウンを開く前に、ロアブックを権威ソースとして残骸を完全削除
         await purgeOrphanedKeywordsBeforeDropdown();
         
-        // 削除後にドロップダウンのオプションを再構築（クリーンな状態で表示）
-        updateKeywordFilterDropdownOptions();
+        // ★ async 関数になったため await で待機
+        await updateKeywordFilterDropdownOptions();
         
         const rect = box.getBoundingClientRect();
         list.style.setProperty('left', Math.round(rect.left) + 'px', 'important');
@@ -288,14 +288,22 @@ function createKeywordFilterDropdown() {
         wrap.dataset.value = value;
         closeList();
         
-        // フィルター適用（軽量）
+        // ★ フィルター適用: ギャラリーのみを再起動（STJEditor は保護）
         try {
-            _paginationSnapshot = { count: -1, since: 0, stable: false };
-            _lastPagerSignature = '';
-            _galleryTotalPagesCache = 0;
-            applyPageNumbers();
-            applyGalleryLayout();
-            scanAndSyncVideoBadges();
+            console.log(`[GIC] 🔄 キーワードフィルター切り替え: ${GIC_SELECTED_KEYWORD_FILTER}`);
+            // ★ applyKeywordFilterGalleryOnly を呼び出して、ギャラリーのみを再起動
+            if (typeof applyKeywordFilterGalleryOnly === 'function') {
+                await applyKeywordFilterGalleryOnly();
+            } else {
+                console.warn('[GIC] ⚠️ applyKeywordFilterGalleryOnly 関数が見つかりません');
+                // フォールバック: 従来の軽量処理
+                _paginationSnapshot = { count: -1, since: 0, stable: false };
+                _lastPagerSignature = '';
+                _galleryTotalPagesCache = 0;
+                applyPageNumbers();
+                applyGalleryLayout();
+                scanAndSyncVideoBadges();
+            }
         } catch (err) {
             console.warn('[GIC] keyword filter change error:', err);
         }
@@ -305,7 +313,7 @@ function createKeywordFilterDropdown() {
     return wrap;
 }
 
-function updateKeywordFilterDropdownOptions() {
+async function updateKeywordFilterDropdownOptions() {
     const wrap = document.getElementById('gic-keyword-filter-dropdown');
     if (!wrap || !wrap._gicList) return;
     const list = wrap._gicList;
@@ -325,7 +333,7 @@ function updateKeywordFilterDropdownOptions() {
         }
     } catch (e) { /* ignore */ }
 
-    // 2. ロアブックの実際のエントリから有効なキーワードを取得（権威ソース）
+    // 2. loadWorldInfoEntries を直接使って最新のロアブックエントリを取得
     const validKeywords = new Set();
     let lorebookLoadSuccess = false;
     try {
@@ -333,11 +341,8 @@ function updateKeywordFilterDropdownOptions() {
             ? getCharacterWorldInfoName() 
             : (window.LorebookExpansion?.getChoicesWorldName?.() || window.LorebookExpansion?.getCurrentWorldName?.());
         
-        if (worldName) {
-            // ST本体のキャッシュ（window.world_info）を参照して最新状態を取得
-            const entries = window.world_info?.[worldName]?.entries || 
-                            (typeof getSTContext === 'function' ? getSTContext()?.world_info?.[worldName]?.entries : null);
-            
+        if (worldName && typeof loadWorldInfoEntries === 'function') {
+            const entries = await loadWorldInfoEntries(worldName);
             if (entries && typeof entries === 'object') {
                 lorebookLoadSuccess = true;
                 const entryList = Array.isArray(entries) ? entries : Object.values(entries);
@@ -346,7 +351,6 @@ function updateKeywordFilterDropdownOptions() {
                     const comment = String(entry.comment || '').trim();
                     if (comment) validKeywords.add(comment);
                     
-                    // keys / key を登録
                     const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
                     for (const k of keys) {
                         const trimmed = String(k || '').trim();
@@ -355,11 +359,11 @@ function updateKeywordFilterDropdownOptions() {
                 }
             }
         }
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+        console.warn('[GIC] ロアブックエントリ取得エラー:', e);
+    }
 
     // 3. フィルタリングロジック
-    //    - ロアブック取得成功時: 両方に存在するキーワードのみ
-    //    - ロアブック取得失敗時: image_display_extension のキーワードをそのまま使用
     let finalKeywords;
     if (lorebookLoadSuccess && validKeywords.size > 0) {
         finalKeywords = Array.from(candidateKeywords)
@@ -369,7 +373,7 @@ function updateKeywordFilterDropdownOptions() {
     } else {
         // ロアブック取得失敗時は安全のため全ての候補を表示
         finalKeywords = Array.from(candidateKeywords).sort();
-        console.warn('[GIC] ⚠️ ロアブック取得失敗または有効キーワード0件。全ての候補を表示します。');
+        console.warn('[GIC] ⚠️ ロアブック取得失敗。全ての候補を表示します。');
     }
 
     // 4. キーワード数が変わらなければ再構築しない（点滅防止）
@@ -3449,10 +3453,6 @@ async function clearImageCacheForChar(charName) {
     }
 }
 
-// ============================================================
-// ★ キーワードフィルター切り替え専用: ギャラリーのみ再描画
-//   STJEditor (JSONツリー) は完全に保護し、一切触らない。
-// ============================================================
 async function applyKeywordFilterGalleryOnly() {
     const charName = getCurrentCharacterName();
     if (!charName) {
@@ -3462,7 +3462,9 @@ async function applyKeywordFilterGalleryOnly() {
     console.log(`[GIC] 🔄 キーワードフィルター専用リフレッシュ開始: ${charName}`);
 
     // ★ STJEditor 保護開始
-    _gicBeginPreserveStjEditor();
+    if (typeof _gicBeginPreserveStjEditor === 'function') {
+        _gicBeginPreserveStjEditor();
+    }
 
     try {
         // ── 1) 画像キャッシュ全クリア ──
@@ -3477,7 +3479,6 @@ async function applyKeywordFilterGalleryOnly() {
         } catch (e) { /* ignore */ }
 
         // ── 3) ギャラリーを閉じて再オープン ──
-        //   hideGalleryAttachmentsImmediately は STJEditor を閉じない（保護フラグが立っている）
         closeGalleryProgrammatically();
 
         // ★ 閉じる処理が確実に完了するのを待つ
@@ -3546,7 +3547,9 @@ async function applyKeywordFilterGalleryOnly() {
             window.StjAutoExport.resume('applyKeywordFilterGalleryOnly');
         }
         // ★ STJEditor 保護解除
-        _gicEndPreserveStjEditor();
+        if (typeof _gicEndPreserveStjEditor === 'function') {
+            _gicEndPreserveStjEditor();
+        }
     }
 }
 
