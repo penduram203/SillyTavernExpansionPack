@@ -7515,6 +7515,8 @@ function updateBulkDeleteButton() {
         } else {
             keywordFilterDropdown.style.setProperty('display', 'inline-flex', 'important');
             keywordFilterDropdown.style.setProperty('pointer-events', 'auto', 'important');
+            keywordFilterDropdown.style.setProperty('min-width', '10px', 'important');
+            keywordFilterDropdown.style.setProperty('max-width', '120px', 'important');
         }
     }
 
