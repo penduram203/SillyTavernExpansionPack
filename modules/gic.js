@@ -96,7 +96,7 @@ function createKeywordFilterDropdown() {
     list.style.setProperty('position', 'fixed', 'important');
     list.style.setProperty('z-index', '2147483647', 'important');
     list.style.setProperty('display', 'none', 'important');
-    list.style.setProperty('width', S(250) + 'px', 'important'); // ★ リスト幅はここ（独立）
+    list.style.setProperty('width', S(350) + 'px', 'important'); // ★ リスト幅はここ（独立）
     list.style.setProperty('max-height', '60vh', 'important');
     list.style.setProperty('overflow-y', 'auto', 'important');
     list.style.setProperty('background-color', '#1a2740', 'important');
