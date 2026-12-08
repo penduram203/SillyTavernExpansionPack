@@ -8561,33 +8561,36 @@ function enforceGalleryGridLayout() {
             return false;
         }
         
-        // ★ キーワードフィルター適用
-        let isHiddenByFilter = false;
-        if (GIC_SELECTED_KEYWORD_FILTER !== 'ALL' && title) {
-            const orig = resolveOriginalFileName(title) || title;
-            const cleanCheckName = orig.split('/').pop().split('?')[0];
+        // ★ キーワードフィルター適用（GIC_SELECTED_KEYWORD_FILTER が 'ALL' 以外の場合）
+        if (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined' && GIC_SELECTED_KEYWORD_FILTER !== 'ALL' && title) {
+            let checkName = title;
+            if (title.endsWith('_thum.png') || title.endsWith('_img_thum.png')) {
+                const orig = resolveOriginalFileName(title);
+                if (orig) checkName = orig;
+            }
+            const cleanCheckName = checkName.split('/').pop().split('?')[0];
+            
             const reverseMap = buildKeywordReverseMap();
             const fileKw = reverseMap.get(cleanCheckName) || reverseMap.get(title);
             
+            let shouldExclude = false;
             if (GIC_SELECTED_KEYWORD_FILTER === 'NO-KEY') {
-                if (fileKw) {
-                    isHiddenByFilter = true;
-                }
+                // NO-KEY: キーワード登録済みは除外
+                if (fileKw) shouldExclude = true;
             } else if (GIC_SELECTED_KEYWORD_FILTER.startsWith('KEY:')) {
+                // KEY:xxx: 指定キーワードに登録されていないものは除外
                 const targetKw = GIC_SELECTED_KEYWORD_FILTER.slice(4);
-                if (fileKw !== targetKw) {
-                    isHiddenByFilter = true;
-                }
+                if (fileKw !== targetKw) shouldExclude = true;
+            }
+            
+            if (shouldExclude) {
+                thumb.dataset.gicHiddenByKeyword = '1';
+                thumb.style.setProperty('display', 'none', 'important');
+                return false;
             }
         }
         
-        if (isHiddenByFilter) {
-            thumb.dataset.gicHiddenByKeyword = '1';
-            thumb.style.setProperty('display', 'none', 'important');
-            return false;
-        }
-        
-        // フィルター条件から外れた（表示すべき）場合はフラグをクリア
+        // ★ フィルター条件から外れた（表示すべき）場合はフラグをクリア
         if (thumb.dataset.gicHiddenByKeyword === '1') {
             thumb.style.removeProperty('display');
             delete thumb.dataset.gicHiddenByKeyword;
@@ -8810,21 +8813,30 @@ async function handlePageSwitchAsync() {
             const visibleThumbs = allThumbs.filter(thumb => {
                 const title = (thumb.getAttribute('title') || '').trim();
                 if (title.endsWith('_thum_img_thum.png')) return false;
+                
                 // ★ キーワードフィルター適用
-                if (GIC_SELECTED_KEYWORD_FILTER !== 'ALL' && title) {
-                    const orig = resolveOriginalFileName(title) || title;
-                    const cleanCheckName = orig.split('/').pop().split('?')[0];
+                if (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined' && GIC_SELECTED_KEYWORD_FILTER !== 'ALL' && title) {
+                    let checkName = title;
+                    if (title.endsWith('_thum.png') || title.endsWith('_img_thum.png')) {
+                        const orig = resolveOriginalFileName(title);
+                        if (orig) checkName = orig;
+                    }
+                    const cleanCheckName = checkName.split('/').pop().split('?')[0];
+                    
                     const reverseMap = buildKeywordReverseMap();
                     const fileKw = reverseMap.get(cleanCheckName) || reverseMap.get(title);
                     
+                    let shouldExclude = false;
                     if (GIC_SELECTED_KEYWORD_FILTER === 'NO-KEY') {
-                        if (fileKw) return false;
+                        if (fileKw) shouldExclude = true;
                     } else if (GIC_SELECTED_KEYWORD_FILTER.startsWith('KEY:')) {
                         const targetKw = GIC_SELECTED_KEYWORD_FILTER.slice(4);
-                        if (fileKw !== targetKw) return false;
+                        if (fileKw !== targetKw) shouldExclude = true;
                     }
+                    
+                    if (shouldExclude) return false;
                 }
-                
+
                 const cs = window.getComputedStyle(thumb);
                 if (cs.display === 'none') return false;
                 if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
