@@ -7402,6 +7402,50 @@ function toggleBulkSelection(itemEl, evt) {
     updateBulkDeleteBanner();
 }
 
+
+
+function togglePageBulkSelection() {
+    const gallery = document.getElementById('gallery');
+    if (!gallery) return;
+    
+    // 現在のページに表示されているサムネイルを取得
+    // gicOffscreen !== '1' かつ display !== 'none' のもの
+    const visibleThumbs = Array.from(gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item')).filter(thumb => {
+        if (thumb.dataset.gicOffscreen === '1') return false;
+        const cs = window.getComputedStyle(thumb);
+        if (cs.display === 'none') return false;
+        if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
+        return true;
+    });
+    
+    if (visibleThumbs.length === 0) return;
+    
+    // 全てが既に選択されているかチェック
+    const allSelected = visibleThumbs.every(thumb => _bulkDeleteSelected.has(thumb));
+    
+    if (allSelected) {
+        // 選択解除
+        visibleThumbs.forEach(thumb => {
+            if (_bulkDeleteSelected.has(thumb)) {
+                _bulkDeleteSelected.delete(thumb);
+                thumb.classList.remove('gic-bulk-selected');
+            }
+        });
+    } else {
+        // 選択
+        visibleThumbs.forEach(thumb => {
+            if (!_bulkDeleteSelected.has(thumb)) {
+                const path = extractImagePathFromItem(thumb);
+                _bulkDeleteSelected.set(thumb, path);
+                thumb.classList.add('gic-bulk-selected');
+            }
+        });
+    }
+    
+    updateBulkDeleteButton();
+    updateBulkDeleteBanner();
+}
+
 function updateHeaderDeleteButtonState() {
     const btn = document.getElementById('gic-header-delete-button');
     if (!btn) return;
@@ -7551,84 +7595,6 @@ function createPageBulkSelectButton() {
         togglePageBulkSelection();
     });
     return btn;
-}
-
-function togglePageBulkSelection() {
-    const gallery = document.getElementById('gallery');
-    if (!gallery) return;
-    
-    const visibleThumbs = Array.from(gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item')).filter(thumb => {
-        if (thumb.dataset.gicOffscreen === '1') return false;
-        const cs = window.getComputedStyle(thumb);
-        if (cs.display === 'none') return false;
-        if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
-        return true;
-    });
-    
-    if (visibleThumbs.length === 0) return;
-    
-    const allSelected = visibleThumbs.every(thumb => _bulkDeleteSelected.has(thumb));
-    
-    if (allSelected) {
-        visibleThumbs.forEach(thumb => {
-            if (_bulkDeleteSelected.has(thumb)) {
-                _bulkDeleteSelected.delete(thumb);
-                thumb.classList.remove('gic-bulk-selected');
-            }
-        });
-    } else {
-        visibleThumbs.forEach(thumb => {
-            if (!_bulkDeleteSelected.has(thumb)) {
-                const path = extractImagePathFromItem(thumb);
-                _bulkDeleteSelected.set(thumb, path);
-                thumb.classList.add('gic-bulk-selected');
-            }
-        });
-    }
-    
-    updateBulkDeleteButton();
-    updateBulkDeleteBanner();
-}
-function togglePageBulkSelection() {
-    const gallery = document.getElementById('gallery');
-    if (!gallery) return;
-    
-    // 現在のページに表示されているサムネイルを取得
-    // gicOffscreen !== '1' かつ display !== 'none' のもの
-    const visibleThumbs = Array.from(gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item')).filter(thumb => {
-        if (thumb.dataset.gicOffscreen === '1') return false;
-        const cs = window.getComputedStyle(thumb);
-        if (cs.display === 'none') return false;
-        if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
-        return true;
-    });
-    
-    if (visibleThumbs.length === 0) return;
-    
-    // 全てが既に選択されているかチェック
-    const allSelected = visibleThumbs.every(thumb => _bulkDeleteSelected.has(thumb));
-    
-    if (allSelected) {
-        // 選択解除
-        visibleThumbs.forEach(thumb => {
-            if (_bulkDeleteSelected.has(thumb)) {
-                _bulkDeleteSelected.delete(thumb);
-                thumb.classList.remove('gic-bulk-selected');
-            }
-        });
-    } else {
-        // 選択
-        visibleThumbs.forEach(thumb => {
-            if (!_bulkDeleteSelected.has(thumb)) {
-                const path = extractImagePathFromItem(thumb);
-                _bulkDeleteSelected.set(thumb, path);
-                thumb.classList.add('gic-bulk-selected');
-            }
-        });
-    }
-    
-    updateBulkDeleteButton();
-    updateBulkDeleteBanner();
 }
 
 function createBulkDeleteButton() {
