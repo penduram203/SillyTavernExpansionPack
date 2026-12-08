@@ -23,7 +23,7 @@ function createKeywordFilterDropdown() {
     
     const S = window.S || ((px) => px);
     select.style.setProperty('min-width', S(100) + 'px', 'important');
-    select.style.setProperty('max-width', S(180) + 'px', 'important');
+    select.style.setProperty('max-width', S(250) + 'px', 'important');
     select.style.setProperty('height', S(28) + 'px', 'important');
     select.style.setProperty('padding', `0 ${S(6)}px`, 'important');
     select.style.setProperty('margin', '0', 'important');
