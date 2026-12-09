@@ -5008,49 +5008,6 @@ async function cleanupOrphanThumbs() {
 }
 
 // ============================================================
-// ★ 既存の _img_thum.png をディスクから自動削除
-//    ※ 現在は保存する方針のため呼び出さない
-// ============================================================
-async function cleanupExistingImgThumbs() {
-    const charName = getCurrentCharacterName();
-    if (!charName) return;
-
-    try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return;
-
-        const files = await resp.json();
-        if (!Array.isArray(files)) return;
-
-        const thumbs = files.filter(f =>
-            typeof f === 'string' && f.endsWith('_img_thum.png')
-        );
-        if (thumbs.length === 0) return;
-
-        console.log(`[GIC] 🧹 既存の _img_thum.png ${thumbs.length}件を削除します`);
-
-        for (const t of thumbs) {
-            try {
-                await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${t}` })
-                });
-            } catch (e) { /* ignore */ }
-        }
-
-        console.log(`[GIC] ✅ _img_thum.png の自動削除完了`);
-    } catch (e) {
-        console.warn('[GIC] _img_thum.png 自動削除でエラー:', e);
-    }
-}
-
-// ============================================================
 // ★ ギャラリーサムネイルの個別ドラッグ
 // ============================================================
 function setupGalleryDragToJson() {
@@ -5494,48 +5451,9 @@ const PROMPT_OVERLAY_CLASS = 'gic-prompt-overlay';
 const PROMPT_PANEL_CLASS = 'gic-prompt-panel';
 const PROMPT_COPY_BTN_CLASS = 'gic-prompt-copy';
 
-function showCopyToast(message) {
-    try {
-        if (typeof window.toastr !== 'undefined' && typeof window.toastr.success === 'function') {
-            window.toastr.success(message, '', {
-                timeOut: 2000,
-                positionClass: 'toast-top-center',
-            });
-            return;
-        }
-    } catch (e) { /* ignore */ }
-
-    const toast = document.createElement('div');
-    toast.textContent = message;
-    Object.assign(toast.style, {
-        position: 'fixed',
-        top: '80px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        padding: '10px 20px',
-        backgroundColor: '#48bb78',
-        color: '#ffffff',
-        fontSize: '14px',
-        fontWeight: 'bold',
-        fontFamily: 'sans-serif',
-        borderRadius: '6px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-        zIndex: '2147483647',
-        pointerEvents: 'none',
-        transition: 'opacity 0.3s ease',
-        opacity: '1',
-    });
-    document.body.appendChild(toast);
-    setTimeout(() => {
-        toast.style.opacity = '0';
-        setTimeout(() => toast.remove(), 350);
-    }, 2000);
-}
-
 // ============================================================
 // ★ 画面下部に大きく表示するトースト
 //   登録解除メッセージなど、ユーザーに確実に気づいてほしい通知用。
-//   画面上部中央の showCopyToast とは別に、下部に大きな文字で表示する。
 // ============================================================
 function showBottomToast(message, options = {}) {
     const { durationMs = 2500, type = 'success' } = options;
@@ -5587,28 +5505,6 @@ function showBottomToast(message, options = {}) {
         toast.style.transform = 'translateX(-50%) translateY(20px)';
         setTimeout(() => toast.remove(), 350);
     }, durationMs);
-}
-
-async function copyPromptToClipboard(text) {
-    if (!text) return false;
-    try {
-        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            await navigator.clipboard.writeText(text);
-            return true;
-        }
-    } catch (e) { /* fallback */ }
-    try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        return true;
-    } catch (e) {
-        return false;
-    }
 }
 
 function createPromptOverlay(container) {
@@ -6350,17 +6246,6 @@ function applyReusePromptToModal(overlay, promptText, negPromptText, width = 0, 
     const h = Number(height || overlay?.dataset?.gicResHeight || 0);
     const resApplied = (w > 0 && h > 0 && resField) ? writeField(resField, `${w}x${h}`) : false;
 
-    if (typeof showCopyToast === 'function') {
-        if (pApplied && resApplied) {
-            showCopyToast(`プロンプトと解像度 (${w}×${h}) を再利用しました`);
-        } else if (resApplied) {
-            showCopyToast(`解像度 (${w}×${h}) を再利用しました`);
-        } else if (pApplied) {
-            showCopyToast('解像度不一致、プロンプトのみ再利用しました');
-        } else {
-            showCopyToast('現在の template 欄が見つかりませんでした');
-        }
-    }
 }
 
 function getKeywordForImage(charName, fileName) {
@@ -10631,7 +10516,6 @@ function exposeGicApi() {
         generateImageThumbnailBlob,
         imageFileToThumbName,
         isImageThumbName,
-        cleanupExistingImgThumbs,
         cleanupInvalidImgThumbs,
         cleanupOrphanThumbs,
         resolveOriginalFileName,
