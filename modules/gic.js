@@ -3575,6 +3575,61 @@ async function clearImageCacheForChar(charName) {
     }
 }
 
+async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
+    closeGalleryProgrammatically();
+
+    await waitForCondition(
+        () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
+        { timeoutMs: 1200, intervalMs: 80 }
+    );
+
+    if (typeof window.__gicMarkPendingReopen === 'function') {
+        window.__gicMarkPendingReopen();
+    }
+
+    openGalleryFromGic(true);
+
+    let isOpened = await waitForCondition(
+        () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+        { timeoutMs, intervalMs: 100 }
+    );
+
+    if (!isOpened) {
+        console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウト。状態をリセットして再試行します');
+        clearGalleryOpenInFlight();
+        _galleryOpenCache = { value: false, timestamp: 0 };
+        lastGalleryStateForGic = null;
+        if (typeof window.__gicClearPendingReopen === 'function') {
+            window.__gicClearPendingReopen();
+        }
+        openGalleryFromGic(true);
+        isOpened = await waitForCondition(
+            () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+            { timeoutMs: 2500, intervalMs: 100 }
+        );
+    }
+
+    if (typeof window.__gicMarkUserOpened === 'function') {
+        window.__gicMarkUserOpened();
+    }
+    if (typeof window.__gicClearPendingReopen === 'function') {
+        window.__gicClearPendingReopen();
+    }
+
+    await waitForCondition(
+        () => {
+            const g = document.getElementById('gallery');
+            if (!g) return false;
+            return g.querySelectorAll(
+                '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
+            ).length > 0;
+        },
+        { timeoutMs: 1500, intervalMs: 100 }
+    );
+
+    return isOpened;
+}
+
 async function applyKeywordFilterGalleryOnly() {
     const charName = getCurrentCharacterName();
     if (!charName) {
@@ -3583,92 +3638,43 @@ async function applyKeywordFilterGalleryOnly() {
     }
     console.log(`[GIC] 🔄 キーワードフィルター専用リフレッシュ開始: ${charName}`);
 
-    // ★ STJEditor 保護開始
     if (typeof _gicBeginPreserveStjEditor === 'function') {
         _gicBeginPreserveStjEditor();
     }
+    window.StjAutoExport?.suppress?.('applyKeywordFilterGalleryOnly');
 
     try {
-        // ── 1) 画像キャッシュ全クリア ──
         const n = await clearImageCacheForChar(charName);
         console.log(`[GIC] 🧹 ${n} 件のキャッシュをクリア`);
 
-        // ── 2) サムネ関連のメモリ状態もクリア ──
         try {
             _failedThumbs.clear();
             _staticFrameCache.clear();
             _animatedMediaCache.clear();
         } catch (e) { /* ignore */ }
 
-        // ── 3) ギャラリーを閉じて再オープン ──
-        closeGalleryProgrammatically();
+        await reopenGalleryAndWait(charName);
 
-        // ★ 閉じる処理が確実に完了するのを待つ
-        await wait(600);
-
-        if (typeof window.__gicMarkPendingReopen === 'function') {
-            window.__gicMarkPendingReopen();
-        }
-
-        // ★ 強制オープンフラグを立てて呼び出す
-        openGalleryFromGic(true);
-
-        // ★ 開くまで待つ（最大5秒）
-        const openStart = Date.now();
-        let isOpened = false;
-        while (Date.now() - openStart < 5000) {
-            await wait(150);
-            if (isGalleryOpen() || document.getElementById('gallery')?.classList.contains('gic-page-switching')) {
-                isOpened = true;
-                break;
-            }
-        }
-
-        if (!isOpened) {
-            console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウト。状態を強制リセットして再試行');
-            clearGalleryOpenInFlight();
-            _galleryOpenCache = { value: false, timestamp: 0 };
-            lastGalleryStateForGic = null;
-            if (typeof window.__gicClearPendingReopen === 'function') {
-                window.__gicClearPendingReopen();
-            }
-            openGalleryFromGic(true);
-            await wait(1000);
-        }
-
-        if (typeof window.__gicMarkUserOpened === 'function') {
-            window.__gicMarkUserOpened();
-        }
-        if (typeof window.__gicClearPendingReopen === 'function') {
-            window.__gicClearPendingReopen();
-        }
-
-        await wait(500);
-
-        // ── 4) ページャ・レイアウト再計算 ──
-        _paginationSnapshot = { count: -1, since: 0, stable: false };
+        _paginationSnapshot = { count: -1, since: 0, stable: true };
         _lastPagerSignature = '';
         _galleryTotalPagesCache = 0;
         applyPageNumbers();
         applyGalleryLayout();
 
-        // ── 5) バックグラウンド先読み ──
         preloadGalleryImagesInBackground().catch(() => {});
 
-        console.log(`[GIC] ✅ キーワードフィルター専用リフレッシュ完了 (STJEditor 保護維持)`);
+        console.log('[GIC] ✅ キーワードフィルター専用リフレッシュ完了 (STJEditor 保護維持)');
         return true;
     } catch (err) {
         console.warn('[GIC] applyKeywordFilterGalleryOnly error:', err);
         return false;
     } finally {
-        // ★ 直後の自動エクスポートも防ぐため、数秒間の猶予を設けてから保護解除
         if (typeof window.StjAutoExport?.suppressFor === 'function') {
             window.StjAutoExport.suppressFor(4000);
         }
         if (typeof window.StjAutoExport?.resume === 'function') {
             window.StjAutoExport.resume('applyKeywordFilterGalleryOnly');
         }
-        // ★ STJEditor 保護解除
         if (typeof _gicEndPreserveStjEditor === 'function') {
             _gicEndPreserveStjEditor();
         }
@@ -3693,78 +3699,28 @@ async function manualRefreshGallery() {
     }
 }
 
-async function _manualRefreshGalleryImpl(charName) {    
-    // ── 1) 画像キャッシュ全クリア ──
+async function _manualRefreshGalleryImpl(charName) {
     const n = await clearImageCacheForChar(charName);
     console.log(`[GIC] 🧹 ${n} 件のキャッシュをクリア`);
-    
-    // ── 2) サムネ関連のメモリ状態もクリア ──
+
     try {
         _failedThumbs.clear();
         _staticFrameCache.clear();
         _animatedMediaCache.clear();
     } catch (e) { /* ignore */ }
-    
-    // ── 3) ギャラリーを閉じて再オープン ──
+
     const savedState = captureGalleryUiState();
-    closeGalleryProgrammatically();
-    
-    // ★ 閉じる処理が確実に完了するのを待つ（負荷が高い場合は長めに）
-    await wait(600);
-    
-    if (typeof window.__gicMarkPendingReopen === 'function') {
-        window.__gicMarkPendingReopen();
-    }
-    
-    // ★ 強制オープンフラグを立てて呼び出す
-    openGalleryFromGic(true);
-    
-    // ★ 開くまで待つロジックを強化（最大5秒、かつより寛容な判定）
-    const openStart = Date.now();
-    let isOpened = false;
-    while (Date.now() - openStart < 5000) {
-        await wait(150);
-        // isGalleryOpen() は DOM の表示状態をチェックするが、
-        // 負荷が高いと getComputedStyle が遅れるため、クラスやフラグも併用して判定する余裕を持たせる
-        if (isGalleryOpen() || document.getElementById('gallery')?.classList.contains('gic-page-switching')) {
-            isOpened = true;
-            break;
-        }
-    }
-    
-    if (!isOpened) {
-        console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウトしました。状態を強制リセットします。');
-        clearGalleryOpenInFlight();
-        _galleryOpenCache = { value: false, timestamp: 0 };
-        lastGalleryStateForGic = null;
-        if (typeof window.__gicClearPendingReopen === 'function') {
-            window.__gicClearPendingReopen();
-        }
-        // 再試行
-        openGalleryFromGic(true);
-        await wait(1000);
-    }
-    
-    if (typeof window.__gicMarkUserOpened === 'function') {
-        window.__gicMarkUserOpened();
-    }
-    if (typeof window.__gicClearPendingReopen === 'function') {
-        window.__gicClearPendingReopen();
-    }
-    
-    await wait(500);
+    await reopenGalleryAndWait(charName);
     await restoreGalleryUiState(savedState);
-    
-    // ── 4) ページャ・レイアウト再計算 ──
-    _paginationSnapshot = { count: -1, since: 0, stable: false };
+
+    _paginationSnapshot = { count: -1, since: 0, stable: true };
     _lastPagerSignature = '';
     _galleryTotalPagesCache = 0;
     applyPageNumbers();
     applyGalleryLayout();
-    
-    // ── 5) バックグラウンド先読み ──
+
     preloadGalleryImagesInBackground().catch(() => {});
-    
+
     console.log(`[GIC] ✅ 手動リフレッシュ完了: ${charName}`);
     return true;
 }
@@ -8528,72 +8484,65 @@ async function executeBulkDelete() {
     await refreshGalleryAfterBulkDelete();
 }
 
-async function refreshGalleryAfterBulkDelete() {
-    const galleryEl = document.getElementById('gallery');
-    if (!galleryEl) return;
-    const savedState = captureGalleryUiState();
-    const wasOpen = isGalleryOpen();
-    if (wasOpen) closeGalleryProgrammatically();
+async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor) {
+    try {
+        closeGalleryProgrammatically();
+    } catch (e) {
+        console.warn('[GIC] 一括削除後のギャラリークローズ失敗:', e);
+    }
 
-    _galleryOpenCache = { value: false, timestamp: 0 };
-    lastGalleryStateForGic = null;
-    clearGalleryOpenInFlight();
-    await wait(400);
+    await waitForCondition(
+        () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
+        { timeoutMs: 1200, intervalMs: 80 }
+    );
 
-    _galleryOpenCache = { value: false, timestamp: 0 };
-    lastGalleryStateForGic = null;
-    clearGalleryOpenInFlight();
-
-    // ★ 再オープン中フラグを立てて、自動クローズガードによる強制クローズを抑止
     if (typeof window.__gicMarkPendingReopen === 'function') {
         window.__gicMarkPendingReopen();
     }
 
-    openGalleryFromGic();
+    openGalleryFromGic(true);
 
-    // ★ ギャラリーが実際に開くまで待つ（最大3秒）
-    //   この待機中も pending reopen フラグが立っているので、ポーリングの
-    //   auto-close guard は閉じに来ない
-    const openStart = Date.now();
-    while (!isGalleryOpen() && Date.now() - openStart < 3000) {
-        await wait(100);
-    }
+    await waitForCondition(
+        () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+        { timeoutMs: 3000, intervalMs: 100 }
+    );
 
-    // ★ ユーザー明示オープン扱いにマーク → 以降は自動クローズガード対象外
-    if (typeof window.__gicMarkUserOpened === 'function') {
-        window.__gicMarkUserOpened();
-    }
+    await waitForCondition(
+        () => {
+            const g = document.getElementById('gallery');
+            if (!g) return false;
+            return g.querySelectorAll(
+                '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
+            ).length > 0;
+        },
+        { timeoutMs: 1500, intervalMs: 100 }
+    );
 
-    // ★ pending reopen は user-opened にバトンタッチして解除
-    if (typeof window.__gicClearPendingReopen === 'function') {
-        window.__gicClearPendingReopen();
-    }
-
-    await wait(900);
-    await restoreGalleryUiState(savedState);
-
-    _paginationSnapshot = { count: -1, since: 0, stable: false };
-    _lastPagerSignature = '';
-    _galleryTotalPagesCache = 0;
-    applyPageNumbers();
-    applyGalleryLayout();
-
-    // ★ STJ Editor の再オープンを明示的に促す（念のため）
-    //   syncGalleryButtonVisibility のポーリングでも呼ばれるが、
-    //   ここでも一度呼んでおくことで、再オープン後の初回周期を待たずに済む
     try {
-        if (typeof window.STJEditor?.open === 'function' && !window.STJEditor.isOpen?.()) {
-            // 少し待ってから STJEditor を開く（ギャラリーのレイアウト安定を待つ）
-            setTimeout(() => {
-                try {
-                    if (isGalleryOpen() && !window.STJEditor?.isOpen?.()) {
-                        window.STJEditor.open();
-                        console.log('[GIC] ✅ bulk delete 後の STJEditor 再オープン');
-                    }
-                } catch (e) { console.warn('[GIC] STJEditor 再オープン失敗:', e); }
-            }, 300);
+        if (typeof window.__gicMarkUserOpened === 'function') {
+            window.__gicMarkUserOpened();
         }
-    } catch (e) { /* ignore */ }
+        if (typeof window.__gicClearPendingReopen === 'function') {
+            window.__gicClearPendingReopen();
+        }
+        await restoreGalleryUiState(savedState);
+        _paginationSnapshot = { count: -1, since: 0, stable: true };
+        _lastPagerSignature = '';
+        _galleryTotalPagesCache = 0;
+        applyPageNumbers();
+        applyGalleryLayout();
+    } catch (e) {
+        console.warn('[GIC] 一括削除後の状態復元失敗:', e);
+    }
+
+    if (shouldReopenStjEditor && typeof window.STJEditor?.open === 'function') {
+        try {
+            window.STJEditor.open();
+            console.log('[GIC] 一括削除後に STJEditor を再オープンしました');
+        } catch (e) {
+            console.warn('[GIC] STJEditor 再オープン失敗:', e);
+        }
+    }
 }
 
 function captureGalleryUiState() {
