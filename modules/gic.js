@@ -3569,38 +3569,78 @@ async function clearImageCacheForChar(charName) {
     }
 }
 
-async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
+async function reopenGalleryAndWait(charName, { timeoutMs = 6000 } = {}) {
     closeGalleryProgrammatically();
 
+    // 1. ギャラリーが完全に閉じる（または非表示になる）のを余裕を持って待つ
     await waitForCondition(
-        () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
-        { timeoutMs: 1200, intervalMs: 80 }
+        () => {
+            const g = document.getElementById('gallery');
+            const switching = Boolean(g?.classList?.contains('gic-page-switching'));
+            return !isGalleryOpen() && !switching;
+        },
+        { timeoutMs: 1800, intervalMs: 120 }
     );
+
+    // クローズ処理と DOM / NanoGallery2 側の状態反映が落ち着くのを少し待つ
+    await wait(140);
 
     if (typeof window.__gicMarkPendingReopen === 'function') {
         window.__gicMarkPendingReopen();
     }
 
+    // 2. 再オープンを実行
     openGalleryFromGic(true);
+    await wait(120);
 
     let isOpened = await waitForCondition(
-        () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
-        { timeoutMs, intervalMs: 100 }
+        () => {
+            const g = document.getElementById('gallery');
+            if (!g) return false;
+            const switching = Boolean(g.classList?.contains('gic-page-switching'));
+            return isGalleryOpen() || switching;
+        },
+        { timeoutMs, intervalMs: 120 }
     );
 
+    // 3. 開いていなければフラグ・キャッシュをリセットして再試行
     if (!isOpened) {
-        console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウト。状態をリセットして再試行します');
-        clearGalleryOpenInFlight();
-        _galleryOpenCache = { value: false, timestamp: 0 };
-        lastGalleryStateForGic = null;
+        console.warn('[GIC] ⚠️ ギャラリーの再オープンを検知できなかったため、状態をリセットして再試行します');
+        if (typeof clearGalleryOpenInFlight === 'function') {
+            clearGalleryOpenInFlight();
+        }
+        if (typeof _galleryOpenCache !== 'undefined') {
+            _galleryOpenCache = { value: false, timestamp: 0 };
+        }
+        if (typeof lastGalleryStateForGic !== 'undefined') {
+            lastGalleryStateForGic = null;
+        }
         if (typeof window.__gicClearPendingReopen === 'function') {
             window.__gicClearPendingReopen();
         }
+
+        await wait(150);
         openGalleryFromGic(true);
+        await wait(120);
+
         isOpened = await waitForCondition(
-            () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
-            { timeoutMs: 2500, intervalMs: 100 }
+            () => {
+                const g = document.getElementById('gallery');
+                if (!g) return false;
+                const switching = Boolean(g.classList?.contains('gic-page-switching'));
+                return isGalleryOpen() || switching;
+            },
+            { timeoutMs: 3500, intervalMs: 120 }
         );
+    }
+
+    // 4. それでも開いていない場合の最終セーフティネット（もう1回だけオープン試行）
+    if (!isOpened && !isGalleryOpen()) {
+        console.warn('[GIC] ⚠️ 再試行後も閉じたままのため、最終オープン処理を実行します');
+        await wait(150);
+        openGalleryFromGic(true);
+        await wait(250);
+        isOpened = isGalleryOpen();
     }
 
     if (typeof window.__gicMarkUserOpened === 'function') {
@@ -3610,6 +3650,7 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
         window.__gicClearPendingReopen();
     }
 
+    // 5. サムネイルまたはページャ要素が現れるのを待つ（要素がまだでも再オープン自体は維持）
     await waitForCondition(
         () => {
             const g = document.getElementById('gallery');
@@ -3618,9 +3659,10 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
                 '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
             ).length > 0;
         },
-        { timeoutMs: 1500, intervalMs: 100 }
+        { timeoutMs: 2200, intervalMs: 120 }
     );
 
+    await wait(100);
     return isOpened;
 }
 
@@ -3647,7 +3689,15 @@ async function applyKeywordFilterGalleryOnly() {
             _animatedMediaCache.clear();
         } catch (e) { /* ignore */ }
 
-        await reopenGalleryAndWait(charName);
+        await wait(100);
+
+        const reopened = await reopenGalleryAndWait(charName);
+        if (!reopened && !isGalleryOpen()) {
+            console.warn('[GIC] ⚠️ ギャラリー再起動が確認できなかったため、再度オープンを試みます');
+            await wait(150);
+            openGalleryFromGic(true);
+            await wait(200);
+        }
 
         _paginationSnapshot = { count: -1, since: 0, stable: true };
         _lastPagerSignature = '';
