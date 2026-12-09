@@ -2677,14 +2677,7 @@ function isImageThumbName(name) {
     return typeof name === 'string' && name.endsWith(IMG_THUMB_SUFFIX);
 }
 
-function imgThumbNameToOriginal(thumbName) {
-    if (!thumbName || typeof thumbName !== 'string') return null;
-    if (!thumbName.endsWith(IMG_THUMB_SUFFIX)) return null;
-    return thumbName.slice(0, -IMG_THUMB_SUFFIX.length) + '.png';
-}
-
 // ===== ユーティリティ =====
-
 function isGeneratedImageMessage(message) {
     return Array.isArray(message?.extra?.media) &&
            message.extra.media.some(m => m.source === 'generated');
