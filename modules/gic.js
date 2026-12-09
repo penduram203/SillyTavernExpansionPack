@@ -4261,6 +4261,41 @@ async function syncVideoBadgeForThumb(thumb) {
     }
 }
 
+async function fetchCharacterImageList(charName) {
+    if (!charName) return [];
+    const baseFetch = window.__gicOriginalFetch || window.fetch;
+    try {
+        const resp = await baseFetch.call(window, '/api/images/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ folder: charName }),
+        });
+        if (!resp.ok) return [];
+        const files = await resp.json();
+        return Array.isArray(files)
+            ? files.filter((f) => typeof f === 'string')
+            : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+async function deleteServerImageFile(charName, fileName) {
+    if (!charName || !fileName) return false;
+    const baseFetch = window.__gicOriginalFetch || window.fetch;
+    try {
+        const resp = await baseFetch.call(window, '/api/images/delete', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ path: `/user/images/${charName}/${fileName}` }),
+        });
+        return resp.ok;
+    } catch (_) {
+        return false;
+    }
+}
+
+
 // ============================================================
 // ★ サムネイルに「マッピングされたキーワード」を表示
 //    image_display_extension の逆引き（ファイル名 → キーワード）で判定
@@ -4509,18 +4544,8 @@ async function preloadGalleryImagesInBackground() {
         const charName = getCurrentCharacterName();
         if (!charName) return;
 
-        let files = [];
-        try {
-            const origFetch = window.__gicOriginalFetch || window.fetch;
-            const resp = await origFetch.call(window, '/api/images/list', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ folder: charName })
-            });
-            if (resp.ok) files = await resp.json();
-        } catch (e) { return; }
-
-        if (!Array.isArray(files)) return;
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return;
 
         const images = files.filter(f =>
             typeof f === 'string' &&
@@ -4839,16 +4864,8 @@ async function cleanupDiskThumbnailsOnce() {
     console.log(`[GIC] 🧹 ディスクサムネイル一括削除開始: ${charName}`);
 
     try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return;
-
-        const files = await resp.json();
-        if (!Array.isArray(files)) return;
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return;
 
         const toDelete = files.filter(f =>
             typeof f === 'string' && (
@@ -4867,14 +4884,9 @@ async function cleanupDiskThumbnailsOnce() {
 
         let removed = 0;
         for (const f of toDelete) {
-            try {
-                const delResp = await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
-                });
-                if (delResp.ok) removed++;
-            } catch (e) { /* ignore */ }
+            if (await deleteServerImageFile(charName, f)) {
+                removed++;
+            }
         }
 
         console.log(`[GIC] ✅ ディスクサムネイル削除完了: ${removed}/${toDelete.length}`);
@@ -4894,16 +4906,8 @@ async function cleanupInvalidImgThumbs() {
     let removed = 0;
 
     try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return { removed: 0 };
-
-        const files = await resp.json();
-        if (!Array.isArray(files)) return { removed: 0 };
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return { removed: 0 };
 
         const invalid = files.filter(f =>
             typeof f === 'string' && f.match(/_thum_img_thum\.png$/i)
@@ -4913,23 +4917,16 @@ async function cleanupInvalidImgThumbs() {
         console.log(`[GIC] 🧹 不正な二重サムネイル ${invalid.length}件を削除します`);
 
         for (const f of invalid) {
-            try {
-                const delResp = await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
-                });
-                if (delResp.ok) {
-                    removed++;
-                    const imageFileName = f.slice(0, -'_img_thum.png'.length) + '.png';
-                    const cacheKey = `${charName}:${imageFileName}:imgthumb`;
-                    try {
-                        const db = await openImgDB();
-                        const tx = db.transaction(IMG_DB_STORE, 'readwrite');
-                        tx.objectStore(IMG_DB_STORE).delete(cacheKey);
-                    } catch (e) { /* ignore */ }
-                }
-            } catch (e) { /* ignore */ }
+            if (await deleteServerImageFile(charName, f)) {
+                removed++;
+                const imageFileName = f.slice(0, -'_img_thum.png'.length) + '.png';
+                const cacheKey = `${charName}:${imageFileName}:imgthumb`;
+                try {
+                    const db = await openImgDB();
+                    const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+                    tx.objectStore(IMG_DB_STORE).delete(cacheKey);
+                } catch (e) { /* ignore */ }
+            }
         }
 
         console.log(`[GIC] ✅ 不正サムネイル削除完了: ${removed}件`);
@@ -4951,26 +4948,17 @@ async function cleanupOrphanThumbs() {
     let removed = 0;
 
     try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return { removed: 0 };
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return { removed: 0 };
 
-        const files = await resp.json();
-        if (!Array.isArray(files)) return { removed: 0 };
-
-        const set = new Set(files.filter(f => typeof f === 'string'));
+        const set = new Set(files);
         const orphans = [];
 
         for (const f of files) {
-            if (typeof f !== 'string') continue;
             if (!f.endsWith(IMG_THUMB_SUFFIX)) continue;
             const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
             const exists = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']
-                .some(ext => set.has(`${base}.${ext}`));
+                .some((ext) => set.has(`${base}.${ext}`));
             if (!exists) orphans.push(f);
         }
 
@@ -4979,25 +4967,19 @@ async function cleanupOrphanThumbs() {
         console.log(`[GIC] 🧹 孤立サムネ ${orphans.length}件を削除します`);
 
         for (const f of orphans) {
-            try {
-                const delResp = await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
-                });
-                if (delResp.ok) {
-                    removed++;
-                    const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
-                    for (const ext of ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']) {
-                        const cacheKey = `${charName}:${base}.${ext}:imgthumb`;
-                        try {
-                            const db = await openImgDB();
-                            const tx = db.transaction(IMG_DB_STORE, 'readwrite');
-                            tx.objectStore(IMG_DB_STORE).delete(cacheKey);
-                        } catch (e) { /* ignore */ }
-                    }
+            const deleted = await deleteServerImageFile(charName, f);
+            if (deleted) {
+                removed++;
+                const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
+                for (const ext of ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']) {
+                    const cacheKey = `${charName}:${base}.${ext}:imgthumb`;
+                    try {
+                        const db = await openImgDB();
+                        const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+                        tx.objectStore(IMG_DB_STORE).delete(cacheKey);
+                    } catch (e) { /* ignore */ }
                 }
-            } catch (e) { /* ignore */ }
+            }
         }
 
         console.log(`[GIC] ✅ 孤立サムネイル削除完了: ${removed}件`);
@@ -5007,7 +4989,6 @@ async function cleanupOrphanThumbs() {
         return { removed };
     }
 }
-
 // ============================================================
 // ★ ギャラリーサムネイルの個別ドラッグ
 // ============================================================
