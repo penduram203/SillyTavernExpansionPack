@@ -774,8 +774,32 @@ function getImageNegativePrompt(charName, fileName) {
     return store[`${charName}:${fileName}`] || null;
 }
 
+function ensureGicBaseFetch() {
+    if (!window.__gicOriginalFetch && typeof window.fetch === 'function') {
+        window.__gicOriginalFetch = window.fetch.bind(window);
+    }
+    if (!Array.isArray(window.__gicFetchInterceptors)) {
+        window.__gicFetchInterceptors = [];
+    }
+    if (!window.__gicUnifiedFetchInstalled && window.__gicOriginalFetch) {
+        window.__gicUnifiedFetchInstalled = true;
+        const baseFetch = window.__gicOriginalFetch;
+        window.fetch = async function (input, init) {
+            const url = typeof input === 'string' ? input : (input?.url || '');
+            for (const hook of window.__gicFetchInterceptors) {
+                if (!hook || typeof hook.match !== 'function' || typeof hook.run !== 'function') continue;
+                if (hook.match(url, input, init)) {
+                    return hook.run(baseFetch.bind(this), input, init, arguments);
+                }
+            }
+            return baseFetch.apply(this, arguments);
+        };
+    }
+}
+
 (function installImgThumbListFilter() {
     ensureGicBaseFetch();
+    if (!window.__gicFetchInterceptors) return;
     if (window.__gicImgThumbListFilterInstalled) return;
     window.__gicImgThumbListFilterInstalled = true;
 
@@ -783,7 +807,7 @@ function getImageNegativePrompt(charName, fileName) {
         name: 'imgThumbListFilter',
         match: (url) => typeof url === 'string' && url.includes('/api/images/list'),
         run: async (_boundBaseFetch, _input, init, rawArgs) => {
-            const baseFetch = window.__gicOriginalFetch;
+            const baseFetch = window.__gicOriginalFetch || window.fetch;
             const resp = await baseFetch.apply(window, rawArgs);
             if (!resp.ok) return resp;
             try {
