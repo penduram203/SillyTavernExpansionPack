@@ -775,149 +775,135 @@ function getImageNegativePrompt(charName, fileName) {
 }
 
 (function installImgThumbListFilter() {
+    ensureGicBaseFetch();
     if (window.__gicImgThumbListFilterInstalled) return;
     window.__gicImgThumbListFilterInstalled = true;
-    const origFetch = window.fetch;
-    window.fetch = async function(input, init) {
-        const url = typeof input === 'string' ? input : (input && input.url) || '';
-        if (!url.includes('/api/images/list')) {
-            return origFetch.apply(this, arguments);
-        }
-        const resp = await origFetch.apply(this, arguments);
-        if (!resp.ok) return resp;
-        try {
-            const data = await resp.clone().json();
-            if (!Array.isArray(data)) return resp;
- 
-            // ============================================================
-            // ★ キーワードフィルター適用のための事前準備（ループの外）
-            // ============================================================
-            let filterExcluded = 0;
-            let registeredFiles = null;
-            let keywordMatchedFiles = null;
-            const currentFilter = (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined') ? GIC_SELECTED_KEYWORD_FILTER : 'ALL';
-            
-            if (currentFilter !== 'ALL') {
-                try {
-                    const reverseMap = buildKeywordReverseMap();
-                    if (currentFilter === 'NO-KEY') {
-                        // キーワード登録済みのファイル名セット
-                        registeredFiles = new Set(reverseMap.keys());
-                    } else if (currentFilter.startsWith('KEY:')) {
-                        // 特定のキーワードに登録されているファイル名セット
-                        const targetKw = currentFilter.slice(4);
-                        keywordMatchedFiles = new Set();
-                        for (const [fileName, kw] of reverseMap.entries()) {
-                            if (kw === targetKw) {
-                                keywordMatchedFiles.add(fileName);
+
+    window.__gicFetchInterceptors.push({
+        name: 'imgThumbListFilter',
+        match: (url) => typeof url === 'string' && url.includes('/api/images/list'),
+        run: async (_boundBaseFetch, _input, init, rawArgs) => {
+            const baseFetch = window.__gicOriginalFetch;
+            const resp = await baseFetch.apply(window, rawArgs);
+            if (!resp.ok) return resp;
+            try {
+                const data = await resp.clone().json();
+                if (!Array.isArray(data)) return resp;
+
+                let filterExcluded = 0;
+                let registeredFiles = null;
+                let keywordMatchedFiles = null;
+                const currentFilter = (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined')
+                    ? GIC_SELECTED_KEYWORD_FILTER
+                    : 'ALL';
+
+                if (currentFilter !== 'ALL') {
+                    try {
+                        const reverseMap = buildKeywordReverseMap();
+                        if (currentFilter === 'NO-KEY') {
+                            registeredFiles = new Set(reverseMap.keys());
+                        } else if (currentFilter.startsWith('KEY:')) {
+                            const targetKw = currentFilter.slice(4);
+                            keywordMatchedFiles = new Set();
+                            for (const [fileName, kw] of reverseMap.entries()) {
+                                if (kw === targetKw) keywordMatchedFiles.add(fileName);
                             }
+                        }
+                    } catch (e) { /* ignore */ }
+                }
+
+                let replaced = 0;
+                let removed = 0;
+                let duplicateKept = 0;
+                const filtered = [];
+                const usedThumbs = new Set();
+
+                for (const f of data) {
+                    if (typeof f !== 'string') { filtered.push(f); continue; }
+
+                    if (currentFilter !== 'ALL') {
+                        let checkName = f;
+                        if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
+                            const orig = resolveOriginalFileName(f);
+                            if (orig) checkName = orig;
+                        }
+                        const cleanCheckName = checkName.split('/').pop().split('?')[0];
+
+                        let shouldExclude = false;
+                        if (currentFilter === 'NO-KEY') {
+                            if (registeredFiles && registeredFiles.has(cleanCheckName)) {
+                                shouldExclude = true;
+                            }
+                        } else if (currentFilter.startsWith('KEY:')) {
+                            if (keywordMatchedFiles && !keywordMatchedFiles.has(cleanCheckName)) {
+                                shouldExclude = true;
+                            }
+                        }
+
+                        if (shouldExclude) {
+                            filterExcluded++;
+                            continue;
+                        }
+                    }
+
+                    if (f.endsWith('_img_thum.png')) { removed++; continue; }
+                    if (f.endsWith('_thum.png')) {
+                        filtered.push(f);
+                        continue;
+                    }
+                    if (/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(f)) {
+                        const thumbName = imageFileToThumbName(f);
+                        if (thumbName) {
+                            if (usedThumbs.has(thumbName)) {
+                                filtered.push(f);
+                                duplicateKept++;
+                                continue;
+                            }
+                            filtered.push(thumbName);
+                            usedThumbs.add(thumbName);
+                            replaced++;
+                            try {
+                                if (!window.__gicListReverseMap) {
+                                    window.__gicListReverseMap = new Map();
+                                }
+                                window.__gicListReverseMap.set(thumbName, f);
+                            } catch (e) { /* ignore */ }
+                            continue;
+                        }
+                    }
+                    filtered.push(f);
+                }
+
+                try {
+                    const reqBody = init?.body ? JSON.parse(init.body) : null;
+                    const charName = reqBody?.folder || null;
+                    if (charName) {
+                        for (const f of filtered) {
+                            if (typeof f !== 'string' || !f.endsWith(IMG_THUMB_SUFFIX)) continue;
+                            const orig = window.__gicListReverseMap?.get(f);
+                            if (orig) ensureImageThumbnail(orig, charName).catch(() => {});
                         }
                     }
                 } catch (e) { /* ignore */ }
+
+                if (replaced === 0 && removed === 0 && duplicateKept === 0 && filterExcluded === 0) {
+                    return resp;
+                }
+                console.debug(
+                    `[GIC] 🚫 /api/images/list: 入力=${data.length}, ` +
+                    `元画像→サムネ置換=${replaced}, サムネ除外=${removed}, ` +
+                    `重複維持=${duplicateKept}, フィルター除外=${filterExcluded}, 出力=${filtered.length}`
+                );
+                return new Response(JSON.stringify(filtered), {
+                    status: resp.status,
+                    statusText: resp.statusText,
+                    headers: resp.headers,
+                });
+            } catch (e) {
+                return resp;
             }
-
-            const set = new Set(data.filter(f => typeof f === 'string'));
-            let replaced = 0;
-            let removed = 0;
-            let duplicateKept = 0;
-            const filtered = [];
-            const usedThumbs = new Set();
-            
-            // ============================================================
-            // ★ メインのフィルタリングループ
-            // ============================================================
-            for (const f of data) {
-                if (typeof f !== 'string') { filtered.push(f); continue; }
-
-                // ★ nanogallery2に渡す前に、対象外ファイルを除外 (ループ内)
-                if (currentFilter !== 'ALL') {
-                    let checkName = f;
-                    // サムネイル名や動画サムネイル名は元ファイル名に戻して照合
-                    if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
-                        const orig = resolveOriginalFileName(f);
-                        if (orig) checkName = orig;
-                    }
-                    const cleanCheckName = checkName.split('/').pop().split('?')[0];
-
-                    let shouldExclude = false;
-                    if (currentFilter === 'NO-KEY') {
-                        // NO-KEY: キーワード登録済みは除外
-                        if (registeredFiles && registeredFiles.has(cleanCheckName)) {
-                            shouldExclude = true;
-                        }
-                    } else if (currentFilter.startsWith('KEY:')) {
-                        // KEY:xxx: 指定キーワードに登録されていないものは除外
-                        if (keywordMatchedFiles && !keywordMatchedFiles.has(cleanCheckName)) {
-                            shouldExclude = true;
-                        }
-                    }
-
-                    if (shouldExclude) {
-                        filterExcluded++;
-                        continue; // ★ ここは for ループの内側なので正常に動作します
-                    }
-                }
-
-                if (f.endsWith('_img_thum.png')) { removed++; continue; }
-                if (f.endsWith('_thum.png')) {
-                    filtered.push(f);
-                    continue;
-                }
-                /* 元画像 → サムネイル名に常に置換（ディスク存在チェックなし） */
-                if (/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(f)) {
-                    const thumbName = imageFileToThumbName(f);
-                    if (thumbName) {
-                        if (usedThumbs.has(thumbName)) {
-                            filtered.push(f);
-                            duplicateKept++;
-                            continue;
-                        }
-                        filtered.push(thumbName);
-                        usedThumbs.add(thumbName);
-                        replaced++;
-                        try {
-                            if (!window.__gicListReverseMap) {
-                                window.__gicListReverseMap = new Map();
-                            }
-                            window.__gicListReverseMap.set(thumbName, f);
-                        } catch (e) { /* ignore */ }
-                        continue;
-                    }
-                }
-                filtered.push(f);
-            }
-            
-            // ★ nanogallery2 に返す前にサムネを事前生成（fire-and-forget）
-            try {
-                let charName = null;
-                const reqBody = init?.body ? JSON.parse(init.body) : null;
-                charName = reqBody?.folder || null;
-                if (charName) {
-                    for (const f of filtered) {
-                        if (typeof f !== 'string') continue;
-                        if (!f.endsWith(IMG_THUMB_SUFFIX)) continue;
-                        if (!window.__gicListReverseMap?.has(f)) continue;
-                        const orig = window.__gicListReverseMap.get(f);
-                        ensureImageThumbnail(orig, charName).catch(() => {});
-                    }
-                }
-            } catch (e) { /* ignore */ }
-            
-            if (replaced === 0 && removed === 0 && duplicateKept === 0 && filterExcluded === 0) return resp;
-            console.debug(
-                `[GIC] 🚫 /api/images/list: 入力=${data.length}, ` +
-                `元画像→サムネ置換=${replaced}, サムネ除外=${removed}, ` +
-                `重複維持=${duplicateKept}, フィルター除外=${filterExcluded}, 出力=${filtered.length}`
-            );
-            return new Response(JSON.stringify(filtered), {
-                status: resp.status,
-                statusText: resp.statusText,
-                headers: resp.headers,
-            });
-        } catch (e) {
-            return resp;
-        }
-    };
+        },
+    });
     console.log('[GIC] 🚫 /api/images/list で元画像→サムネイル置換 + キーワードフィルターを有効化');
 })();
 
