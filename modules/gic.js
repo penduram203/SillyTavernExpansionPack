@@ -686,93 +686,92 @@ async function updateKeywordFilterDropdownOptions() {
     console.log('[GIC] 🎯 画像インターセプタ設置完了（src/attr/innerHTML/insertAdjacentHTML/bg/setProperty）');
 })();
 
+// ============================================================
+// ★ 生成プロンプト保管庫
+//   「キャラ名:ファイル名」をキーにプロンプトを localStorage に保存。
+//   ファイル名は元画像 (リネーム前/後) の両方で登録する。
+// ============================================================
 const PROMPT_STORE_KEY = 'gic_prompt_store_v1';
-const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
-
-function createScopedJsonStore(storageKey, warnPrefix) {
-    let cache = null;
-
-    const load = () => {
-        if (cache !== null) return cache;
-        try {
-            const raw = localStorage.getItem(storageKey);
-            const parsed = raw ? JSON.parse(raw) : {};
-            cache = (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
-                ? parsed
-                : {};
-        } catch (e) {
-            cache = {};
-        }
-        return cache;
-    };
-
-    const save = (store) => {
-        const target = store || cache;
-        if (!target) return;
-        cache = target;
-        try {
-            localStorage.setItem(storageKey, JSON.stringify(target));
-        } catch (e) {
-            console.warn(warnPrefix, e);
-        }
-    };
-
-    const set = (charName, fileName, text) => {
-        if (!charName || !fileName) return;
-        if (typeof text !== 'string' || !text.trim()) return;
-        const store = load();
-        store[`${charName}:${fileName}`] = text;
-        save(store);
-    };
-
-    const get = (charName, fileName) => {
-        if (!charName || !fileName) return null;
-        const store = load();
-        return store[`${charName}:${fileName}`] || null;
-    };
-
-    return { load, save, set, get };
-}
-
-const _promptStore = createScopedJsonStore(
-    PROMPT_STORE_KEY,
-    '[GIC] prompt store save failed:'
-);
-const _negPromptStore = createScopedJsonStore(
-    NEGATIVE_PROMPT_STORE_KEY,
-    '[GIC] negative prompt store save failed:'
-);
+let _promptStore = null;
 
 function loadPromptStore() {
-    return _promptStore.load();
+    if (_promptStore !== null) return _promptStore;
+    try {
+        const raw = localStorage.getItem(PROMPT_STORE_KEY);
+        _promptStore = raw ? JSON.parse(raw) : {};
+        if (typeof _promptStore !== 'object' || _promptStore === null) {
+            _promptStore = {};
+        }
+    } catch (e) {
+        _promptStore = {};
+    }
+    return _promptStore;
 }
 
-function savePromptStore(store) {
-    _promptStore.save(store);
+function savePromptStore() {
+    if (!_promptStore) return;
+    try {
+        localStorage.setItem(PROMPT_STORE_KEY, JSON.stringify(_promptStore));
+    } catch (e) {
+        console.warn('[GIC] prompt store save failed:', e);
+    }
 }
 
 function setImagePrompt(charName, fileName, prompt) {
-    _promptStore.set(charName, fileName, prompt);
+    if (!charName || !fileName) return;
+    if (typeof prompt !== 'string' || !prompt.trim()) return;
+    const store = loadPromptStore();
+    store[`${charName}:${fileName}`] = prompt;
+    savePromptStore();
 }
 
 function getImagePrompt(charName, fileName) {
-    return _promptStore.get(charName, fileName);
+    if (!charName || !fileName) return null;
+    const store = loadPromptStore();
+    return store[`${charName}:${fileName}`] || null;
 }
+
+// ============================================================
+// ★ ネガティブプロンプト保管庫
+// ============================================================
+const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
+let _negPromptStore = null;
 
 function loadNegPromptStore() {
-    return _negPromptStore.load();
+    if (_negPromptStore !== null) return _negPromptStore;
+    try {
+        const raw = localStorage.getItem(NEGATIVE_PROMPT_STORE_KEY);
+        _negPromptStore = raw ? JSON.parse(raw) : {};
+        if (typeof _negPromptStore !== 'object' || _negPromptStore === null) {
+            _negPromptStore = {};
+        }
+    } catch (e) {
+        _negPromptStore = {};
+    }
+    return _negPromptStore;
 }
 
-function saveNegPromptStore(store) {
-    _negPromptStore.save(store);
+function saveNegPromptStore() {
+    if (!_negPromptStore) return;
+    try {
+        localStorage.setItem(NEGATIVE_PROMPT_STORE_KEY, JSON.stringify(_negPromptStore));
+    } catch (e) {
+        console.warn('[GIC] negative prompt store save failed:', e);
+    }
 }
 
 function setImageNegativePrompt(charName, fileName, prompt) {
-    _negPromptStore.set(charName, fileName, prompt);
+    if (!charName || !fileName) return;
+    if (typeof prompt !== 'string' || !prompt.trim()) return;
+    const store = loadNegPromptStore();
+    store[`${charName}:${fileName}`] = prompt;
+    saveNegPromptStore();
 }
 
 function getImageNegativePrompt(charName, fileName) {
-    return _negPromptStore.get(charName, fileName);
+    if (!charName || !fileName) return null;
+    const store = loadNegPromptStore();
+    return store[`${charName}:${fileName}`] || null;
 }
 
 function ensureGicBaseFetch() {
@@ -3569,78 +3568,38 @@ async function clearImageCacheForChar(charName) {
     }
 }
 
-async function reopenGalleryAndWait(charName, { timeoutMs = 6000 } = {}) {
+async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
     closeGalleryProgrammatically();
 
-    // 1. ギャラリーが完全に閉じる（または非表示になる）のを余裕を持って待つ
     await waitForCondition(
-        () => {
-            const g = document.getElementById('gallery');
-            const switching = Boolean(g?.classList?.contains('gic-page-switching'));
-            return !isGalleryOpen() && !switching;
-        },
-        { timeoutMs: 1800, intervalMs: 120 }
+        () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
+        { timeoutMs: 1200, intervalMs: 80 }
     );
-
-    // クローズ処理と DOM / NanoGallery2 側の状態反映が落ち着くのを少し待つ
-    await wait(140);
 
     if (typeof window.__gicMarkPendingReopen === 'function') {
         window.__gicMarkPendingReopen();
     }
 
-    // 2. 再オープンを実行
     openGalleryFromGic(true);
-    await wait(120);
 
     let isOpened = await waitForCondition(
-        () => {
-            const g = document.getElementById('gallery');
-            if (!g) return false;
-            const switching = Boolean(g.classList?.contains('gic-page-switching'));
-            return isGalleryOpen() || switching;
-        },
-        { timeoutMs, intervalMs: 120 }
+        () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+        { timeoutMs, intervalMs: 100 }
     );
 
-    // 3. 開いていなければフラグ・キャッシュをリセットして再試行
     if (!isOpened) {
-        console.warn('[GIC] ⚠️ ギャラリーの再オープンを検知できなかったため、状態をリセットして再試行します');
-        if (typeof clearGalleryOpenInFlight === 'function') {
-            clearGalleryOpenInFlight();
-        }
-        if (typeof _galleryOpenCache !== 'undefined') {
-            _galleryOpenCache = { value: false, timestamp: 0 };
-        }
-        if (typeof lastGalleryStateForGic !== 'undefined') {
-            lastGalleryStateForGic = null;
-        }
+        console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウト。状態をリセットして再試行します');
+        clearGalleryOpenInFlight();
+        _galleryOpenCache = { value: false, timestamp: 0 };
+        lastGalleryStateForGic = null;
         if (typeof window.__gicClearPendingReopen === 'function') {
             window.__gicClearPendingReopen();
         }
-
-        await wait(150);
         openGalleryFromGic(true);
-        await wait(120);
-
         isOpened = await waitForCondition(
-            () => {
-                const g = document.getElementById('gallery');
-                if (!g) return false;
-                const switching = Boolean(g.classList?.contains('gic-page-switching'));
-                return isGalleryOpen() || switching;
-            },
-            { timeoutMs: 3500, intervalMs: 120 }
+            () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+            { timeoutMs: 2500, intervalMs: 100 }
         );
-    }
-
-    // 4. それでも開いていない場合の最終セーフティネット（もう1回だけオープン試行）
-    if (!isOpened && !isGalleryOpen()) {
-        console.warn('[GIC] ⚠️ 再試行後も閉じたままのため、最終オープン処理を実行します');
-        await wait(150);
-        openGalleryFromGic(true);
-        await wait(250);
-        isOpened = isGalleryOpen();
     }
 
     if (typeof window.__gicMarkUserOpened === 'function') {
@@ -3650,7 +3609,6 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 6000 } = {}) {
         window.__gicClearPendingReopen();
     }
 
-    // 5. サムネイルまたはページャ要素が現れるのを待つ（要素がまだでも再オープン自体は維持）
     await waitForCondition(
         () => {
             const g = document.getElementById('gallery');
@@ -3659,10 +3617,9 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 6000 } = {}) {
                 '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
             ).length > 0;
         },
-        { timeoutMs: 2200, intervalMs: 120 }
+        { timeoutMs: 1500, intervalMs: 100 }
     );
 
-    await wait(100);
     return isOpened;
 }
 
@@ -3689,15 +3646,7 @@ async function applyKeywordFilterGalleryOnly() {
             _animatedMediaCache.clear();
         } catch (e) { /* ignore */ }
 
-        await wait(100);
-
-        const reopened = await reopenGalleryAndWait(charName);
-        if (!reopened && !isGalleryOpen()) {
-            console.warn('[GIC] ⚠️ ギャラリー再起動が確認できなかったため、再度オープンを試みます');
-            await wait(150);
-            openGalleryFromGic(true);
-            await wait(200);
-        }
+        await reopenGalleryAndWait(charName);
 
         _paginationSnapshot = { count: -1, since: 0, stable: true };
         _lastPagerSignature = '';
@@ -4311,41 +4260,6 @@ async function syncVideoBadgeForThumb(thumb) {
     }
 }
 
-async function fetchCharacterImageList(charName) {
-    if (!charName) return [];
-    const baseFetch = window.__gicOriginalFetch || window.fetch;
-    try {
-        const resp = await baseFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName }),
-        });
-        if (!resp.ok) return [];
-        const files = await resp.json();
-        return Array.isArray(files)
-            ? files.filter((f) => typeof f === 'string')
-            : [];
-    } catch (_) {
-        return [];
-    }
-}
-
-async function deleteServerImageFile(charName, fileName) {
-    if (!charName || !fileName) return false;
-    const baseFetch = window.__gicOriginalFetch || window.fetch;
-    try {
-        const resp = await baseFetch.call(window, '/api/images/delete', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ path: `/user/images/${charName}/${fileName}` }),
-        });
-        return resp.ok;
-    } catch (_) {
-        return false;
-    }
-}
-
-
 // ============================================================
 // ★ サムネイルに「マッピングされたキーワード」を表示
 //    image_display_extension の逆引き（ファイル名 → キーワード）で判定
@@ -4594,8 +4508,18 @@ async function preloadGalleryImagesInBackground() {
         const charName = getCurrentCharacterName();
         if (!charName) return;
 
-        const files = await fetchCharacterImageList(charName);
-        if (files.length === 0) return;
+        let files = [];
+        try {
+            const origFetch = window.__gicOriginalFetch || window.fetch;
+            const resp = await origFetch.call(window, '/api/images/list', {
+                method: 'POST',
+                headers: getRequestHeaders(),
+                body: JSON.stringify({ folder: charName })
+            });
+            if (resp.ok) files = await resp.json();
+        } catch (e) { return; }
+
+        if (!Array.isArray(files)) return;
 
         const images = files.filter(f =>
             typeof f === 'string' &&
@@ -4914,8 +4838,16 @@ async function cleanupDiskThumbnailsOnce() {
     console.log(`[GIC] 🧹 ディスクサムネイル一括削除開始: ${charName}`);
 
     try {
-        const files = await fetchCharacterImageList(charName);
-        if (files.length === 0) return;
+        const origFetch = window.__gicOriginalFetch || window.fetch;
+        const resp = await origFetch.call(window, '/api/images/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ folder: charName })
+        });
+        if (!resp.ok) return;
+
+        const files = await resp.json();
+        if (!Array.isArray(files)) return;
 
         const toDelete = files.filter(f =>
             typeof f === 'string' && (
@@ -4934,9 +4866,14 @@ async function cleanupDiskThumbnailsOnce() {
 
         let removed = 0;
         for (const f of toDelete) {
-            if (await deleteServerImageFile(charName, f)) {
-                removed++;
-            }
+            try {
+                const delResp = await origFetch.call(window, '/api/images/delete', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
+                });
+                if (delResp.ok) removed++;
+            } catch (e) { /* ignore */ }
         }
 
         console.log(`[GIC] ✅ ディスクサムネイル削除完了: ${removed}/${toDelete.length}`);
@@ -4956,8 +4893,16 @@ async function cleanupInvalidImgThumbs() {
     let removed = 0;
 
     try {
-        const files = await fetchCharacterImageList(charName);
-        if (files.length === 0) return { removed: 0 };
+        const origFetch = window.__gicOriginalFetch || window.fetch;
+        const resp = await origFetch.call(window, '/api/images/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ folder: charName })
+        });
+        if (!resp.ok) return { removed: 0 };
+
+        const files = await resp.json();
+        if (!Array.isArray(files)) return { removed: 0 };
 
         const invalid = files.filter(f =>
             typeof f === 'string' && f.match(/_thum_img_thum\.png$/i)
@@ -4967,16 +4912,23 @@ async function cleanupInvalidImgThumbs() {
         console.log(`[GIC] 🧹 不正な二重サムネイル ${invalid.length}件を削除します`);
 
         for (const f of invalid) {
-            if (await deleteServerImageFile(charName, f)) {
-                removed++;
-                const imageFileName = f.slice(0, -'_img_thum.png'.length) + '.png';
-                const cacheKey = `${charName}:${imageFileName}:imgthumb`;
-                try {
-                    const db = await openImgDB();
-                    const tx = db.transaction(IMG_DB_STORE, 'readwrite');
-                    tx.objectStore(IMG_DB_STORE).delete(cacheKey);
-                } catch (e) { /* ignore */ }
-            }
+            try {
+                const delResp = await origFetch.call(window, '/api/images/delete', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
+                });
+                if (delResp.ok) {
+                    removed++;
+                    const imageFileName = f.slice(0, -'_img_thum.png'.length) + '.png';
+                    const cacheKey = `${charName}:${imageFileName}:imgthumb`;
+                    try {
+                        const db = await openImgDB();
+                        const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+                        tx.objectStore(IMG_DB_STORE).delete(cacheKey);
+                    } catch (e) { /* ignore */ }
+                }
+            } catch (e) { /* ignore */ }
         }
 
         console.log(`[GIC] ✅ 不正サムネイル削除完了: ${removed}件`);
@@ -4998,17 +4950,26 @@ async function cleanupOrphanThumbs() {
     let removed = 0;
 
     try {
-        const files = await fetchCharacterImageList(charName);
-        if (files.length === 0) return { removed: 0 };
+        const origFetch = window.__gicOriginalFetch || window.fetch;
+        const resp = await origFetch.call(window, '/api/images/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ folder: charName })
+        });
+        if (!resp.ok) return { removed: 0 };
 
-        const set = new Set(files);
+        const files = await resp.json();
+        if (!Array.isArray(files)) return { removed: 0 };
+
+        const set = new Set(files.filter(f => typeof f === 'string'));
         const orphans = [];
 
         for (const f of files) {
+            if (typeof f !== 'string') continue;
             if (!f.endsWith(IMG_THUMB_SUFFIX)) continue;
             const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
             const exists = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']
-                .some((ext) => set.has(`${base}.${ext}`));
+                .some(ext => set.has(`${base}.${ext}`));
             if (!exists) orphans.push(f);
         }
 
@@ -5017,19 +4978,25 @@ async function cleanupOrphanThumbs() {
         console.log(`[GIC] 🧹 孤立サムネ ${orphans.length}件を削除します`);
 
         for (const f of orphans) {
-            const deleted = await deleteServerImageFile(charName, f);
-            if (deleted) {
-                removed++;
-                const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
-                for (const ext of ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']) {
-                    const cacheKey = `${charName}:${base}.${ext}:imgthumb`;
-                    try {
-                        const db = await openImgDB();
-                        const tx = db.transaction(IMG_DB_STORE, 'readwrite');
-                        tx.objectStore(IMG_DB_STORE).delete(cacheKey);
-                    } catch (e) { /* ignore */ }
+            try {
+                const delResp = await origFetch.call(window, '/api/images/delete', {
+                    method: 'POST',
+                    headers: getRequestHeaders(),
+                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
+                });
+                if (delResp.ok) {
+                    removed++;
+                    const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
+                    for (const ext of ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']) {
+                        const cacheKey = `${charName}:${base}.${ext}:imgthumb`;
+                        try {
+                            const db = await openImgDB();
+                            const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+                            tx.objectStore(IMG_DB_STORE).delete(cacheKey);
+                        } catch (e) { /* ignore */ }
+                    }
                 }
-            }
+            } catch (e) { /* ignore */ }
         }
 
         console.log(`[GIC] ✅ 孤立サムネイル削除完了: ${removed}件`);
@@ -5039,6 +5006,7 @@ async function cleanupOrphanThumbs() {
         return { removed };
     }
 }
+
 // ============================================================
 // ★ ギャラリーサムネイルの個別ドラッグ
 // ============================================================
