@@ -832,24 +832,38 @@ function notifySdUnavailable(reason) {
 
 // ★ /api/sd/* の生成リクエスト結果を記録（失敗時に無駄な待機をしないため）
 let _lastSdGenResult = { at: 0, ok: true, status: 0 };
-(function installSdResultMonitor() {
+// 元 fetch の退避（まだ無ければ保存）
+if (!window.__gicOriginalFetch && typeof window.fetch === 'function') {
+    window.__gicOriginalFetch = window.fetch;
+}
+
+// /api/sd/* の結果記録だけを行う軽量フック（必要な場合のみ）
+(function installSdResultMonitorSafe() {
     if (window.__gicSdResultMonitorInstalled) return;
     window.__gicSdResultMonitorInstalled = true;
+
     const prevFetch = window.fetch;
     window.fetch = async function (input, init) {
         const url = typeof input === 'string' ? input : (input?.url || '');
-        const isSdGen = url.includes('/api/sd/') && !/\/ping\b|\/models|\/samplers|\/schedulers|\/vaes|\/workflows?|\/upscalers|\/options/.test(url);
+        const isSdGen =
+            typeof url === 'string' &&
+            url.includes('/api/sd/') &&
+            !/\/ping\b|\/models|\/samplers|\/schedulers|\/vaes|\/workflows?|\/upscalers|\/options/.test(url);
+
+        if (!isSdGen) {
+            return prevFetch.apply(this, arguments);
+        }
+
         try {
             const res = await prevFetch.apply(this, arguments);
-            if (isSdGen) _lastSdGenResult = { at: Date.now(), ok: res.ok, status: res.status };
+            _lastSdGenResult = { at: Date.now(), ok: res.ok, status: res.status };
             return res;
         } catch (e) {
-            if (isSdGen) _lastSdGenResult = { at: Date.now(), ok: false, status: 0 };
+            _lastSdGenResult = { at: Date.now(), ok: false, status: 0 };
             throw e;
         }
     };
 })();
-
 function sdFailedSince(startedAt) {
     return _lastSdGenResult.at >= startedAt && !_lastSdGenResult.ok;
 }
