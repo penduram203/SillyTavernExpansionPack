@@ -1207,6 +1207,61 @@ function isVideoFile(url) {
     return /\.(mp4|webm)(\?|#|$)/i.test(url);
 }
 
+function createDebouncedTask(fn, delayMs = 150) {
+    let timerId = null;
+    let running = false;
+    let queued = false;
+
+    const schedule = (overrideDelay = delayMs) => {
+        if (timerId) clearTimeout(timerId);
+        timerId = setTimeout(async () => {
+            timerId = null;
+            if (running) {
+                queued = true;
+                return;
+            }
+            running = true;
+            queued = false;
+            try {
+                await fn();
+            } catch (err) {
+                console.warn('[GIC] debounced task error:', err);
+            } finally {
+                running = false;
+                if (queued) {
+                    queued = false;
+                    schedule(50);
+                }
+            }
+        }, overrideDelay);
+    };
+
+    schedule.cancel = () => {
+        if (timerId) {
+            clearTimeout(timerId);
+            timerId = null;
+        }
+        queued = false;
+    };
+
+    return schedule;
+}
+
+async function waitForCondition(predicate, { timeoutMs = 4000, intervalMs = 100 } = {}) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        try {
+            if (predicate()) return true;
+        } catch (_) { /* ignore */ }
+        await wait(intervalMs);
+    }
+    try {
+        return Boolean(predicate());
+    } catch (_) {
+        return false;
+    }
+}
+
 function fullUrlFromPath(path) {
     if (!path) return null;
     if (/^https?:\/\//i.test(path)) return path;
@@ -5571,9 +5626,17 @@ function setupGalleryDragToJson() {
         gallery.querySelectorAll(GALLERY_THUMB_SELECTOR).forEach(markThumb);
     }
 
-    const observer = new MutationObserver(() => { scanAndMarkAll(); });
+    const scheduleMarkAll = createDebouncedTask(scanAndMarkAll, 120);
+    const observer = new MutationObserver(() => {
+        if (document.getElementById('gallery')) scheduleMarkAll();
+    });
     observer.observe(document.body, { childList: true, subtree: true });
-    setInterval(scanAndMarkAll, 1000);
+
+    if (!window.__gicDragMarkFallbackTimer) {
+        window.__gicDragMarkFallbackTimer = setInterval(() => {
+            if (document.getElementById('gallery')) scanAndMarkAll();
+        }, 2500);
+    }
 
     console.log('[GIC] 🖼️ ギャラリーサムネイルの個別ドラッグを有効化しました（nGY2完全遮断モード・再帰防止）');
 }
@@ -9384,15 +9447,51 @@ function syncGalleryButtonVisibility() {
 }
 
 function setupGalleryObserverForGic() {
-    setInterval(() => {
-        syncGalleryButtonVisibility();
-        applyGalleryLayout();
-        hideGalleryUploadMessage();
-    }, 150);
+    if (window.__gicGalleryObserverInstalled) return;
+    window.__gicGalleryObserverInstalled = true;
 
-    syncGalleryButtonVisibility();
-    applyGalleryLayout();
-    hideGalleryUploadMessage();
+    const runSync = createDebouncedTask(() => {
+        if (isApplyingLayout) return;
+        isApplyingLayout = true;
+        try {
+            if (typeof isPageSwitchStale === 'function' && isPageSwitchStale()) {
+                forceResetPageSwitch('observer stale pageSwitch');
+            }
+            const open = isGalleryOpen();
+            if (open) {
+                applyGalleryWindowLayout();
+                styleGalleryWindowCloseButton();
+                hideGalleryUploadMessage();
+                applyPageNumbers();
+                applyGalleryLayout();
+                updateBulkDeleteButton();
+                restructureGalleryHeader();
+                syncGalleryButtonVisibility();
+                setupGalleryVideoThumbs().catch(() => {});
+            } else {
+                closeAllPreviews();
+                syncGalleryButtonVisibility();
+            }
+        } finally {
+            isApplyingLayout = false;
+        }
+    }, 120);
+
+    const observer = new MutationObserver(() => {
+        runSync();
+    });
+    observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class', 'title'],
+    });
+
+    if (!window.__gicGalleryObserverFallbackTimer) {
+        window.__gicGalleryObserverFallbackTimer = setInterval(() => {
+            if (isGalleryOpen() || _pageSwitchInProgress) runSync();
+        }, 1500);
+    }
 }
 
 function openGalleryFromGic(force = false) {
