@@ -686,92 +686,93 @@ async function updateKeywordFilterDropdownOptions() {
     console.log('[GIC] 🎯 画像インターセプタ設置完了（src/attr/innerHTML/insertAdjacentHTML/bg/setProperty）');
 })();
 
-// ============================================================
-// ★ 生成プロンプト保管庫
-//   「キャラ名:ファイル名」をキーにプロンプトを localStorage に保存。
-//   ファイル名は元画像 (リネーム前/後) の両方で登録する。
-// ============================================================
 const PROMPT_STORE_KEY = 'gic_prompt_store_v1';
-let _promptStore = null;
+const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
 
-function loadPromptStore() {
-    if (_promptStore !== null) return _promptStore;
-    try {
-        const raw = localStorage.getItem(PROMPT_STORE_KEY);
-        _promptStore = raw ? JSON.parse(raw) : {};
-        if (typeof _promptStore !== 'object' || _promptStore === null) {
-            _promptStore = {};
+function createScopedJsonStore(storageKey, warnPrefix) {
+    let cache = null;
+
+    const load = () => {
+        if (cache !== null) return cache;
+        try {
+            const raw = localStorage.getItem(storageKey);
+            const parsed = raw ? JSON.parse(raw) : {};
+            cache = (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
+                ? parsed
+                : {};
+        } catch (e) {
+            cache = {};
         }
-    } catch (e) {
-        _promptStore = {};
-    }
-    return _promptStore;
+        return cache;
+    };
+
+    const save = (store) => {
+        const target = store || cache;
+        if (!target) return;
+        cache = target;
+        try {
+            localStorage.setItem(storageKey, JSON.stringify(target));
+        } catch (e) {
+            console.warn(warnPrefix, e);
+        }
+    };
+
+    const set = (charName, fileName, text) => {
+        if (!charName || !fileName) return;
+        if (typeof text !== 'string' || !text.trim()) return;
+        const store = load();
+        store[`${charName}:${fileName}`] = text;
+        save(store);
+    };
+
+    const get = (charName, fileName) => {
+        if (!charName || !fileName) return null;
+        const store = load();
+        return store[`${charName}:${fileName}`] || null;
+    };
+
+    return { load, save, set, get };
 }
 
-function savePromptStore() {
-    if (!_promptStore) return;
-    try {
-        localStorage.setItem(PROMPT_STORE_KEY, JSON.stringify(_promptStore));
-    } catch (e) {
-        console.warn('[GIC] prompt store save failed:', e);
-    }
+const _promptStore = createScopedJsonStore(
+    PROMPT_STORE_KEY,
+    '[GIC] prompt store save failed:'
+);
+const _negPromptStore = createScopedJsonStore(
+    NEGATIVE_PROMPT_STORE_KEY,
+    '[GIC] negative prompt store save failed:'
+);
+
+function loadPromptStore() {
+    return _promptStore.load();
+}
+
+function savePromptStore(store) {
+    _promptStore.save(store);
 }
 
 function setImagePrompt(charName, fileName, prompt) {
-    if (!charName || !fileName) return;
-    if (typeof prompt !== 'string' || !prompt.trim()) return;
-    const store = loadPromptStore();
-    store[`${charName}:${fileName}`] = prompt;
-    savePromptStore();
+    _promptStore.set(charName, fileName, prompt);
 }
 
 function getImagePrompt(charName, fileName) {
-    if (!charName || !fileName) return null;
-    const store = loadPromptStore();
-    return store[`${charName}:${fileName}`] || null;
+    return _promptStore.get(charName, fileName);
 }
-
-// ============================================================
-// ★ ネガティブプロンプト保管庫
-// ============================================================
-const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
-let _negPromptStore = null;
 
 function loadNegPromptStore() {
-    if (_negPromptStore !== null) return _negPromptStore;
-    try {
-        const raw = localStorage.getItem(NEGATIVE_PROMPT_STORE_KEY);
-        _negPromptStore = raw ? JSON.parse(raw) : {};
-        if (typeof _negPromptStore !== 'object' || _negPromptStore === null) {
-            _negPromptStore = {};
-        }
-    } catch (e) {
-        _negPromptStore = {};
-    }
-    return _negPromptStore;
+    return _negPromptStore.load();
 }
 
-function saveNegPromptStore() {
-    if (!_negPromptStore) return;
-    try {
-        localStorage.setItem(NEGATIVE_PROMPT_STORE_KEY, JSON.stringify(_negPromptStore));
-    } catch (e) {
-        console.warn('[GIC] negative prompt store save failed:', e);
-    }
+function saveNegPromptStore(store) {
+    _negPromptStore.save(store);
 }
 
 function setImageNegativePrompt(charName, fileName, prompt) {
-    if (!charName || !fileName) return;
-    if (typeof prompt !== 'string' || !prompt.trim()) return;
-    const store = loadNegPromptStore();
-    store[`${charName}:${fileName}`] = prompt;
-    saveNegPromptStore();
+    _negPromptStore.set(charName, fileName, prompt);
 }
 
 function getImageNegativePrompt(charName, fileName) {
-    if (!charName || !fileName) return null;
-    const store = loadNegPromptStore();
-    return store[`${charName}:${fileName}`] || null;
+    return _negPromptStore.get(charName, fileName);
 }
 
 function ensureGicBaseFetch() {
