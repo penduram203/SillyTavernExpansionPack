@@ -832,22 +832,186 @@ function notifySdUnavailable(reason) {
 
 // ★ /api/sd/* の生成リクエスト結果を記録（失敗時に無駄な待機をしないため）
 let _lastSdGenResult = { at: 0, ok: true, status: 0 };
+
+function ensureGicBaseFetch() {
+    if (!window.__gicOriginalFetch && typeof window.fetch === 'function') {
+        window.__gicOriginalFetch = window.fetch.bind(window);
+    }
+    if (!Array.isArray(window.__gicFetchInterceptors)) {
+        window.__gicFetchInterceptors = [];
+    }
+    if (!window.__gicUnifiedFetchInstalled && window.__gicOriginalFetch) {
+        window.__gicUnifiedFetchInstalled = true;
+        const baseFetch = window.__gicOriginalFetch;
+        window.fetch = async function (input, init) {
+            const url = typeof input === 'string' ? input : (input?.url || '');
+            for (const hook of window.__gicFetchInterceptors) {
+                if (!hook || typeof hook.match !== 'function' || typeof hook.run !== 'function') continue;
+                if (hook.match(url, input, init)) {
+                    return hook.run(baseFetch.bind(this), input, init, arguments);
+                }
+            }
+            return baseFetch.apply(this, arguments);
+        };
+    }
+}
+
 (function installSdResultMonitor() {
+    ensureGicBaseFetch();
     if (window.__gicSdResultMonitorInstalled) return;
     window.__gicSdResultMonitorInstalled = true;
-    const prevFetch = window.fetch;
-    window.fetch = async function (input, init) {
-        const url = typeof input === 'string' ? input : (input?.url || '');
-        const isSdGen = url.includes('/api/sd/') && !/\/ping\b|\/models|\/samplers|\/schedulers|\/vaes|\/workflows?|\/upscalers|\/options/.test(url);
-        try {
-            const res = await prevFetch.apply(this, arguments);
-            if (isSdGen) _lastSdGenResult = { at: Date.now(), ok: res.ok, status: res.status };
-            return res;
-        } catch (e) {
-            if (isSdGen) _lastSdGenResult = { at: Date.now(), ok: false, status: 0 };
-            throw e;
-        }
-    };
+
+    window.__gicFetchInterceptors.push({
+        name: 'sdResultMonitor',
+        match: (url) =>
+            typeof url === 'string' &&
+            url.includes('/api/sd/') &&
+            !/\/ping\b|\/models|\/samplers|\/schedulers|\/vaes|\/workflows?|\/upscalers|\/options/.test(url),
+        run: async (_boundBaseFetch, _input, _init, rawArgs) => {
+            const baseFetch = window.__gicOriginalFetch;
+            try {
+                const res = await baseFetch.apply(window, rawArgs);
+                _lastSdGenResult = { at: Date.now(), ok: res.ok, status: res.status };
+                return res;
+            } catch (e) {
+                _lastSdGenResult = { at: Date.now(), ok: false, status: 0 };
+                throw e;
+            }
+        },
+    });
+})();
+
+(function installImgThumbListFilter() {
+    ensureGicBaseFetch();
+    if (window.__gicImgThumbListFilterInstalled) return;
+    window.__gicImgThumbListFilterInstalled = true;
+
+    window.__gicFetchInterceptors.push({
+        name: 'imgThumbListFilter',
+        match: (url) => typeof url === 'string' && url.includes('/api/images/list'),
+        run: async (_boundBaseFetch, _input, init, rawArgs) => {
+            const baseFetch = window.__gicOriginalFetch;
+            const resp = await baseFetch.apply(window, rawArgs);
+            if (!resp.ok) return resp;
+            try {
+                const data = await resp.clone().json();
+                if (!Array.isArray(data)) return resp;
+
+                let filterExcluded = 0;
+                let registeredFiles = null;
+                let keywordMatchedFiles = null;
+                const currentFilter = (typeof GIC_SELECTED_KEYWORD_FILTER !== 'undefined')
+                    ? GIC_SELECTED_KEYWORD_FILTER
+                    : 'ALL';
+
+                if (currentFilter !== 'ALL') {
+                    try {
+                        const reverseMap = buildKeywordReverseMap();
+                        if (currentFilter === 'NO-KEY') {
+                            registeredFiles = new Set(reverseMap.keys());
+                        } else if (currentFilter.startsWith('KEY:')) {
+                            const targetKw = currentFilter.slice(4);
+                            keywordMatchedFiles = new Set();
+                            for (const [fileName, kw] of reverseMap.entries()) {
+                                if (kw === targetKw) keywordMatchedFiles.add(fileName);
+                            }
+                        }
+                    } catch (e) { /* ignore */ }
+                }
+
+                let replaced = 0;
+                let removed = 0;
+                let duplicateKept = 0;
+                const filtered = [];
+                const usedThumbs = new Set();
+
+                for (const f of data) {
+                    if (typeof f !== 'string') { filtered.push(f); continue; }
+
+                    if (currentFilter !== 'ALL') {
+                        let checkName = f;
+                        if (f.endsWith('_thum.png') || f.endsWith('_img_thum.png')) {
+                            const orig = resolveOriginalFileName(f);
+                            if (orig) checkName = orig;
+                        }
+                        const cleanCheckName = checkName.split('/').pop().split('?')[0];
+
+                        let shouldExclude = false;
+                        if (currentFilter === 'NO-KEY') {
+                            if (registeredFiles && registeredFiles.has(cleanCheckName)) {
+                                shouldExclude = true;
+                            }
+                        } else if (currentFilter.startsWith('KEY:')) {
+                            if (keywordMatchedFiles && !keywordMatchedFiles.has(cleanCheckName)) {
+                                shouldExclude = true;
+                            }
+                        }
+
+                        if (shouldExclude) {
+                            filterExcluded++;
+                            continue;
+                        }
+                    }
+
+                    if (f.endsWith('_img_thum.png')) { removed++; continue; }
+                    if (f.endsWith('_thum.png')) {
+                        filtered.push(f);
+                        continue;
+                    }
+                    if (/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(f)) {
+                        const thumbName = imageFileToThumbName(f);
+                        if (thumbName) {
+                            if (usedThumbs.has(thumbName)) {
+                                filtered.push(f);
+                                duplicateKept++;
+                                continue;
+                            }
+                            filtered.push(thumbName);
+                            usedThumbs.add(thumbName);
+                            replaced++;
+                            try {
+                                if (!window.__gicListReverseMap) {
+                                    window.__gicListReverseMap = new Map();
+                                }
+                                window.__gicListReverseMap.set(thumbName, f);
+                            } catch (e) { /* ignore */ }
+                            continue;
+                        }
+                    }
+                    filtered.push(f);
+                }
+
+                try {
+                    const reqBody = init?.body ? JSON.parse(init.body) : null;
+                    const charName = reqBody?.folder || null;
+                    if (charName) {
+                        for (const f of filtered) {
+                            if (typeof f !== 'string' || !f.endsWith(IMG_THUMB_SUFFIX)) continue;
+                            const orig = window.__gicListReverseMap?.get(f);
+                            if (orig) ensureImageThumbnail(orig, charName).catch(() => {});
+                        }
+                    }
+                } catch (e) { /* ignore */ }
+
+                if (replaced === 0 && removed === 0 && duplicateKept === 0 && filterExcluded === 0) {
+                    return resp;
+                }
+                console.debug(
+                    `[GIC] 🚫 /api/images/list: 入力=${data.length}, ` +
+                    `元画像→サムネ置換=${replaced}, サムネ除外=${removed}, ` +
+                    `重複維持=${duplicateKept}, フィルター除外=${filterExcluded}, 出力=${filtered.length}`
+                );
+                return new Response(JSON.stringify(filtered), {
+                    status: resp.status,
+                    statusText: resp.statusText,
+                    headers: resp.headers,
+                });
+            } catch (e) {
+                return resp;
+            }
+        },
+    });
+    console.log('[GIC] 🚫 /api/images/list で元画像→サムネイル置換 + キーワードフィルターを有効化');
 })();
 
 function sdFailedSince(startedAt) {
