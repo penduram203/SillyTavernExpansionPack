@@ -2677,14 +2677,7 @@ function isImageThumbName(name) {
     return typeof name === 'string' && name.endsWith(IMG_THUMB_SUFFIX);
 }
 
-function imgThumbNameToOriginal(thumbName) {
-    if (!thumbName || typeof thumbName !== 'string') return null;
-    if (!thumbName.endsWith(IMG_THUMB_SUFFIX)) return null;
-    return thumbName.slice(0, -IMG_THUMB_SUFFIX.length) + '.png';
-}
-
 // ===== ユーティリティ =====
-
 function isGeneratedImageMessage(message) {
     return Array.isArray(message?.extra?.media) &&
            message.extra.media.some(m => m.source === 'generated');
@@ -3805,16 +3798,6 @@ async function fetchAndCacheImage(charName, fileName) {
     }
 }
 
-function getUploadHeaders() {
-    try {
-        const headers = { ...getRequestHeaders() };
-        Object.keys(headers).forEach(k => {
-            if (k.toLowerCase() === 'content-type') delete headers[k];
-        });
-        return headers;
-    } catch (e) { return {}; }
-}
-
 function blobToBase64(blob) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -4839,104 +4822,6 @@ function setupHoverPreload() {
     }, { passive: true });
 
     console.log('[GIC] 🖱️ サムネ hover 時の元画像先読みを開始しました');
-}
-
-// ============================================================
-// ★ 既存 IndexedDB サムネイルを一括でディスクに書き出す（一回限りの移行）
-// ============================================================
-async function migrateCacheToDisk() {
-    const charName = getCurrentCharacterName();
-    if (!charName) return { migrated: 0, failed: 0, skipped: 0 };
-
-    console.log(`[GIC] 🔄 キャッシュ→ディスク移行開始: ${charName}`);
-
-    let migrated = 0;
-    let failed = 0;
-    let skipped = 0;
-
-    try {
-        const db = await openImgDB();
-        const keys = await new Promise((resolve, reject) => {
-            const tx = db.transaction(IMG_DB_STORE, 'readonly');
-            const req = tx.objectStore(IMG_DB_STORE).getAllKeys();
-            req.onsuccess = () => resolve(req.result || []);
-            req.onerror = () => reject(req.error);
-        });
-
-        const prefix = `${charName}:`;
-        const thumbKeys = keys.filter(k =>
-            k.startsWith(prefix) && k.endsWith(':imgthumb')
-        );
-
-        console.log(`[GIC] 🔄 対象サムネイル: ${thumbKeys.length} 件`);
-
-        for (const key of thumbKeys) {
-            const mid = key.slice(prefix.length, -(':imgthumb'.length));
-            const imageFileName = mid;
-
-            if (imageFileName.endsWith('_thum.png') || imageFileName.endsWith('_img_thum.png')) {
-                console.debug(`[GIC] ⏭ 不正キーをスキップ: ${imageFileName}`);
-                skipped++;
-                continue;
-            }
-
-            const thumbName = imageFileToThumbName(imageFileName);
-            if (!thumbName) { skipped++; continue; }
-
-            const diskUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(thumbName);
-
-            if (await checkFileExists(diskUrl, false)) { skipped++; continue; }
-
-            // ★ 元画像の存在確認（削除済み画像のサムネを作らない）
-            const origUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(imageFileName);
-            if (!(await checkFileExists(origUrl))) {
-                console.debug(`[GIC] ⏭ 元画像なし → 移行スキップ: ${imageFileName}`);
-                skipped++;
-                continue;
-            }
-
-            try {
-                const blob = await new Promise((resolve, reject) => {
-                    const tx = db.transaction(IMG_DB_STORE, 'readonly');
-                    const req = tx.objectStore(IMG_DB_STORE).get(key);
-                    req.onsuccess = () => resolve(req.result);
-                    req.onerror = () => reject(req.error);
-                });
-
-                if (!blob) { failed++; continue; }
-
-                const diskUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(thumbName);
-                if (await checkFileExists(diskUrl, false)) { skipped++; continue; }
-
-                // ★ 元画像が存在しない場合はサムネを書き出さない（孤立サムネ防止）
-                const origUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(imageFileName);
-                if (!(await checkFileExists(origUrl))) {
-                    console.debug(`[GIC] ⏭ 元画像なし → 移行スキップ: ${imageFileName}`);
-                    skipped++;
-                    continue;
-                }
-                
-                const ok = await uploadThumbnailBlob(charName, blob, thumbName);
-                if (ok) {
-                    migrated++;
-                    _thumbExistCache.delete(diskUrl);
-                    if (migrated % 20 === 0) {
-                        console.log(`[GIC] 🔄 進捗: ${migrated}/${thumbKeys.length}`);
-                    }
-                } else {
-                    failed++;
-                }
-            } catch (e) {
-                failed++;
-            }
-        }
-
-        console.log(`[GIC] ✅ 移行完了: 成功 ${migrated}件 / 失敗 ${failed}件 / スキップ ${skipped}件`);
-        return { migrated, failed, skipped };
-    } catch (e) {
-        console.warn('[GIC] 移行エラー:', e);
-        return { migrated, failed, skipped, error: e.message };
-    }
 }
 
 // ============================================================
@@ -10740,7 +10625,6 @@ function exposeGicApi() {
         generateVideoThumbnailBlob,
         videoFileToThumbName,
         isThumbFileName,
-        getUploadHeaders,
         getCharName: getCurrentCharacterName,
 
         ensureImageThumbnail,
@@ -10750,7 +10634,6 @@ function exposeGicApi() {
         cleanupExistingImgThumbs,
         cleanupInvalidImgThumbs,
         cleanupOrphanThumbs,
-        migrateCacheToDisk,
         resolveOriginalFileName,
         _ensureImageThumbCached,      // ★ 追加
         _ensureVideoThumbCached,      // ★ 追加
