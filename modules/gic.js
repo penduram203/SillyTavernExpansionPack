@@ -3798,6 +3798,16 @@ async function fetchAndCacheImage(charName, fileName) {
     }
 }
 
+function getUploadHeaders() {
+    try {
+        const headers = { ...getRequestHeaders() };
+        Object.keys(headers).forEach(k => {
+            if (k.toLowerCase() === 'content-type') delete headers[k];
+        });
+        return headers;
+    } catch (e) { return {}; }
+}
+                
 function blobToBase64(blob) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
