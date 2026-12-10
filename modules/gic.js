@@ -8223,6 +8223,19 @@ async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor =
             syncGalleryButtonVisibility();
             applyPageNumbers();
             applyGalleryLayout();
+
+            // nanogallery2 のテンプレート展開完了後にレイアウトを再同期
+            setTimeout(() => {
+                try {
+                    if (isGalleryOpen()) {
+                        applyGalleryWindowLayout();
+                        enforceGalleryGridLayout();
+                        applyPageNumbers();
+                        restructureGalleryHeader();
+                    }
+                } catch (_) { /* ignore */ }
+            }, 150);
+
             console.log('[GIC] ✅ 一括削除後のギャラリー再起動完了 (STJEditor 保護維持)');
         } catch (e) {
             console.warn('[GIC] 一括削除後の状態復元失敗:', e);
