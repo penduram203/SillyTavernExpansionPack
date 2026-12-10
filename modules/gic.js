@@ -6356,13 +6356,6 @@ function updatePromptOverlay(panel) {
     modelLabel.textContent = 'Model';
     modelLabel.style.cssText = 'opacity:0.75;min-width:56px;flex-shrink:0;';
     
-    const modelValue = document.createElement('span');
-    modelValue.className = 'gic-overlay-model-value';
-    modelValue.style.cssText = 'word-break:break-all;font-weight:500;';
-    
-    modelRow.appendChild(modelLabel);
-    modelRow.appendChild(modelValue);
-
     const modelEl = overlay.querySelector('.gic-overlay-model-value');
     if (modelEl) {
         modelEl.textContent = resolveImageModelForDisplay(charName, currentFileName, originalFileName);
