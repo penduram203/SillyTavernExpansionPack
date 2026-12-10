@@ -6199,7 +6199,7 @@ function resolveImageModelForDisplay(charName, fileName, origFileName) {
         const normalizedSaved = normalizeModelDisplayName(saved);
         if (normalizedSaved) return normalizedSaved;
     }
-    return getCurrentImageGenerationModel() || '未登録';
+    return '未登録';
 }
 
 function updatePromptOverlay(panel) {
