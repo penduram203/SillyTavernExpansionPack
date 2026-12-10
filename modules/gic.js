@@ -2798,10 +2798,6 @@ function isTextStylingPanelOpen() {
 //     5. 旧ファイル削除（最後 - 失敗してもリネーム済みなので致命的でない）
 // ============================================================
 async function maybeRenameGeneratedImage(message, originalUrl) {
-    const charName = getCurrentCharacterName();
-    if (charName) {
-        registerImageModelFromCurrentWorkflow(charName, [oldFileName, newFileName].filter(Boolean));
-    }
     if (!message || !originalUrl) return null;
 
     // URL から char フォルダ名とファイル名を取得
@@ -2848,6 +2844,18 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
     const newFileName = `${baseName}_${ctx.entryKey}_${timestamp}.${ext.toLowerCase()}`;
     if (newFileName === oldFileName) return null;
 
+    // oldFileName と newFileName が確定した後に呼ぶ
+    const activeCharName = getCurrentCharacterName();
+    if (activeCharName) {
+        registerImageModelFromCurrentWorkflow(
+            activeCharName,
+            [
+                typeof oldFileName !== 'undefined' ? oldFileName : '',
+                typeof newFileName !== 'undefined' ? newFileName : '',
+            ].filter(Boolean)
+        );
+    }
+    
     const oldPath = `/user/images/${charFolder}/${oldFileName}`;
 
     // ---- 1. 旧ファイル取得 ----
