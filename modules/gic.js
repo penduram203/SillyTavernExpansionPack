@@ -3603,6 +3603,13 @@ function ensureThumbCacheVersion() {
 // ★ 特定キャラの画像キャッシュを全クリア（ギャラリー更新用）
 //   ファイル名が同じでも中身が更新された場合に再取得させる
 // ============================================================
+function scheduleRevokeBlobUrl(url, delayMs = 30000) {
+    if (!url || typeof url !== 'string' || !url.startsWith('blob:')) return;
+    setTimeout(() => {
+        try { URL.revokeObjectURL(url); } catch (_) { /* ignore */ }
+    }, delayMs);
+}
+
 async function clearImageCacheForChar(charName) {
     if (!charName) return 0;
     try {
@@ -3616,7 +3623,7 @@ async function clearImageCacheForChar(charName) {
         const prefix = `${charName}:`;
         const toDelete = keys.filter(k => typeof k === 'string' && k.startsWith(prefix));
         if (toDelete.length === 0) return 0;
-
+ 
         await new Promise((resolve, reject) => {
             const tx = db.transaction(IMG_DB_STORE, 'readwrite');
             const store = tx.objectStore(IMG_DB_STORE);
@@ -3628,11 +3635,7 @@ async function clearImageCacheForChar(charName) {
         for (const k of toDelete) {
             const url = _imgBlobUrlCache.get(k);
             if (url) {
-                // ★ 即座に revoke すると、まだ <img> が参照中の URL が無効化され
-                //    サムネが真っ黒になる。30秒遅延してから revoke する。
-                setTimeout(() => {
-                    try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
-                }, 30000);
+                scheduleRevokeBlobUrl(url, 30000);
             }
             _imgBlobUrlCache.delete(k);
         }
@@ -6621,6 +6624,7 @@ function resetGalleryHeightCache() {
     if (pager) pager.remove();
 
     _bulkDeleteMode = false;
+    pruneStaleBulkSelections();
     _bulkDeleteSelected.clear();
     document.body.classList.remove('gic-bulk-delete-mode');
     document.querySelectorAll('.gic-bulk-selected').forEach(el => el.classList.remove('gic-bulk-selected'));
@@ -6635,6 +6639,7 @@ function resetGalleryHeightCache() {
 
     const galleryEl = document.getElementById('gallery');
     if (galleryEl) galleryEl.style.removeProperty('--gic-bulk-banner-text');
+    currentPreviewEl = null;
 }
 
 function positionPager(pager) {
@@ -7434,9 +7439,20 @@ function enterBulkDeleteMode() {
     setGallerySortContainerVisible(false);
 }
 
+function pruneStaleBulkSelections() {
+    if (!_bulkDeleteSelected || typeof _bulkDeleteSelected.forEach !== 'function') return;
+    for (const [el] of [..._bulkDeleteSelected.entries()]) {
+        if (!el || !el.isConnected) {
+            try { el?.classList?.remove?.('gic-bulk-selected'); } catch (_) { /* ignore */ }
+            _bulkDeleteSelected.delete(el);
+        }
+    }
+}
+       
 function exitBulkDeleteMode() {
     if (!_bulkDeleteMode) return;
     _bulkDeleteMode = false;
+    pruneStaleBulkSelections();
     _bulkDeleteSelected.clear();
     document.body.classList.remove('gic-bulk-delete-mode');
     document.querySelectorAll('.gic-bulk-selected').forEach(el => el.classList.remove('gic-bulk-selected'));
@@ -9189,6 +9205,7 @@ function hideGalleryAttachmentsImmediately(reason = '') {
         g.style.setProperty('visibility', 'hidden', 'important');
     }
     window.__gicPendingPreview = null;
+    if (typeof _lastHoverThumb !== 'undefined') _lastHoverThumb = null;
     const pager = document.querySelector('.gic-pagination-pager');
     if (pager) { pager.remove(); _lastPagerSignature = ''; }
     const previews = getAllPreviews();
@@ -9203,6 +9220,7 @@ function hideGalleryAttachmentsImmediately(reason = '') {
     if (_bulkDeleteMode) {
         document.body.classList.remove('gic-bulk-delete-mode');
         _bulkDeleteMode = false;
+        pruneStaleBulkSelections();
         _bulkDeleteSelected.clear();
     }
     const floatingBtn = document.getElementById('gic-floating-bulk-exit');
