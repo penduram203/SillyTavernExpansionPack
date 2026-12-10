@@ -688,6 +688,35 @@ async function updateKeywordFilterDropdownOptions() {
 
 const PROMPT_STORE_KEY = 'gic_prompt_store_v1';
 const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
+const MODEL_STORE_KEY = 'gic_model_store_v1';
+const _modelStore = createScopedJsonStore(
+    MODEL_STORE_KEY,
+    '[GIC] model store save failed:'
+);
+
+function setImageModel(charName, fileName, modelName) {
+    if (!charName || !fileName) return;
+    if (typeof modelName !== 'string' || !modelName.trim()) return;
+    _modelStore.set(charName, fileName.trim(), modelName.trim());
+}
+
+function getImageModel(charName, fileName) {
+    if (!charName || !fileName) return null;
+    return _modelStore.get(charName, fileName.trim()) || null;
+}
+
+function getCurrentComfyWorkflowModel() {
+    const select = document.getElementById('sd_comfy_workflow');
+    if (!select) return '';
+
+    const selectedOption = select.options?.[select.selectedIndex] || null;
+    const raw =
+        (selectedOption && (selectedOption.textContent || selectedOption.value)) ||
+        select.value ||
+        '';
+
+    return String(raw).trim();
+}
 
 function createScopedJsonStore(storageKey, warnPrefix) {
     let cache = null;
@@ -732,6 +761,19 @@ function createScopedJsonStore(storageKey, warnPrefix) {
     };
 
     return { load, save, set, get };
+}
+
+function registerImageModelFromCurrentWorkflow(charName, fileNames) {
+    if (!charName) return;
+    const modelName = getCurrentComfyWorkflowModel();
+    if (!modelName) return;
+
+    const list = Array.isArray(fileNames) ? fileNames : [fileNames];
+    for (const name of list) {
+        if (typeof name === 'string' && name.trim()) {
+            setImageModel(charName, name.trim(), modelName);
+        }
+    }
 }
 
 const _promptStore = createScopedJsonStore(
@@ -5645,6 +5687,32 @@ function createPromptOverlay(container) {
     resolutionRow.appendChild(resolutionLabelBtn);
     resolutionRow.appendChild(resolutionText);
 
+    // 2.5. モデル行：[Model] モデルファイル名
+    const modelRow = makeRow('gic-model-row');
+    const modelLabelBtn = makeBadge('gic-model-label-btn', 'Model');
+
+    const modelText = document.createElement('div');
+    modelText.className = 'gic-model-text';
+    modelText.style.cssText = [
+        'padding: 4px 10px;',
+        'background: rgba(0, 0, 0, 0.85);',
+        'color: rgb(220, 240, 255);',
+        'border: 1px solid rgb(85, 85, 85);',
+        'border-radius: 4px;',
+        'font-size: 13px;',
+        'font-weight: bold;',
+        'font-family: monospace;',
+        'pointer-events: none;',
+        'user-select: none;',
+        'line-height: 1.3;',
+        'max-width: 100%;',
+        'word-break: break-all;',
+        'box-sizing: border-box;',
+    ].join(' ');
+
+    modelRow.appendChild(modelLabelBtn);
+    modelRow.appendChild(modelText);
+    
     // 3. 操作ボタン行
     const copyRow = document.createElement('div');
     copyRow.className = 'gic-copy-row';
@@ -5762,6 +5830,7 @@ function createPromptOverlay(container) {
 
     overlay.appendChild(keywordRow);
     overlay.appendChild(resolutionRow);
+    overlay.appendChild(modelRow);
     overlay.appendChild(copyRow);
     overlay.appendChild(promptPanel);
     overlay.appendChild(negPanel);
@@ -6100,6 +6169,15 @@ function resolveImageIdentityForOverlay(img, hostEl) {
     return { charName, fileName };
 }
 
+function resolveImageModelForDisplay(charName, fileName, origFileName) {
+    const candidates = [fileName, origFileName].filter(Boolean);
+    for (const name of candidates) {
+        const saved = getImageModel(charName, name);
+        if (saved) return saved;
+    }
+    return getCurrentComfyWorkflowModel() || '未登録';
+}
+
 function updatePromptOverlay(panel) {
     if (!panel) {
         gicOverlayLog('updatePromptOverlay aborted: panel is null/undefined');
@@ -6127,9 +6205,11 @@ function updatePromptOverlay(panel) {
 
     if (!img.dataset.gicOrigChar) img.dataset.gicOrigChar = charName;
     if (!img.dataset.gicOrigFile) img.dataset.gicOrigFile = fileName;
+    const origFileName = img.dataset.gicOrigFile || fileName;
 
     const prompt = getImagePrompt(charName, fileName) || '';
     const negativePrompt = getImageNegativePrompt(charName, fileName) || '';
+    const modelValue = resolveImageModelForDisplay(charName, fileName, origFileName);
 
     // ★ 既存オーバーレイの内容が変わっていない場合は以降の処理をスキップ
     //   MutationObserver → syncModalPreviews → updatePromptOverlay のループを断つ
@@ -6138,7 +6218,8 @@ function updatePromptOverlay(panel) {
     if (existingOverlay) {
         const samePrompt = (existingOverlay.dataset.gicPrompt || '') === prompt;
         const sameNeg    = (existingOverlay.dataset.gicNegPrompt || '') === negativePrompt;
-        if (samePrompt && sameNeg) {
+        const sameModel  = (existingOverlay.dataset.gicModel || '') === modelValue;
+        if (samePrompt && sameNeg && sameModel) {
             gicOverlayLog('updatePromptOverlay: content unchanged, skip redraw');
             return;
         }
@@ -6176,6 +6257,7 @@ function updatePromptOverlay(panel) {
     // overlay 生成・取得直後、各子要素の描画更新前
     overlay.dataset.gicPrompt = prompt;
     overlay.dataset.gicNegPrompt = negativePrompt;
+    overlay.dataset.gicModel = modelValue;
 
     applySplitOverlayLayout(targetContainer, overlay);
 
@@ -6260,6 +6342,36 @@ function updatePromptOverlay(panel) {
         mediaEl.addEventListener('loadedmetadata', syncResolution);
     }
 
+    const modelRow = overlay.querySelector('.gic-model-row');
+    const modelText = overlay.querySelector('.gic-model-text');
+    if (modelRow && modelText) {
+        if (modelText.textContent !== modelValue) {
+            modelText.textContent = modelValue;
+        }
+        modelRow.style.display = 'flex';
+    }
+    
+    const modelRow = document.createElement('div');
+    modelRow.className = 'gic-overlay-meta-row gic-overlay-model-row';
+    modelRow.style.cssText = 'display:flex;align-items:baseline;gap:8px;margin:2px 0;font-size:13px;line-height:1.4;';
+    
+    const modelLabel = document.createElement('span');
+    modelLabel.className = 'gic-overlay-meta-label';
+    modelLabel.textContent = 'Model';
+    modelLabel.style.cssText = 'opacity:0.75;min-width:56px;flex-shrink:0;';
+    
+    const modelValue = document.createElement('span');
+    modelValue.className = 'gic-overlay-model-value';
+    modelValue.style.cssText = 'word-break:break-all;font-weight:500;';
+    
+    modelRow.appendChild(modelLabel);
+    modelRow.appendChild(modelValue);
+
+    const modelEl = overlay.querySelector('.gic-overlay-model-value');
+    if (modelEl) {
+        modelEl.textContent = resolveImageModelForDisplay(charName, currentFileName, originalFileName);
+    }
+    
     const copyBtn = overlay.querySelector('.gic-prompt-copy');
     if (copyBtn) copyBtn.style.display = prompt ? '' : 'none';
 
