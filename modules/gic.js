@@ -8040,29 +8040,24 @@ async function executeBulkDelete() {
     _bulkDeleteSelected.forEach(path => { if (path) paths.push(path); });
     if (paths.length === 0) { console.warn('[GIC-Bulk] 有効なパスがありません'); return; }
 
-    // ★ 削除成功した元ファイル名を収集（JSON 編集画面への通知用）
     const deletedFileNames = new Set();
     const currentCharName = getCurrentCharacterName();
 
     let successCount = 0, failCount = 0;
     for (const path of paths) {
-        // ★ サムネイルパスなら元ファイルパスに変換して優先削除
         const originalPath = convertThumbPathToOriginal(path);
         let ok = false;
 
         if (originalPath !== path) {
-            // サムネイルパス → 元ファイルを削除（成功必須）
             const origResult = await tryDeleteImage(originalPath);
             if (origResult.ok) {
                 ok = true;
                 console.log(`[GIC-Bulk] ✅ 元ファイル削除: ${origResult.usedPath}`);
-                // サムネイル自体も削除（ベストエフォート／失敗しても無視）
                 tryDeleteImage(path).catch(() => {});
             } else {
                 console.warn(`[GIC-Bulk] ⚠️ 元ファイル削除に失敗: ${originalPath}`);
             }
         } else {
-            // 非サムネイルパス（元ファイル名そのまま） → 直接削除
             const result = await tryDeleteImage(path);
             if (result.ok) {
                 ok = true;
@@ -8072,17 +8067,33 @@ async function executeBulkDelete() {
 
         if (ok) {
             successCount++;
-            // ★ 削除成功した元ファイル名を収集
             const fileName = extractFileNameFromBulkPath(originalPath);
-            if (fileName) deletedFileNames.add(fileName);
+            if (fileName) {
+                deletedFileNames.add(fileName);
+                // 削除済みファイルのメモリ/サムネキャッシュを無効化
+                if (currentCharName) {
+                    try {
+                        _thumbExistCache?.delete?.(`/user/images/${currentCharName}/${fileName}`);
+                        const origBlobUrl = _imgBlobUrlCache?.get?.(`${currentCharName}:${fileName}`);
+                        if (origBlobUrl && origBlobUrl.startsWith('blob:')) {
+                            setTimeout(() => { try { URL.revokeObjectURL(origBlobUrl); } catch (_) {} }, 30000);
+                        }
+                        const thumbBlobUrl = _imgBlobUrlCache?.get?.(`${currentCharName}:${fileName}:imgthumb`);
+                        if (thumbBlobUrl && thumbBlobUrl.startsWith('blob:')) {
+                            setTimeout(() => { try { URL.revokeObjectURL(thumbBlobUrl); } catch (_) {} }, 30000);
+                        }
+                        _imgBlobUrlCache?.delete?.(`${currentCharName}:${fileName}`);
+                        _imgBlobUrlCache?.delete?.(`${currentCharName}:${fileName}:imgthumb`);
+                        _imgThumbKnown?.delete?.(`${currentCharName}:${fileName}`);
+                    } catch (_) { /* ignore */ }
+                }
+            }
         } else {
             failCount++;
         }
     }
     console.log(`[GIC-Bulk] 完了: 成功 ${successCount} / 失敗 ${failCount}`);
 
-    // ★ JSON 編集画面 / image_display_extension に削除を通知
-    //    （character.data からの除去と、開いているエディタのセルからの除去）
     if (deletedFileNames.size > 0 && currentCharName) {
         const fileNames = [...deletedFileNames];
         try {
@@ -8109,7 +8120,6 @@ async function executeBulkDelete() {
                 try { return decodeURIComponent(p).split('?')[0].split('#')[0]; }
                 catch (e) { return p.split('?')[0].split('#')[0]; }
             })();
-            // ★ 完全一致のみ（部分一致だと無関係な画像削除で誤ってモードが切り替わる）
             if (targetNormalized === pNormalized) {
                 shouldClear = true;
                 break;
@@ -8122,71 +8132,88 @@ async function executeBulkDelete() {
         }
     }
 
+    const savedState = captureGalleryUiState();
     exitBulkDeleteMode();
-    await refreshGalleryAfterBulkDelete();
+    await refreshGalleryAfterBulkDelete(savedState, false);
 }
 
-async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor) {
-    try {
-        closeGalleryProgrammatically();
-    } catch (e) {
-        console.warn('[GIC] 一括削除後のギャラリークローズ失敗:', e);
+async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor = false) {
+    if (!shouldReopenStjEditor && typeof _gicBeginPreserveStjEditor === 'function') {
+        _gicBeginPreserveStjEditor();
     }
-
-    await waitForCondition(
-        () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
-        { timeoutMs: 1200, intervalMs: 80 }
-    );
-
-    if (typeof window.__gicMarkPendingReopen === 'function') {
-        window.__gicMarkPendingReopen();
-    }
-
-    openGalleryFromGic(true);
-
-    await waitForCondition(
-        () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
-        { timeoutMs: 3000, intervalMs: 100 }
-    );
-
-    await waitForCondition(
-        () => {
-            const g = document.getElementById('gallery');
-            if (!g) return false;
-            return g.querySelectorAll(
-                '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
-            ).length > 0;
-        },
-        { timeoutMs: 1500, intervalMs: 100 }
-    );
+    window.StjAutoExport?.suppress?.('refreshGalleryAfterBulkDelete');
 
     try {
-        if (typeof window.__gicMarkUserOpened === 'function') {
-            window.__gicMarkUserOpened();
-        }
-        if (typeof window.__gicClearPendingReopen === 'function') {
-            window.__gicClearPendingReopen();
-        }
-        await restoreGalleryUiState(savedState);
-        _paginationSnapshot = { count: -1, since: 0, stable: true };
-        _lastPagerSignature = '';
-        _galleryTotalPagesCache = 0;
-        applyPageNumbers();
-        applyGalleryLayout();
-    } catch (e) {
-        console.warn('[GIC] 一括削除後の状態復元失敗:', e);
-    }
-
-    if (shouldReopenStjEditor && typeof window.STJEditor?.open === 'function') {
         try {
-            window.STJEditor.open();
-            console.log('[GIC] 一括削除後に STJEditor を再オープンしました');
+            closeGalleryProgrammatically();
         } catch (e) {
-            console.warn('[GIC] STJEditor 再オープン失敗:', e);
+            console.warn('[GIC] 一括削除後のギャラリークローズ失敗:', e);
+        }
+
+        await waitForCondition(
+            () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
+            { timeoutMs: 1200, intervalMs: 80 }
+        );
+
+        if (typeof window.__gicMarkPendingReopen === 'function') {
+            window.__gicMarkPendingReopen();
+        }
+
+        openGalleryFromGic(true);
+
+        await waitForCondition(
+            () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+            { timeoutMs: 3000, intervalMs: 100 }
+        );
+
+        await waitForCondition(
+            () => {
+                const g = document.getElementById('gallery');
+                if (!g) return false;
+                return g.querySelectorAll(
+                    '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
+                ).length > 0;
+            },
+            { timeoutMs: 1500, intervalMs: 100 }
+        );
+
+        try {
+            if (typeof window.__gicMarkUserOpened === 'function') {
+                window.__gicMarkUserOpened();
+            }
+            if (typeof window.__gicClearPendingReopen === 'function') {
+                window.__gicClearPendingReopen();
+            }
+            await restoreGalleryUiState(savedState);
+            _paginationSnapshot = { count: -1, since: 0, stable: true };
+            _lastPagerSignature = '';
+            _galleryTotalPagesCache = 0;
+            applyPageNumbers();
+            applyGalleryLayout();
+        } catch (e) {
+            console.warn('[GIC] 一括削除後の状態復元失敗:', e);
+        }
+
+        if (shouldReopenStjEditor && typeof window.STJEditor?.open === 'function') {
+            try {
+                window.STJEditor.open();
+                console.log('[GIC] 一括削除後に STJEditor を再オープンしました');
+            } catch (e) {
+                console.warn('[GIC] STJEditor 再オープン失敗:', e);
+            }
+        }
+    } finally {
+        if (typeof window.StjAutoExport?.suppressFor === 'function') {
+            window.StjAutoExport.suppressFor(4000);
+        }
+        if (typeof window.StjAutoExport?.resume === 'function') {
+            window.StjAutoExport.resume('refreshGalleryAfterBulkDelete');
+        }
+        if (!shouldReopenStjEditor && typeof _gicEndPreserveStjEditor === 'function') {
+            _gicEndPreserveStjEditor();
         }
     }
 }
-
 function captureGalleryUiState() {
     const state = { pageIndex: 0, scrollTop: 0, pagerWindowStart: _paginationWindowStart };
     const dots = document.querySelectorAll('.nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage');
