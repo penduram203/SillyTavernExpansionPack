@@ -819,6 +819,7 @@ function savePromptStore(store) {
 function setImagePrompt(charName, fileName, prompt) {
     _promptStore.set(charName, fileName, prompt);
 }
+registerImageModelFromCurrentWorkflow(charName, fileName);
 
 function getImagePrompt(charName, fileName) {
     return _promptStore.get(charName, fileName);
@@ -2797,6 +2798,7 @@ function isTextStylingPanelOpen() {
 //     5. 旧ファイル削除（最後 - 失敗してもリネーム済みなので致命的でない）
 // ============================================================
 async function maybeRenameGeneratedImage(message, originalUrl) {
+    registerImageModelFromCurrentWorkflow(charName, [oldFileName, newFileName].filter(Boolean));
     if (!message || !originalUrl) return null;
 
     // URL から char フォルダ名とファイル名を取得
@@ -2936,6 +2938,7 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
     try { window.GicLorebook?.clearPendingGenerationContext?.(); } catch (e) { /* ignore */ }
 
     console.log(`[GIC] 📝 ファイル名変更: ${oldFileName} → ${newFileName}`);
+    registerImageModelFromCurrentWorkflow(charName, [oldFileName, newFileName].filter(Boolean));
     return newUrl;
 }
 
