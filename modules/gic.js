@@ -8171,14 +8171,30 @@ async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor =
             { timeoutMs: 1200, intervalMs: 80 }
         );
 
+        // クローズ判定キャッシュと開閉状態をリセットして再オープンをブロックさせない
+        if (typeof _galleryOpenCache !== 'undefined') {
+            _galleryOpenCache = { value: false, timestamp: 0 };
+        }
+        if (typeof lastGalleryStateForGic !== 'undefined') {
+            lastGalleryStateForGic = null;
+        }
         if (typeof window.__gicMarkPendingReopen === 'function') {
             window.__gicMarkPendingReopen();
+        }
+        if (typeof window.__gicMarkUserOpened === 'function') {
+            window.__gicMarkUserOpened();
         }
 
         openGalleryFromGic(true);
 
         await waitForCondition(
-            () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
+            () => {
+                if (isGalleryOpen()) return true;
+                const g = document.getElementById('gallery');
+                if (!g) return false;
+                const cs = window.getComputedStyle(g);
+                return cs.display !== 'none' && cs.visibility !== 'hidden';
+            },
             { timeoutMs: 3000, intervalMs: 100 }
         );
 
@@ -8190,13 +8206,10 @@ async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor =
                     '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
                 ).length > 0;
             },
-            { timeoutMs: 1500, intervalMs: 100 }
+            { timeoutMs: 2500, intervalMs: 100 }
         );
 
         try {
-            if (typeof window.__gicMarkUserOpened === 'function') {
-                window.__gicMarkUserOpened();
-            }
             if (typeof window.__gicClearPendingReopen === 'function') {
                 window.__gicClearPendingReopen();
             }
@@ -8204,8 +8217,13 @@ async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor =
             _paginationSnapshot = { count: -1, since: 0, stable: true };
             _lastPagerSignature = '';
             _galleryTotalPagesCache = 0;
+            if (typeof lastGalleryStateForGic !== 'undefined') {
+                lastGalleryStateForGic = null;
+            }
+            syncGalleryButtonVisibility();
             applyPageNumbers();
             applyGalleryLayout();
+            console.log('[GIC] ✅ 一括削除後のギャラリー再起動完了 (STJEditor 保護維持)');
         } catch (e) {
             console.warn('[GIC] 一括削除後の状態復元失敗:', e);
         }
@@ -8219,6 +8237,9 @@ async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor =
             }
         }
     } finally {
+        if (typeof window.__gicClearPendingReopen === 'function') {
+            window.__gicClearPendingReopen();
+        }
         if (typeof window.StjAutoExport?.suppressFor === 'function') {
             window.StjAutoExport.suppressFor(4000);
         }
@@ -8230,6 +8251,7 @@ async function refreshGalleryAfterBulkDelete(savedState, shouldReopenStjEditor =
         }
     }
 }
+
 function captureGalleryUiState() {
     const state = { pageIndex: 0, scrollTop: 0, pagerWindowStart: _paginationWindowStart };
     const dots = document.querySelectorAll('.nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage');
