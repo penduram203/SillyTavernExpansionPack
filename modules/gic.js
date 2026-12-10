@@ -705,17 +705,38 @@ function getImageModel(charName, fileName) {
     return _modelStore.get(charName, fileName.trim()) || null;
 }
 
-function getCurrentComfyWorkflowModel() {
-    const select = document.getElementById('sd_comfy_workflow');
-    if (!select) return '';
+function normalizeModelDisplayName(rawName) {
+    if (!rawName || typeof rawName !== 'string') return '';
+    let name = rawName.trim();
+    if (!name || name.endsWith('.json')) return '';
+    // パス区切りが含まれる場合は末尾のファイル名部分を取得
+    name = name.split('/').pop().split('\\').pop();
+    // よくあるモデル拡張子を除去
+    name = name.replace(/\.(safetensors|ckpt|pt|pth|bin|gguf)$/i, '');
+    return name.trim();
+}
 
-    const selectedOption = select.options?.[select.selectedIndex] || null;
-    const raw =
-        (selectedOption && (selectedOption.textContent || selectedOption.value)) ||
-        select.value ||
-        '';
+function getCurrentImageGenerationModel() {
+    const candidateSelectors = [
+        '#sd_model',
+        '#comfy_model',
+        'select[id*="sd_model"]',
+        'select[id*="model"][id*="sd"]',
+        'select[id*="comfy"][id*="model"]',
+        '#sd_checkpoint',
+        'select[name*="model"]',
+    ];
 
-    return String(raw).trim();
+    for (const selector of candidateSelectors) {
+        const el = document.querySelector(selector);
+        if (!el || el.tagName !== 'SELECT') continue;
+        const opt = el.options?.[el.selectedIndex] || null;
+        const raw = (opt && (opt.textContent || opt.value)) || el.value || '';
+        const normalized = normalizeModelDisplayName(raw);
+        if (normalized) return normalized;
+    }
+
+    return '';
 }
 
 function createScopedJsonStore(storageKey, warnPrefix) {
