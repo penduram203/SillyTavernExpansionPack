@@ -138,15 +138,26 @@ function applyWildcards(prompt, wildcards) {
     if (!prompt || typeof prompt !== 'string') return prompt;
     if (!wildcards || typeof wildcards !== 'object') return prompt;
 
-    const keys = Object.keys(wildcards)
-        .filter(k => k && Array.isArray(wildcards[k]) && wildcards[k].length > 0)
-        .sort((a, b) => b.length - a.length);
+    const normalizedMap = {};
+    for (const [k, rawVal] of Object.entries(wildcards)) {
+        if (!k) continue;
+        let list = [];
+        if (Array.isArray(rawVal)) {
+            list = rawVal.map(v => String(v).trim()).filter(Boolean);
+        } else if (typeof rawVal === 'string') {
+            list = splitValues(rawVal);
+        }
+        if (list.length > 0) {
+            normalizedMap[k] = list;
+        }
+    }
 
+    const keys = Object.keys(normalizedMap).sort((a, b) => b.length - a.length);
     if (keys.length === 0) return prompt;
 
     const selections = {};
     for (const key of keys) {
-        const values = wildcards[key];
+        const values = normalizedMap[key];
         selections[key] = values[Math.floor(Math.random() * values.length)];
     }
 
