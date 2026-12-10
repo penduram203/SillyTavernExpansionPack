@@ -6351,10 +6351,6 @@ function updatePromptOverlay(panel) {
         modelRow.style.display = 'flex';
     }
     
-    const modelRow = document.createElement('div');
-    modelRow.className = 'gic-overlay-meta-row gic-overlay-model-row';
-    modelRow.style.cssText = 'display:flex;align-items:baseline;gap:8px;margin:2px 0;font-size:13px;line-height:1.4;';
-    
     const modelLabel = document.createElement('span');
     modelLabel.className = 'gic-overlay-meta-label';
     modelLabel.textContent = 'Model';
