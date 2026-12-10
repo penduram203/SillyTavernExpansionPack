@@ -2944,12 +2944,12 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         setImageNegativePrompt(charFolder, newFileName, ctx.negativePrompt);
         console.log(`[GIC] 📝 ネガティブプロンプト保存: ${charFolder}/${newFileName}`);
     }
+    registerImageModelFromCurrentWorkflow(charFolder, [oldFileName, newFileName].filter(Boolean));
 
     // ---- コンテキストをクリア ----
     try { window.GicLorebook?.clearPendingGenerationContext?.(); } catch (e) { /* ignore */ }
 
     console.log(`[GIC] 📝 ファイル名変更: ${oldFileName} → ${newFileName}`);
-    registerImageModelFromCurrentWorkflow(charName, [oldFileName, newFileName].filter(Boolean));
     return newUrl;
 }
 
