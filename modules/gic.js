@@ -8956,7 +8956,7 @@ function applyGalleryLayout() {
 
         currentPreviewEl = null;
     } finally {
-        setTimeout(() => { isApplyingLayout = false; }, 0);
+        queueMicrotask(() => { isApplyingLayout = false; });
     }
 }
 
@@ -10784,33 +10784,50 @@ function initializeGIC() {
     validatePersistedState().catch(e => console.warn('[GIC] 永続化状態の検証に失敗:', e));
     ensureSdSourceConsistency().catch(e => console.warn('[GIC] SDソース整合性チェックに失敗:', e));
 
-    setInterval(() => {
-        scanForGeneratedImages();
-        syncGalleryButtonVisibility();
-        markGeneratedMessagesInDom();
-        positionGalleryButton();
-        refreshUnregisterButtonState();   // ★ 状態を更新（表示判定 + 位置調整）
-        positionStatusMessage();
-        applyGalleryLayout();
-        hideGalleryUploadMessage();
-        const pager = document.querySelector('.gic-pagination-pager');
-        if (pager) positionPager(pager);
-    }, 1500);
+    let _periodicSyncRunning = false;
+    if (!window.__gicMainSyncTimer) {
+        window.__gicMainSyncTimer = setInterval(async () => {
+            if (_periodicSyncRunning) return;
+            _periodicSyncRunning = true;
+            try {
+                await scanForGeneratedImages();
+                syncGalleryButtonVisibility();
+                markGeneratedMessagesInDom();
+                positionGalleryButton();
+                refreshUnregisterButtonState();
+                positionStatusMessage();
+                if (isGalleryOpen() && !_pageSwitchInProgress) {
+                    applyGalleryLayout();
+                    hideGalleryUploadMessage();
+                    const pager = document.querySelector('.gic-pagination-pager');
+                    if (pager) positionPager(pager);
+                }
+            } catch (e) {
+                console.warn('[GIC] 定期状態同期エラー:', e);
+            } finally {
+                _periodicSyncRunning = false;
+            }
+        }, 1500);
+    }
 
-    setInterval(() => {
-        if (window.__gicDragInProgress) return;
-        if (Date.now() < (window.__gicNoLayoutUntil || 0)) return;
-        const g = document.getElementById('gallery');
-        if (!g) return;
-        const cs = getComputedStyle(g);
-        if (cs.position !== 'fixed' || cs.left !== '0px' || cs.top !== '0px') {
-            g.style.setProperty('position', 'fixed', 'important');
-            g.style.setProperty('left', '0', 'important');
-            g.style.setProperty('top', '0', 'important');
-            g.style.setProperty('bottom', '0', 'important');
-            g.style.setProperty('transform', 'none', 'important');
-        }
-    }, 100);
+    if (!window.__gicGalleryPosGuardTimer) {
+        window.__gicGalleryPosGuardTimer = setInterval(() => {
+            if (window.__gicDragInProgress) return;
+            if (_pageSwitchInProgress) return;
+            if (Date.now() < (window.__gicNoLayoutUntil || 0)) return;
+            if (!isGalleryOpen()) return;
+            const g = document.getElementById('gallery');
+            if (!g) return;
+            const cs = getComputedStyle(g);
+            if (cs.position !== 'fixed' || cs.left !== '0px' || cs.top !== '0px') {
+                g.style.setProperty('position', 'fixed', 'important');
+                g.style.setProperty('left', '0', 'important');
+                g.style.setProperty('top', '0', 'important');
+                g.style.setProperty('bottom', '0', 'important');
+                g.style.setProperty('transform', 'none', 'important');
+            }
+        }, 100);
+    }
 
     scanForGeneratedImages();
     syncGalleryButtonVisibility();
@@ -10914,7 +10931,7 @@ function initializeGIC() {
             setTimeout(() => syncModalPreviews('click+250ms'), 250);
         }, true);
 
-let isSyncing = false;
+    let isSyncing = false;
         let debounceTimer = null;
 
         const runSync = (reason) => {
@@ -11156,8 +11173,8 @@ function bootstrapGIC() {
     attachAllExisting();
     setInterval(attachAllExisting, 500);
 
-    // ---- (C) 既存ポーリングの安全網（バックアップ） ----
-    setInterval(() => {
+// ---- (C) 既存ポーリングの安全網（バックアップ） ----
+    const runAutoCloseCheck = () => {
         if (isWarmupRunning()) return;
         if (!isGalleryOpen()) {
             // ★ pending reopen 中、または直近のユーザー操作から猶予期間内は
@@ -11184,7 +11201,10 @@ function bootstrapGIC() {
             if (attempts > 10) { clearInterval(retry); return; }
             try { hideGalleryAttachmentsImmediately('auto-open guard retry'); } catch (e) {}
         }, 150);
-    }, 400);
+    };
+    if (!window.__gicAutoCloseGuardTimer) {
+        window.__gicAutoCloseGuardTimer = setInterval(runAutoCloseCheck, 400);
+    }
 
     console.log('[GIC] 🛡️ ギャラリー自動クローズガードを設置（MutationObserver + ポーリング、ユーザー明示オープン対応）');
 })();
