@@ -2798,7 +2798,10 @@ function isTextStylingPanelOpen() {
 //     5. 旧ファイル削除（最後 - 失敗してもリネーム済みなので致命的でない）
 // ============================================================
 async function maybeRenameGeneratedImage(message, originalUrl) {
-    registerImageModelFromCurrentWorkflow(charName, [oldFileName, newFileName].filter(Boolean));
+    const charName = getCurrentCharacterName();
+    if (charName) {
+        registerImageModelFromCurrentWorkflow(charName, [oldFileName, newFileName].filter(Boolean));
+    }
     if (!message || !originalUrl) return null;
 
     // URL から char フォルダ名とファイル名を取得
