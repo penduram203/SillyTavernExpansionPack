@@ -786,7 +786,7 @@ function createScopedJsonStore(storageKey, warnPrefix) {
 
 function registerImageModelFromCurrentWorkflow(charName, fileNames) {
     if (!charName) return;
-    const modelName = getCurrentComfyWorkflowModel();
+    const modelName = getCurrentImageGenerationModel();
     if (!modelName) return;
 
     const list = Array.isArray(fileNames) ? fileNames : [fileNames];
@@ -6194,9 +6194,10 @@ function resolveImageModelForDisplay(charName, fileName, origFileName) {
     const candidates = [fileName, origFileName].filter(Boolean);
     for (const name of candidates) {
         const saved = getImageModel(charName, name);
-        if (saved) return saved;
+        const normalizedSaved = normalizeModelDisplayName(saved);
+        if (normalizedSaved) return normalizedSaved;
     }
-    return getCurrentComfyWorkflowModel() || '未登録';
+    return getCurrentImageGenerationModel() || '未登録';
 }
 
 function updatePromptOverlay(panel) {
