@@ -9094,7 +9094,7 @@ function setupGalleryObserverForGic() {
             isApplyingLayout = false;
         }
     }, 120);
-
+ 
     const observer = new MutationObserver(() => {
         runSync();
     });
@@ -9104,6 +9104,7 @@ function setupGalleryObserverForGic() {
         attributes: true,
         attributeFilter: ['style', 'class', 'title'],
     });
+    window.__gicGalleryMutationObserver = observer;
 
     if (!window.__gicGalleryObserverFallbackTimer) {
         window.__gicGalleryObserverFallbackTimer = setInterval(() => {
@@ -10594,8 +10595,17 @@ function exposeGicApi() {
 (function patchNanogallery2For3Cols4Rows() {
     if (window.__gicNG2Patched) return;
     if (typeof window.$ === 'undefined' || !window.$.fn || typeof window.$.fn.nanogallery2 !== 'function') {
-        setTimeout(patchNanogallery2For3Cols4Rows, 500);
+        if (!window.__gicNG2PatchRetryTimer) {
+            window.__gicNG2PatchRetryTimer = setTimeout(() => {
+                window.__gicNG2PatchRetryTimer = null;
+                patchNanogallery2For3Cols4Rows();
+            }, 500);
+        }
         return;
+    }
+    if (window.__gicNG2PatchRetryTimer) {
+        clearTimeout(window.__gicNG2PatchRetryTimer);
+        window.__gicNG2PatchRetryTimer = null;
     }
     window.__gicNG2Patched = true;
     const orig = window.$.fn.nanogallery2;
@@ -10669,6 +10679,11 @@ function exposeGicApi() {
 })();
 
 function initializeGIC() {
+    if (window.__gicInitialized) {
+        console.log('[GIC] initializeGIC() は既に実行済みのためスキップ');
+        return;
+    }
+    window.__gicInitialized = true;
     console.log('[GIC] 初期化開始');
     loadPersistedState();
     
@@ -10954,10 +10969,17 @@ let isSyncing = false;
 }
 
 function bootstrapGIC() {
+    if (window.__gicBootstrapped) return;
+    window.__gicBootstrapped = true;
     let started = false;
+    let fallbackTimer = null;
     const startOnce = () => {
         if (started) return;
         started = true;
+        if (fallbackTimer) {
+            clearTimeout(fallbackTimer);
+            fallbackTimer = null;
+        }
         try {
             if (document.body) initializeGIC();
             else setTimeout(() => {
@@ -10971,7 +10993,7 @@ function bootstrapGIC() {
 
     if (eventSource && event_types && event_types.APP_READY) {
         eventSource.on(event_types.APP_READY, startOnce);
-        setTimeout(startOnce, 5000);
+        fallbackTimer = setTimeout(startOnce, 5000);
     } else {
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startOnce);
         else startOnce();
@@ -11121,10 +11143,16 @@ function bootstrapGIC() {
         });
         so.observe(g, { attributes: true, attributeFilter: ['style', 'class'] });
     }
+    
     function attachAllExisting() {
         const g = document.getElementById('gallery');
         if (g) attachStyleObserver(g);
     }
+    attachAllExisting();
+    if (!window.__gicAutoCloseAttachTimer) {
+        window.__gicAutoCloseAttachTimer = setInterval(attachAllExisting, 500);
+    }
+    
     attachAllExisting();
     setInterval(attachAllExisting, 500);
 
@@ -11165,17 +11193,18 @@ bootstrapGIC();
 
 export async function activate() {
     console.log('[GIC] activate() が呼ばれました');
-    loadPersistedState();
-    installBulkDeleteDocumentHandlers();
-    installGalleryCloseInterceptor();
-    setupImmediateThumbCacheInterceptor();
-    setupGalleryDedupeObserver();
-    setupGalleryDragToJson();
-    createGalleryButton();
-    setupGalleryObserverForGic();
-    applyGalleryLayout();
-    exposeGicApi();
-    ensureSdSourceConsistency().catch(() => {});
-    validatePersistedState().catch(() => {});
+    if (!window.__gicInitialized) {
+        initializeGIC();
+    } else {
+        installBulkDeleteDocumentHandlers();
+        installGalleryCloseInterceptor();
+        setupImmediateThumbCacheInterceptor();
+        setupGalleryDedupeObserver();
+        setupGalleryDragToJson();
+        if (!document.getElementById(GALLERY_BUTTON_ID)) createGalleryButton();
+        setupGalleryObserverForGic();
+        exposeGicApi();
+        applyGalleryLayout();
+    }
     console.log('[GIC] ✅ Generate Image Controller: アクティベート完了');
 }
