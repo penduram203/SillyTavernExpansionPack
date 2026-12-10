@@ -686,92 +686,159 @@ async function updateKeywordFilterDropdownOptions() {
     console.log('[GIC] 🎯 画像インターセプタ設置完了（src/attr/innerHTML/insertAdjacentHTML/bg/setProperty）');
 })();
 
-// ============================================================
-// ★ 生成プロンプト保管庫
-//   「キャラ名:ファイル名」をキーにプロンプトを localStorage に保存。
-//   ファイル名は元画像 (リネーム前/後) の両方で登録する。
-// ============================================================
 const PROMPT_STORE_KEY = 'gic_prompt_store_v1';
-let _promptStore = null;
+const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
+const MODEL_STORE_KEY = 'gic_model_store_v1';
+const _modelStore = createScopedJsonStore(
+    MODEL_STORE_KEY,
+    '[GIC] model store save failed:'
+);
 
-function loadPromptStore() {
-    if (_promptStore !== null) return _promptStore;
-    try {
-        const raw = localStorage.getItem(PROMPT_STORE_KEY);
-        _promptStore = raw ? JSON.parse(raw) : {};
-        if (typeof _promptStore !== 'object' || _promptStore === null) {
-            _promptStore = {};
-        }
-    } catch (e) {
-        _promptStore = {};
-    }
-    return _promptStore;
+function setImageModel(charName, fileName, modelName) {
+    if (!charName || !fileName) return;
+    if (typeof modelName !== 'string' || !modelName.trim()) return;
+    _modelStore.set(charName, fileName.trim(), modelName.trim());
 }
 
-function savePromptStore() {
-    if (!_promptStore) return;
-    try {
-        localStorage.setItem(PROMPT_STORE_KEY, JSON.stringify(_promptStore));
-    } catch (e) {
-        console.warn('[GIC] prompt store save failed:', e);
+function getImageModel(charName, fileName) {
+    if (!charName || !fileName) return null;
+    return _modelStore.get(charName, fileName.trim()) || null;
+}
+
+function normalizeModelDisplayName(rawName) {
+    if (!rawName || typeof rawName !== 'string') return '';
+    let name = rawName.trim();
+    if (!name || name.endsWith('.json')) return '';
+    // パス区切りが含まれる場合は末尾のファイル名部分を取得
+    name = name.split('/').pop().split('\\').pop();
+    // よくあるモデル拡張子を除去
+    name = name.replace(/\.(safetensors|ckpt|pt|pth|bin|gguf)$/i, '');
+    return name.trim();
+}
+
+function getCurrentImageGenerationModel() {
+    const candidateSelectors = [
+        '#sd_model',
+        '#comfy_model',
+        'select[id*="sd_model"]',
+        'select[id*="model"][id*="sd"]',
+        'select[id*="comfy"][id*="model"]',
+        '#sd_checkpoint',
+        'select[name*="model"]',
+    ];
+
+    for (const selector of candidateSelectors) {
+        const el = document.querySelector(selector);
+        if (!el || el.tagName !== 'SELECT') continue;
+        const opt = el.options?.[el.selectedIndex] || null;
+        const raw = (opt && (opt.textContent || opt.value)) || el.value || '';
+        const normalized = normalizeModelDisplayName(raw);
+        if (normalized) return normalized;
     }
+
+    return '';
+}
+
+window.getCurrentImageGenerationModel = getCurrentImageGenerationModel;
+
+function createScopedJsonStore(storageKey, warnPrefix) {
+    let cache = null;
+
+    const load = () => {
+        if (cache !== null) return cache;
+        try {
+            const raw = localStorage.getItem(storageKey);
+            const parsed = raw ? JSON.parse(raw) : {};
+            cache = (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
+                ? parsed
+                : {};
+        } catch (e) {
+            cache = {};
+        }
+        return cache;
+    };
+
+    const save = (store) => {
+        const target = store || cache;
+        if (!target) return;
+        cache = target;
+        try {
+            localStorage.setItem(storageKey, JSON.stringify(target));
+        } catch (e) {
+            console.warn(warnPrefix, e);
+        }
+    };
+
+    const set = (charName, fileName, text) => {
+        if (!charName || !fileName) return;
+        if (typeof text !== 'string' || !text.trim()) return;
+        const store = load();
+        store[`${charName}:${fileName}`] = text;
+        save(store);
+    };
+
+    const get = (charName, fileName) => {
+        if (!charName || !fileName) return null;
+        const store = load();
+        return store[`${charName}:${fileName}`] || null;
+    };
+
+    return { load, save, set, get };
+}
+
+function registerImageModelFromCurrentWorkflow(charName, fileNames) {
+    if (!charName) return;
+    const modelName = getCurrentImageGenerationModel();
+    if (!modelName) return;
+
+    const list = Array.isArray(fileNames) ? fileNames : [fileNames];
+    for (const name of list) {
+        if (typeof name === 'string' && name.trim()) {
+            setImageModel(charName, name.trim(), modelName);
+        }
+    }
+}
+
+const _promptStore = createScopedJsonStore(
+    PROMPT_STORE_KEY,
+    '[GIC] prompt store save failed:'
+);
+const _negPromptStore = createScopedJsonStore(
+    NEGATIVE_PROMPT_STORE_KEY,
+    '[GIC] negative prompt store save failed:'
+);
+
+function loadPromptStore() {
+    return _promptStore.load();
+}
+
+function savePromptStore(store) {
+    _promptStore.save(store);
 }
 
 function setImagePrompt(charName, fileName, prompt) {
-    if (!charName || !fileName) return;
-    if (typeof prompt !== 'string' || !prompt.trim()) return;
-    const store = loadPromptStore();
-    store[`${charName}:${fileName}`] = prompt;
-    savePromptStore();
+    _promptStore.set(charName, fileName, prompt);
+    registerImageModelFromCurrentWorkflow(charName, fileName);
 }
 
 function getImagePrompt(charName, fileName) {
-    if (!charName || !fileName) return null;
-    const store = loadPromptStore();
-    return store[`${charName}:${fileName}`] || null;
+    return _promptStore.get(charName, fileName);
 }
-
-// ============================================================
-// ★ ネガティブプロンプト保管庫
-// ============================================================
-const NEGATIVE_PROMPT_STORE_KEY = 'gic_negative_prompt_store_v1';
-let _negPromptStore = null;
 
 function loadNegPromptStore() {
-    if (_negPromptStore !== null) return _negPromptStore;
-    try {
-        const raw = localStorage.getItem(NEGATIVE_PROMPT_STORE_KEY);
-        _negPromptStore = raw ? JSON.parse(raw) : {};
-        if (typeof _negPromptStore !== 'object' || _negPromptStore === null) {
-            _negPromptStore = {};
-        }
-    } catch (e) {
-        _negPromptStore = {};
-    }
-    return _negPromptStore;
+    return _negPromptStore.load();
 }
 
-function saveNegPromptStore() {
-    if (!_negPromptStore) return;
-    try {
-        localStorage.setItem(NEGATIVE_PROMPT_STORE_KEY, JSON.stringify(_negPromptStore));
-    } catch (e) {
-        console.warn('[GIC] negative prompt store save failed:', e);
-    }
+function saveNegPromptStore(store) {
+    _negPromptStore.save(store);
 }
 
 function setImageNegativePrompt(charName, fileName, prompt) {
-    if (!charName || !fileName) return;
-    if (typeof prompt !== 'string' || !prompt.trim()) return;
-    const store = loadNegPromptStore();
-    store[`${charName}:${fileName}`] = prompt;
-    saveNegPromptStore();
+    _negPromptStore.set(charName, fileName, prompt);
 }
 
 function getImageNegativePrompt(charName, fileName) {
-    if (!charName || !fileName) return null;
-    const store = loadNegPromptStore();
-    return store[`${charName}:${fileName}`] || null;
+    return _negPromptStore.get(charName, fileName);
 }
 
 function ensureGicBaseFetch() {
@@ -2777,6 +2844,18 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
     const newFileName = `${baseName}_${ctx.entryKey}_${timestamp}.${ext.toLowerCase()}`;
     if (newFileName === oldFileName) return null;
 
+    // oldFileName と newFileName が確定した後に呼ぶ
+    const activeCharName = getCurrentCharacterName();
+    if (activeCharName) {
+        registerImageModelFromCurrentWorkflow(
+            activeCharName,
+            [
+                typeof oldFileName !== 'undefined' ? oldFileName : '',
+                typeof newFileName !== 'undefined' ? newFileName : '',
+            ].filter(Boolean)
+        );
+    }
+    
     const oldPath = `/user/images/${charFolder}/${oldFileName}`;
 
     // ---- 1. 旧ファイル取得 ----
@@ -2865,6 +2944,7 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         setImageNegativePrompt(charFolder, newFileName, ctx.negativePrompt);
         console.log(`[GIC] 📝 ネガティブプロンプト保存: ${charFolder}/${newFileName}`);
     }
+    registerImageModelFromCurrentWorkflow(charFolder, [oldFileName, newFileName].filter(Boolean));
 
     // ---- コンテキストをクリア ----
     try { window.GicLorebook?.clearPendingGenerationContext?.(); } catch (e) { /* ignore */ }
@@ -3568,38 +3648,78 @@ async function clearImageCacheForChar(charName) {
     }
 }
 
-async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
+async function reopenGalleryAndWait(charName, { timeoutMs = 6000 } = {}) {
     closeGalleryProgrammatically();
 
+    // 1. ギャラリーが完全に閉じる（または非表示になる）のを余裕を持って待つ
     await waitForCondition(
-        () => !isGalleryOpen() && !document.getElementById('gallery')?.classList.contains('gic-page-switching'),
-        { timeoutMs: 1200, intervalMs: 80 }
+        () => {
+            const g = document.getElementById('gallery');
+            const switching = Boolean(g?.classList?.contains('gic-page-switching'));
+            return !isGalleryOpen() && !switching;
+        },
+        { timeoutMs: 1800, intervalMs: 120 }
     );
+
+    // クローズ処理と DOM / NanoGallery2 側の状態反映が落ち着くのを少し待つ
+    await wait(140);
 
     if (typeof window.__gicMarkPendingReopen === 'function') {
         window.__gicMarkPendingReopen();
     }
 
+    // 2. 再オープンを実行
     openGalleryFromGic(true);
+    await wait(120);
 
     let isOpened = await waitForCondition(
-        () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
-        { timeoutMs, intervalMs: 100 }
+        () => {
+            const g = document.getElementById('gallery');
+            if (!g) return false;
+            const switching = Boolean(g.classList?.contains('gic-page-switching'));
+            return isGalleryOpen() || switching;
+        },
+        { timeoutMs, intervalMs: 120 }
     );
 
+    // 3. 開いていなければフラグ・キャッシュをリセットして再試行
     if (!isOpened) {
-        console.warn('[GIC] ⚠️ ギャラリーの再オープンがタイムアウト。状態をリセットして再試行します');
-        clearGalleryOpenInFlight();
-        _galleryOpenCache = { value: false, timestamp: 0 };
-        lastGalleryStateForGic = null;
+        console.warn('[GIC] ⚠️ ギャラリーの再オープンを検知できなかったため、状態をリセットして再試行します');
+        if (typeof clearGalleryOpenInFlight === 'function') {
+            clearGalleryOpenInFlight();
+        }
+        if (typeof _galleryOpenCache !== 'undefined') {
+            _galleryOpenCache = { value: false, timestamp: 0 };
+        }
+        if (typeof lastGalleryStateForGic !== 'undefined') {
+            lastGalleryStateForGic = null;
+        }
         if (typeof window.__gicClearPendingReopen === 'function') {
             window.__gicClearPendingReopen();
         }
+
+        await wait(150);
         openGalleryFromGic(true);
+        await wait(120);
+
         isOpened = await waitForCondition(
-            () => isGalleryOpen() || Boolean(document.getElementById('gallery')?.classList.contains('gic-page-switching')),
-            { timeoutMs: 2500, intervalMs: 100 }
+            () => {
+                const g = document.getElementById('gallery');
+                if (!g) return false;
+                const switching = Boolean(g.classList?.contains('gic-page-switching'));
+                return isGalleryOpen() || switching;
+            },
+            { timeoutMs: 3500, intervalMs: 120 }
         );
+    }
+
+    // 4. それでも開いていない場合の最終セーフティネット（もう1回だけオープン試行）
+    if (!isOpened && !isGalleryOpen()) {
+        console.warn('[GIC] ⚠️ 再試行後も閉じたままのため、最終オープン処理を実行します');
+        await wait(150);
+        openGalleryFromGic(true);
+        await wait(250);
+        isOpened = isGalleryOpen();
     }
 
     if (typeof window.__gicMarkUserOpened === 'function') {
@@ -3609,6 +3729,7 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
         window.__gicClearPendingReopen();
     }
 
+    // 5. サムネイルまたはページャ要素が現れるのを待つ（要素がまだでも再オープン自体は維持）
     await waitForCondition(
         () => {
             const g = document.getElementById('gallery');
@@ -3617,9 +3738,10 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 4500 } = {}) {
                 '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2paginationRectangle, .nGY2paginationRectangleCurrentPage'
             ).length > 0;
         },
-        { timeoutMs: 1500, intervalMs: 100 }
+        { timeoutMs: 2200, intervalMs: 120 }
     );
 
+    await wait(100);
     return isOpened;
 }
 
@@ -3646,7 +3768,15 @@ async function applyKeywordFilterGalleryOnly() {
             _animatedMediaCache.clear();
         } catch (e) { /* ignore */ }
 
-        await reopenGalleryAndWait(charName);
+        await wait(100);
+
+        const reopened = await reopenGalleryAndWait(charName);
+        if (!reopened && !isGalleryOpen()) {
+            console.warn('[GIC] ⚠️ ギャラリー再起動が確認できなかったため、再度オープンを試みます');
+            await wait(150);
+            openGalleryFromGic(true);
+            await wait(200);
+        }
 
         _paginationSnapshot = { count: -1, since: 0, stable: true };
         _lastPagerSignature = '';
@@ -4260,6 +4390,41 @@ async function syncVideoBadgeForThumb(thumb) {
     }
 }
 
+async function fetchCharacterImageList(charName) {
+    if (!charName) return [];
+    const baseFetch = window.__gicOriginalFetch || window.fetch;
+    try {
+        const resp = await baseFetch.call(window, '/api/images/list', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ folder: charName }),
+        });
+        if (!resp.ok) return [];
+        const files = await resp.json();
+        return Array.isArray(files)
+            ? files.filter((f) => typeof f === 'string')
+            : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+async function deleteServerImageFile(charName, fileName) {
+    if (!charName || !fileName) return false;
+    const baseFetch = window.__gicOriginalFetch || window.fetch;
+    try {
+        const resp = await baseFetch.call(window, '/api/images/delete', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ path: `/user/images/${charName}/${fileName}` }),
+        });
+        return resp.ok;
+    } catch (_) {
+        return false;
+    }
+}
+
+
 // ============================================================
 // ★ サムネイルに「マッピングされたキーワード」を表示
 //    image_display_extension の逆引き（ファイル名 → キーワード）で判定
@@ -4508,18 +4673,8 @@ async function preloadGalleryImagesInBackground() {
         const charName = getCurrentCharacterName();
         if (!charName) return;
 
-        let files = [];
-        try {
-            const origFetch = window.__gicOriginalFetch || window.fetch;
-            const resp = await origFetch.call(window, '/api/images/list', {
-                method: 'POST',
-                headers: getRequestHeaders(),
-                body: JSON.stringify({ folder: charName })
-            });
-            if (resp.ok) files = await resp.json();
-        } catch (e) { return; }
-
-        if (!Array.isArray(files)) return;
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return;
 
         const images = files.filter(f =>
             typeof f === 'string' &&
@@ -4838,16 +4993,8 @@ async function cleanupDiskThumbnailsOnce() {
     console.log(`[GIC] 🧹 ディスクサムネイル一括削除開始: ${charName}`);
 
     try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return;
-
-        const files = await resp.json();
-        if (!Array.isArray(files)) return;
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return;
 
         const toDelete = files.filter(f =>
             typeof f === 'string' && (
@@ -4866,14 +5013,9 @@ async function cleanupDiskThumbnailsOnce() {
 
         let removed = 0;
         for (const f of toDelete) {
-            try {
-                const delResp = await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
-                });
-                if (delResp.ok) removed++;
-            } catch (e) { /* ignore */ }
+            if (await deleteServerImageFile(charName, f)) {
+                removed++;
+            }
         }
 
         console.log(`[GIC] ✅ ディスクサムネイル削除完了: ${removed}/${toDelete.length}`);
@@ -4893,16 +5035,8 @@ async function cleanupInvalidImgThumbs() {
     let removed = 0;
 
     try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return { removed: 0 };
-
-        const files = await resp.json();
-        if (!Array.isArray(files)) return { removed: 0 };
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return { removed: 0 };
 
         const invalid = files.filter(f =>
             typeof f === 'string' && f.match(/_thum_img_thum\.png$/i)
@@ -4912,23 +5046,16 @@ async function cleanupInvalidImgThumbs() {
         console.log(`[GIC] 🧹 不正な二重サムネイル ${invalid.length}件を削除します`);
 
         for (const f of invalid) {
-            try {
-                const delResp = await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
-                });
-                if (delResp.ok) {
-                    removed++;
-                    const imageFileName = f.slice(0, -'_img_thum.png'.length) + '.png';
-                    const cacheKey = `${charName}:${imageFileName}:imgthumb`;
-                    try {
-                        const db = await openImgDB();
-                        const tx = db.transaction(IMG_DB_STORE, 'readwrite');
-                        tx.objectStore(IMG_DB_STORE).delete(cacheKey);
-                    } catch (e) { /* ignore */ }
-                }
-            } catch (e) { /* ignore */ }
+            if (await deleteServerImageFile(charName, f)) {
+                removed++;
+                const imageFileName = f.slice(0, -'_img_thum.png'.length) + '.png';
+                const cacheKey = `${charName}:${imageFileName}:imgthumb`;
+                try {
+                    const db = await openImgDB();
+                    const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+                    tx.objectStore(IMG_DB_STORE).delete(cacheKey);
+                } catch (e) { /* ignore */ }
+            }
         }
 
         console.log(`[GIC] ✅ 不正サムネイル削除完了: ${removed}件`);
@@ -4950,26 +5077,17 @@ async function cleanupOrphanThumbs() {
     let removed = 0;
 
     try {
-        const origFetch = window.__gicOriginalFetch || window.fetch;
-        const resp = await origFetch.call(window, '/api/images/list', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({ folder: charName })
-        });
-        if (!resp.ok) return { removed: 0 };
+        const files = await fetchCharacterImageList(charName);
+        if (files.length === 0) return { removed: 0 };
 
-        const files = await resp.json();
-        if (!Array.isArray(files)) return { removed: 0 };
-
-        const set = new Set(files.filter(f => typeof f === 'string'));
+        const set = new Set(files);
         const orphans = [];
 
         for (const f of files) {
-            if (typeof f !== 'string') continue;
             if (!f.endsWith(IMG_THUMB_SUFFIX)) continue;
             const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
             const exists = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']
-                .some(ext => set.has(`${base}.${ext}`));
+                .some((ext) => set.has(`${base}.${ext}`));
             if (!exists) orphans.push(f);
         }
 
@@ -4978,25 +5096,19 @@ async function cleanupOrphanThumbs() {
         console.log(`[GIC] 🧹 孤立サムネ ${orphans.length}件を削除します`);
 
         for (const f of orphans) {
-            try {
-                const delResp = await origFetch.call(window, '/api/images/delete', {
-                    method: 'POST',
-                    headers: getRequestHeaders(),
-                    body: JSON.stringify({ path: `/user/images/${charName}/${f}` })
-                });
-                if (delResp.ok) {
-                    removed++;
-                    const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
-                    for (const ext of ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']) {
-                        const cacheKey = `${charName}:${base}.${ext}:imgthumb`;
-                        try {
-                            const db = await openImgDB();
-                            const tx = db.transaction(IMG_DB_STORE, 'readwrite');
-                            tx.objectStore(IMG_DB_STORE).delete(cacheKey);
-                        } catch (e) { /* ignore */ }
-                    }
+            const deleted = await deleteServerImageFile(charName, f);
+            if (deleted) {
+                removed++;
+                const base = f.slice(0, -IMG_THUMB_SUFFIX.length);
+                for (const ext of ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp']) {
+                    const cacheKey = `${charName}:${base}.${ext}:imgthumb`;
+                    try {
+                        const db = await openImgDB();
+                        const tx = db.transaction(IMG_DB_STORE, 'readwrite');
+                        tx.objectStore(IMG_DB_STORE).delete(cacheKey);
+                    } catch (e) { /* ignore */ }
                 }
-            } catch (e) { /* ignore */ }
+            }
         }
 
         console.log(`[GIC] ✅ 孤立サムネイル削除完了: ${removed}件`);
@@ -5006,7 +5118,6 @@ async function cleanupOrphanThumbs() {
         return { removed };
     }
 }
-
 // ============================================================
 // ★ ギャラリーサムネイルの個別ドラッグ
 // ============================================================
@@ -5613,6 +5724,32 @@ function createPromptOverlay(container) {
     resolutionRow.appendChild(resolutionLabelBtn);
     resolutionRow.appendChild(resolutionText);
 
+    // 2.5. モデル行：[Model] モデルファイル名
+    const modelRow = makeRow('gic-model-row');
+    const modelLabelBtn = makeBadge('gic-model-label-btn', 'Model');
+
+    const modelText = document.createElement('div');
+    modelText.className = 'gic-model-text';
+    modelText.style.cssText = [
+        'padding: 4px 10px;',
+        'background: rgba(0, 0, 0, 0.85);',
+        'color: rgb(220, 240, 255);',
+        'border: 1px solid rgb(85, 85, 85);',
+        'border-radius: 4px;',
+        'font-size: 13px;',
+        'font-weight: bold;',
+        'font-family: monospace;',
+        'pointer-events: none;',
+        'user-select: none;',
+        'line-height: 1.3;',
+        'max-width: 100%;',
+        'word-break: break-all;',
+        'box-sizing: border-box;',
+    ].join(' ');
+
+    modelRow.appendChild(modelLabelBtn);
+    modelRow.appendChild(modelText);
+    
     // 3. 操作ボタン行
     const copyRow = document.createElement('div');
     copyRow.className = 'gic-copy-row';
@@ -5730,6 +5867,7 @@ function createPromptOverlay(container) {
 
     overlay.appendChild(keywordRow);
     overlay.appendChild(resolutionRow);
+    overlay.appendChild(modelRow);
     overlay.appendChild(copyRow);
     overlay.appendChild(promptPanel);
     overlay.appendChild(negPanel);
@@ -5825,19 +5963,6 @@ function showGicCopyToast(message, isError = false) {
     }, 2200);
 }
 
-function isVisibleEditableField(el) {
-    if (!el || el.disabled || el.readOnly) return false;
-    if (el.closest('.' + PROMPT_OVERLAY_CLASS)) return false;
-    const rect = el.getBoundingClientRect();
-    const cs = window.getComputedStyle(el);
-    return (
-        rect.width > 0 &&
-        rect.height > 0 &&
-        cs.display !== 'none' &&
-        cs.visibility !== 'hidden'
-    );
-}
-
 function bindOverlayButton(btn, fn) {
     if (!btn || btn.dataset.gicBound === '1') return;
     btn.dataset.gicBound = '1';
@@ -5863,171 +5988,6 @@ function bindOverlayButton(btn, fn) {
 
     btn.addEventListener('pointerup', (e) => triggerOnce('pointerup', e), true);
     btn.addEventListener('click', (e) => triggerOnce('click', e), true);
-}
-
-function findActiveTemplateInputsInModal(overlayEl) {
-    const modal =
-        overlayEl?.closest('#stj_cell_modal, .stj-cell-modal, [id*="cell"][id*="modal"], [class*="cell"][class*="modal"], [role="dialog"]')
-        || document.getElementById('stj_cell_modal')
-        || document.querySelector('.stj-cell-modal')
-        || document.body;
-
-    // 現在選択中・アクティブなテンプレート領域があれば優先する
-    const activeScope =
-        modal.querySelector(
-            '.stj-template-item.active, .stj-template-item.selected, .template-item.active, .template-item.selected, [data-active="true"], [aria-selected="true"]'
-        ) || modal;
-
-    let fields = Array.from(activeScope.querySelectorAll('textarea, input[type="text"], input:not([type])'))
-        .filter(isVisibleEditableField);
-
-    if (fields.length === 0 && activeScope !== modal) {
-        fields = Array.from(modal.querySelectorAll('textarea, input[type="text"], input:not([type])'))
-            .filter(isVisibleEditableField);
-    }
-
-    const scoreNegative = (el) => {
-        const text = [
-            el.id, el.name, el.className, el.placeholder,
-            el.getAttribute('aria-label'), el.getAttribute('data-field'),
-            el.closest('[data-field], [class*="prompt"], [class*="neg"]')?.className,
-            el.closest('[data-field], [class*="prompt"], [class*="neg"]')?.getAttribute('data-field'),
-            el.closest('.form-group, .field, .row, div')?.querySelector('label')?.textContent,
-        ].filter(Boolean).join(' ').toLowerCase();
-
-        if (/negative|neg[-_]?prompt|ネガティブ/.test(text)) return 10;
-        return 0;
-    };
-
-    const scorePositive = (el) => {
-        const text = [
-            el.id, el.name, el.className, el.placeholder,
-            el.getAttribute('aria-label'), el.getAttribute('data-field'),
-            el.closest('[data-field], [class*="prompt"], [class*="pos"]')?.className,
-            el.closest('[data-field], [class*="prompt"], [class*="pos"]')?.getAttribute('data-field'),
-            el.closest('.form-group, .field, .row, div')?.querySelector('label')?.textContent,
-        ].filter(Boolean).join(' ').toLowerCase();
-
-        if (/negative|neg[-_]?prompt|ネガティブ/.test(text)) return -10;
-        if (/\bprompt\b|pos[-_]?prompt|positive|プロンプト/.test(text)) return 10;
-        if (el.tagName === 'TEXTAREA') return 5;
-        return 1;
-    };
-
-    const sortedNeg = [...fields].sort((a, b) => scoreNegative(b) - scoreNegative(a));
-    const negativeInput = sortedNeg[0] && scoreNegative(sortedNeg[0]) > 0 ? sortedNeg[0] : null;
-
-    const posCandidates = fields.filter((el) => el !== negativeInput);
-    const sortedPos = [...posCandidates].sort((a, b) => scorePositive(b) - scorePositive(a));
-    const positiveInput = sortedPos[0] || null;
-
-    const fallbackNeg = !negativeInput
-        ? fields.find((el) => el !== positiveInput && el.tagName === 'TEXTAREA') || null
-        : negativeInput;
-
-    gicOverlayLog('reuse-targets', {
-        fieldsFound: fields.length,
-        posTag: positiveInput?.tagName || null,
-        posId: positiveInput?.id || positiveInput?.name || positiveInput?.className || null,
-        negTag: fallbackNeg?.tagName || null,
-        negId: fallbackNeg?.id || fallbackNeg?.name || fallbackNeg?.className || null,
-    }, true);
-
-    return { positiveInput, negativeInput: fallbackNeg };
-}
-
-function overwriteFieldValue(el, nextValue) {
-    if (!el) return false;
-    const val = String(nextValue ?? '');
-    const proto = el.tagName === 'TEXTAREA'
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-
-    el.focus({ preventScroll: true });
-    if (setter) {
-        setter.call(el, '');
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        setter.call(el, val);
-    } else {
-        el.value = '';
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.value = val;
-    }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-}
-
-function setNativeFieldValue(el, value) {
-    if (!el) return false;
-    const strVal = String(value);
-    if (el.tagName === 'SELECT') {
-        const normalizedTarget = strVal.toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
-        const matched = Array.from(el.options).find((opt) => {
-            const optVal = (opt.value || '').toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
-            const optTxt = (opt.textContent || '').toLowerCase().replace(/\s+/g, '').replace(/[×*]/g, 'x');
-            return optVal === normalizedTarget || optTxt === normalizedTarget || optTxt.includes(normalizedTarget);
-        });
-        if (!matched) return false;
-        el.value = matched.value;
-    } else {
-        const proto = el.tagName === 'TEXTAREA'
-            ? window.HTMLTextAreaElement.prototype
-            : window.HTMLInputElement.prototype;
-        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-        if (setter) {
-            setter.call(el, strVal);
-        } else {
-            el.value = strVal;
-        }
-    }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-}
-
-function applyResolutionToModal(modalRoot, width, height) {
-    if (!modalRoot || !width || !height) return false;
-    const w = Number(width);
-    const h = Number(height);
-    if (w <= 0 || h <= 0) return false;
-
-    let applied = false;
-    const resString = `${w}x${h}`;
-
-    // 1. 単一の解像度入力欄・セレクト欄（例: "1024x1536"）
-    const singleFields = modalRoot.querySelectorAll(
-        'input[name*="res" i], input[id*="res" i], input[data-field*="res" i], select[name*="res" i], select[id*="res" i], select[data-field*="res" i], input[placeholder*="x" i]'
-    );
-    singleFields.forEach((el) => {
-        if (el.offsetParent === null) return;
-        const meta = `${el.name || ''} ${el.id || ''} ${el.dataset?.field || ''} ${el.placeholder || ''}`;
-        if (/width|height|prompt/i.test(meta) && !/res|size|dim/i.test(meta)) return;
-        if (setNativeFieldValue(el, resString)) {
-            applied = true;
-        }
-    });
-
-    // 2. 幅（width）と高さ（height）が別々の入力欄
-    const widthFields = modalRoot.querySelectorAll(
-        'input[name*="width" i], input[id*="width" i], input[data-field*="width" i], select[name*="width" i], select[id*="width" i]'
-    );
-    widthFields.forEach((el) => {
-        if (el.offsetParent === null) return;
-        if (setNativeFieldValue(el, w)) applied = true;
-    });
-
-    const heightFields = modalRoot.querySelectorAll(
-        'input[name*="height" i], input[id*="height" i], input[data-field*="height" i], select[name*="height" i], select[id*="height" i]'
-    );
-    heightFields.forEach((el) => {
-        if (el.offsetParent === null) return;
-        if (setNativeFieldValue(el, h)) applied = true;
-    });
-
-    gicOverlayLog('applyResolutionToModal:', { w, h, applied }, true);
-    return applied;
 }
 
 function findFieldByLabelOrAttr(roots, { includeRegex, excludeRegex, tagSelector = 'textarea, input, select' }) {
@@ -6066,127 +6026,6 @@ function findFieldByLabelOrAttr(roots, { includeRegex, excludeRegex, tagSelector
         if (visible) return visible;
         if (candidates[0]) return candidates[0];
     }
-    return null;
-}
-
-function applyResolutionToTargets(roots, width, height) {
-    const w = Number(width);
-    const h = Number(height);
-    if (w <= 0 || h <= 0) return false;
-
-    let applied = false;
-    const resString = `${w}x${h}`;
-
-    // 1. 単一の解像度入力欄・セレクト欄
-    const resField = findFieldByLabelOrAttr(roots, {
-        includeRegex: /res|resolution|解像度|サイズ|size|dim/i,
-        excludeRegex: /prompt|プロンプト|neg|ネガティブ|key|キーワード|width|height|幅|高さ/i,
-        tagSelector: 'select, input',
-    });
-    if (resField && setNativeFieldValue(resField, resString)) {
-        applied = true;
-    }
-
-    // 2. 幅・高さが個別の入力欄
-    const widthField = findFieldByLabelOrAttr(roots, {
-        includeRegex: /width|\bw\b|横幅|幅/i,
-        excludeRegex: /prompt|プロンプト|neg|ネガティブ|key|キーワード|max-width|min-width/i,
-        tagSelector: 'input, select',
-    });
-    if (widthField && setNativeFieldValue(widthField, w)) {
-        applied = true;
-    }
-
-    const heightField = findFieldByLabelOrAttr(roots, {
-        includeRegex: /height|\bh\b|縦幅|高さ/i,
-        excludeRegex: /prompt|プロンプト|neg|ネガティブ|key|キーワード|max-height|min-height/i,
-        tagSelector: 'input, select',
-    });
-    if (heightField && setNativeFieldValue(heightField, h)) {
-        applied = true;
-    }
-
-    gicOverlayLog('applyResolutionToTargets:', {
-        w,
-        h,
-        applied,
-        resField: resField ? { tag: resField.tagName, id: resField.id, name: resField.name, cls: resField.className } : null,
-        widthField: widthField ? { tag: widthField.tagName, id: widthField.id, name: widthField.name, cls: widthField.className } : null,
-        heightField: heightField ? { tag: heightField.tagName, id: heightField.id, name: heightField.name, cls: heightField.className } : null,
-    }, true);
-
-    return applied;
-}
-
-function setPromptTargetValue(el, value) {
-    if (!el) return false;
-    const strVal = String(value ?? '');
-
-    if (el.isContentEditable) {
-        el.textContent = strVal;
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: strVal }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        return true;
-    }
-
-    return setNativeFieldValue(el, strVal);
-}
-
-function findPromptTargetField(roots, negField) {
-    const isVisible = (el) => {
-        if (!el) return false;
-        const cs = window.getComputedStyle(el);
-        return cs.display !== 'none' && cs.visibility !== 'hidden' && el.offsetParent !== null;
-    };
-
-    const isExcluded = (el) => {
-        if (!el || el === negField) return true;
-        if (el.closest('.gic-prompt-overlay')) return true;
-        if (el.type === 'hidden' || el.type === 'button' || el.type === 'submit' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'number') {
-            return true;
-        }
-        const own = `${el.name || ''} ${el.id || ''} ${el.className || ''} ${el.dataset?.field || ''} ${el.dataset?.key || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`;
-        const prev = el.previousElementSibling ? el.previousElementSibling.textContent || '' : '';
-        const parentBlock = el.closest('label, .field, .form-group, .gic-row, .gic-field, [class*="row"], [class*="field"], [class*="item"], tr, td, div');
-        let nearLabel = '';
-        if (parentBlock) {
-            const lbl = parentBlock.querySelector('label, .label, .title, th, [class*="label"], [class*="title"]');
-            if (lbl && !lbl.contains(el)) {
-                nearLabel = lbl.textContent || '';
-            } else if (parentBlock.tagName === 'LABEL') {
-                nearLabel = parentBlock.textContent || '';
-            }
-        }
-        const ctx = `${own} ${prev} ${nearLabel}`;
-        return /\bkey\b|keys|keyword|キーワード|エントリ|neg|negative|ネガティブ|res|resolution|解像度|width|height|幅|高さ|seed|steps|cfg|scale|sampler|model/i.test(ctx);
-    };
-
-    for (const root of roots) {
-        if (!root) continue;
-
-        // 1. 明示的にプロンプト系とわかるテキストエリア・入力欄・editable要素
-        const explicit = Array.from(
-            root.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]')
-        ).filter((el) => {
-            if (isExcluded(el)) return false;
-            const own = `${el.name || ''} ${el.id || ''} ${el.className || ''} ${el.dataset?.field || ''} ${el.dataset?.key || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`;
-            const parentBlock = el.closest('label, .field, .form-group, .gic-row, .gic-field, [class*="row"], [class*="field"], [class*="item"], tr, td, div');
-            const nearLabel = parentBlock?.querySelector('label, .label, .title, th, [class*="label"], [class*="title"]')?.textContent || '';
-            return /prompt|プロンプト|positive|ポジティブ|template/i.test(`${own} ${nearLabel}`);
-        });
-        if (explicit.length > 0) {
-            return explicit.find(isVisible) || explicit[0];
-        }
-
-        // 2. 属性名に prompt が無くても、テンプレート領域内の長文向け textarea / contenteditable を優先
-        const textareas = Array.from(
-            root.querySelectorAll('textarea, [contenteditable="true"]')
-        ).filter((el) => !isExcluded(el));
-        if (textareas.length > 0) {
-            return textareas.find(isVisible) || textareas[0];
-        }
-    }
-
     return null;
 }
 
@@ -6367,6 +6206,16 @@ function resolveImageIdentityForOverlay(img, hostEl) {
     return { charName, fileName };
 }
 
+function resolveImageModelForDisplay(charName, fileName, origFileName) {
+    const candidates = [fileName, origFileName].filter(Boolean);
+    for (const name of candidates) {
+        const saved = getImageModel(charName, name);
+        const normalizedSaved = normalizeModelDisplayName(saved);
+        if (normalizedSaved) return normalizedSaved;
+    }
+    return '未登録';
+}
+
 function updatePromptOverlay(panel) {
     if (!panel) {
         gicOverlayLog('updatePromptOverlay aborted: panel is null/undefined');
@@ -6394,9 +6243,11 @@ function updatePromptOverlay(panel) {
 
     if (!img.dataset.gicOrigChar) img.dataset.gicOrigChar = charName;
     if (!img.dataset.gicOrigFile) img.dataset.gicOrigFile = fileName;
+    const origFileName = img.dataset.gicOrigFile || fileName;
 
     const prompt = getImagePrompt(charName, fileName) || '';
     const negativePrompt = getImageNegativePrompt(charName, fileName) || '';
+    const modelValue = resolveImageModelForDisplay(charName, fileName, origFileName);
 
     // ★ 既存オーバーレイの内容が変わっていない場合は以降の処理をスキップ
     //   MutationObserver → syncModalPreviews → updatePromptOverlay のループを断つ
@@ -6405,7 +6256,8 @@ function updatePromptOverlay(panel) {
     if (existingOverlay) {
         const samePrompt = (existingOverlay.dataset.gicPrompt || '') === prompt;
         const sameNeg    = (existingOverlay.dataset.gicNegPrompt || '') === negativePrompt;
-        if (samePrompt && sameNeg) {
+        const sameModel  = (existingOverlay.dataset.gicModel || '') === modelValue;
+        if (samePrompt && sameNeg && sameModel) {
             gicOverlayLog('updatePromptOverlay: content unchanged, skip redraw');
             return;
         }
@@ -6443,6 +6295,7 @@ function updatePromptOverlay(panel) {
     // overlay 生成・取得直後、各子要素の描画更新前
     overlay.dataset.gicPrompt = prompt;
     overlay.dataset.gicNegPrompt = negativePrompt;
+    overlay.dataset.gicModel = modelValue;
 
     applySplitOverlayLayout(targetContainer, overlay);
 
@@ -6527,6 +6380,25 @@ function updatePromptOverlay(panel) {
         mediaEl.addEventListener('loadedmetadata', syncResolution);
     }
 
+    const modelRow = overlay.querySelector('.gic-model-row');
+    const modelText = overlay.querySelector('.gic-model-text');
+    if (modelRow && modelText) {
+        if (modelText.textContent !== modelValue) {
+            modelText.textContent = modelValue;
+        }
+        modelRow.style.display = 'flex';
+    }
+    
+    const modelLabel = document.createElement('span');
+    modelLabel.className = 'gic-overlay-meta-label';
+    modelLabel.textContent = 'Model';
+    modelLabel.style.cssText = 'opacity:0.75;min-width:56px;flex-shrink:0;';
+    
+    const modelEl = overlay.querySelector('.gic-overlay-model-value');
+    if (modelEl) {
+        modelEl.textContent = resolveImageModelForDisplay(charName, currentFileName, originalFileName);
+    }
+    
     const copyBtn = overlay.querySelector('.gic-prompt-copy');
     if (copyBtn) copyBtn.style.display = prompt ? '' : 'none';
 
