@@ -739,6 +739,8 @@ function getCurrentImageGenerationModel() {
     return '';
 }
 
+window.getCurrentImageGenerationModel = getCurrentImageGenerationModel;
+
 function createScopedJsonStore(storageKey, warnPrefix) {
     let cache = null;
 
