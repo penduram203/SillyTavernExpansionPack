@@ -832,54 +832,24 @@ function notifySdUnavailable(reason) {
 
 // ★ /api/sd/* の生成リクエスト結果を記録（失敗時に無駄な待機をしないため）
 let _lastSdGenResult = { at: 0, ok: true, status: 0 };
-
-function ensureGicBaseFetch() {
-    if (!window.__gicOriginalFetch && typeof window.fetch === 'function') {
-        window.__gicOriginalFetch = window.fetch.bind(window);
-    }
-    if (!Array.isArray(window.__gicFetchInterceptors)) {
-        window.__gicFetchInterceptors = [];
-    }
-    if (!window.__gicUnifiedFetchInstalled && window.__gicOriginalFetch) {
-        window.__gicUnifiedFetchInstalled = true;
-        const baseFetch = window.__gicOriginalFetch;
-        window.fetch = async function (input, init) {
-            const url = typeof input === 'string' ? input : (input?.url || '');
-            for (const hook of window.__gicFetchInterceptors) {
-                if (!hook || typeof hook.match !== 'function' || typeof hook.run !== 'function') continue;
-                if (hook.match(url, input, init)) {
-                    return hook.run(baseFetch.bind(this), input, init, arguments);
-                }
-            }
-            return baseFetch.apply(this, arguments);
-        };
-    }
-}
-
 (function installSdResultMonitor() {
-    ensureGicBaseFetch();
     if (window.__gicSdResultMonitorInstalled) return;
     window.__gicSdResultMonitorInstalled = true;
-
-    window.__gicFetchInterceptors.push({
-        name: 'sdResultMonitor',
-        match: (url) =>
-            typeof url === 'string' &&
-            url.includes('/api/sd/') &&
-            !/\/ping\b|\/models|\/samplers|\/schedulers|\/vaes|\/workflows?|\/upscalers|\/options/.test(url),
-        run: async (_boundBaseFetch, _input, _init, rawArgs) => {
-            const baseFetch = window.__gicOriginalFetch;
-            try {
-                const res = await baseFetch.apply(window, rawArgs);
-                _lastSdGenResult = { at: Date.now(), ok: res.ok, status: res.status };
-                return res;
-            } catch (e) {
-                _lastSdGenResult = { at: Date.now(), ok: false, status: 0 };
-                throw e;
-            }
-        },
-    });
+    const prevFetch = window.fetch;
+    window.fetch = async function (input, init) {
+        const url = typeof input === 'string' ? input : (input?.url || '');
+        const isSdGen = url.includes('/api/sd/') && !/\/ping\b|\/models|\/samplers|\/schedulers|\/vaes|\/workflows?|\/upscalers|\/options/.test(url);
+        try {
+            const res = await prevFetch.apply(this, arguments);
+            if (isSdGen) _lastSdGenResult = { at: Date.now(), ok: res.ok, status: res.status };
+            return res;
+        } catch (e) {
+            if (isSdGen) _lastSdGenResult = { at: Date.now(), ok: false, status: 0 };
+            throw e;
+        }
+    };
 })();
+
 function sdFailedSince(startedAt) {
     return _lastSdGenResult.at >= startedAt && !_lastSdGenResult.ok;
 }
