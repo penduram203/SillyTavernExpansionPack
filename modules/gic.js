@@ -818,8 +818,8 @@ function savePromptStore(store) {
 
 function setImagePrompt(charName, fileName, prompt) {
     _promptStore.set(charName, fileName, prompt);
+    registerImageModelFromCurrentWorkflow(charName, fileName);
 }
-registerImageModelFromCurrentWorkflow(charName, fileName);
 
 function getImagePrompt(charName, fileName) {
     return _promptStore.get(charName, fileName);
