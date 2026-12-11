@@ -927,6 +927,28 @@ function ensureGicBaseFetch() {
                 const data = await resp.clone().json();
                 if (!Array.isArray(data)) return resp;
 
+                // /api/images/list の生データから、そのキャラの実在ファイル一覧を保存
+                let requestChar = '';
+                try {
+                    requestChar = JSON.parse(init?.body || '{}')?.folder || '';
+                } catch (e) { /* ignore */ }
+                if (requestChar) {
+                    const known = new Set();
+                    for (const f of data) {
+                        if (typeof f !== 'string') continue;
+                        const base = f.split('/').pop().split('?')[0];
+                        if (!/_thum\.png$/i.test(base) && !/_img_thum\.png$/i.test(base)) {
+                            known.add(base);
+                        }
+                    }
+                    _gicKnownFilesByChar.set(requestChar, known);
+                    while (_gicKnownFilesByChar.size > MAX_KNOWN_CHAR_LISTS) {
+                        const oldest = _gicKnownFilesByChar.keys().next().value;
+                        if (oldest === requestChar) break;
+                        _gicKnownFilesByChar.delete(oldest);
+                    }
+                }
+
                 let filterExcluded = 0;
                 let registeredFiles = null;
                 let keywordMatchedFiles = null;
@@ -1175,6 +1197,10 @@ function getThumbnailCacheVersion() {
 const _imgThumbKnown = new Set();
 // ★ 逆引きマップ（thumbName → originalFileName）
 const _imgThumbReverseMap = new Map();
+// キャラクターごとの実在ファイル一覧。古いキャラのサムネイルDOMが
+// 新しいキャラのフォルダURLを生成して404になるのを防ぐ。
+const _gicKnownFilesByChar = new Map();
+const MAX_KNOWN_CHAR_LISTS = 3;
 // ★ 404 等で失敗したサムネイルの記録（無限リトライ防止）
 const _failedThumbs = new Set();
 
@@ -3490,8 +3516,9 @@ function openThumbDB() {
     return _thumbDbPromise;
 }
 
-const MAX_THUMB_BLOB_CACHE = 80;
-const MAX_STATIC_FRAME_CACHE = 40;
+const MAX_THUMB_BLOB_CACHE = 32;
+const MAX_STATIC_FRAME_CACHE = 12;
+const MAX_ANIMATED_MEDIA_CACHE = 24;
 
 function isGicCharStillCurrent(charName, startGen = null) {
     if (!charName) return false;
@@ -4180,6 +4207,10 @@ async function ensureImageThumbnail(imageFileName, charName) {
     const manifestKey = `${charName}:${imageFileName}`;
     const cacheKey = `${charName}:${imageFileName}:imgthumb`;
 
+    // 現在のキャラの実在一覧にないファイルは要求しない（切替直後の404多発防止）
+    const knownFiles = _gicKnownFilesByChar.get(charName);
+    if (knownFiles && !knownFiles.has(imageFileName)) return null;
+
     if (_imgBlobUrlCache.has(cacheKey)) {
         return _imgBlobUrlCache.get(cacheKey);
     }
@@ -4443,6 +4474,8 @@ async function isAnimatedImage(fileName, charName) {
 
         // ③ サーバから直接取得（Range リクエストで先頭64KBのみ）
         if (!blob) {
+            const knownFiles = _gicKnownFilesByChar.get(charName);
+            if (knownFiles && !knownFiles.has(fileName)) return false;
             try {
                 const url = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(fileName);
                 const resp = await fetch(url, { headers: { 'Range': 'bytes=0-65535' } });
@@ -4464,6 +4497,10 @@ async function isAnimatedImage(fileName, charName) {
     })();
 
     _animatedMediaCache.set(cacheKey, promise);
+    while (_animatedMediaCache.size > MAX_ANIMATED_MEDIA_CACHE) {
+        const oldestKey = _animatedMediaCache.keys().next().value;
+        _animatedMediaCache.delete(oldestKey);
+    }
     return promise;
 }
 
@@ -4771,6 +4808,10 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
         return;
     }
 
+    // サムネ生成に失敗し、かつ現在キャラの実在一覧にも無い動画は読み込まない
+    const knownFiles = _gicKnownFilesByChar.get(charName);
+    if (knownFiles && !knownFiles.has(videoFileName)) return;
+    
     const videoUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(videoFileName);
     const video = document.createElement('video');
     video.className = 'gic-gallery-video';
@@ -4794,8 +4835,8 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
     thumb.appendChild(video);
 }
 
-const MAX_MEMORY_BLOB_CACHE = 48;
-const MAX_BACKGROUND_PRELOAD = 24;
+const MAX_MEMORY_BLOB_CACHE = 16;
+const MAX_BACKGROUND_PRELOAD = 8;
 
 function setMemoryBlobCache(key, url, targetCache = _imgBlobUrlCache) {
     if (!key || !url || !targetCache || typeof targetCache.set !== 'function') return;
@@ -4893,7 +4934,8 @@ function onCharacterOrChatSwitchedForGic(source = '', nextCharNameHint = '') {
         (typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '') ||
         '';
 
-    const charChanged = Boolean(currentChar && currentChar !== _gicLastSwitchedCharName);
+    const previousChar = _gicLastSwitchedCharName;
+    const charChanged = Boolean(currentChar && currentChar !== previousChar);
     _gicLastSwitchedCharName = currentChar;
 
     const nextGen = bumpGicSwitchGeneration(source);
@@ -4913,6 +4955,13 @@ function onCharacterOrChatSwitchedForGic(source = '', nextCharNameHint = '') {
         _failedThumbs.clear();
     }
 
+    if (charChanged && previousChar && typeof releaseGicMemoryForChar === 'function') {
+        // 切替直後のDOM更新が終わってから、前キャラのBlob URLとメディア参照を解放
+        setTimeout(() => {
+            try { releaseGicMemoryForChar(previousChar); } catch (e) { /* ignore */ }
+        }, 0);
+    }
+    
     return nextGen;
 }
 
@@ -5159,6 +5208,13 @@ function setupImmediateThumbCacheInterceptor() {
             return;
         }
         if (!/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(orig)) return;
+
+        // 旧キャラのサムネイルが残っていても、現在キャラの一覧に無ければ触らない
+        const knownFiles = _gicKnownFilesByChar.get(charName);
+        if (knownFiles && !knownFiles.has(orig)) {
+            thumb.dataset.gicImageReady = '1';
+            return;
+        }
 
         processing.add(thumb);
         try {
@@ -7245,6 +7301,11 @@ function fitPreviewToViewport(panel) {
             // 元画像 URL を決定（メモリキャッシュ優先、無ければ元画像 URL）
             const cacheKey = `${charName}:${origFile}`;
             const cachedBlobUrl = _imgBlobUrlCache.get(cacheKey);
+
+            // キャッシュにも実在一覧にも無い元画像は読み込まない（404防止）
+            const knownFiles = _gicKnownFilesByChar.get(charName);
+            if (!cachedBlobUrl && knownFiles && !knownFiles.has(origFile)) return;
+
             const origSrc = cachedBlobUrl
                 ? cachedBlobUrl
                 : '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(origFile);
@@ -7597,6 +7658,38 @@ function purgeBlobCacheForChar(charName, fileName = null) {
             }
             _imgBlobUrlCache.delete(key);
         }
+    }
+}
+
+// キャラ切替時に前キャラ由来のBlob URL・Promiseキャッシュ・非表示DOMを解放する
+function releaseGicMemoryForChar(charName) {
+    if (!charName) return;
+    const prefix = `${charName}:`;
+
+    purgeBlobCacheForChar(charName);
+    _gicKnownFilesByChar.delete(charName);
+
+    for (const [key, url] of [..._thumbUrlCache.entries()]) {
+        if (!key.startsWith(prefix)) continue;
+        revokeTrackedBlobUrl(url, 500);
+        _thumbUrlCache.delete(key);
+    }
+
+    for (const [key, promise] of [..._staticFrameCache.entries()]) {
+        if (!key.startsWith(prefix)) continue;
+        _staticFrameCache.delete(key);
+        Promise.resolve(promise).then((url) => revokeTrackedBlobUrl(url, 0)).catch(() => {});
+    }
+
+    for (const key of [..._animatedMediaCache.keys()]) {
+        if (key.startsWith(prefix)) _animatedMediaCache.delete(key);
+    }
+
+    if (window.__gicCacheWarmedFor === charName) window.__gicCacheWarmedFor = '';
+
+    const gallery = document.getElementById('gallery');
+    if (gallery && !isGalleryOpen()) {
+        releaseGalleryThumbMedia(gallery, { keepCachedMap: false });
     }
 }
 
