@@ -3778,6 +3778,10 @@ async function applyKeywordFilterGalleryOnly() {
     }
     console.log(`[GIC] 🔄 キーワードフィルター専用リフレッシュ開始: ${charName}`);
 
+    if (typeof markGallerySwitchActivity === 'function') {
+        markGallerySwitchActivity();
+    }
+
     if (typeof _gicBeginPreserveStjEditor === 'function') {
         _gicBeginPreserveStjEditor();
     }
@@ -3807,8 +3811,13 @@ async function applyKeywordFilterGalleryOnly() {
         applyPageNumbers();
         applyGalleryLayout();
 
-        if (typeof preloadGalleryImagesInBackground === 'function') {
-            preloadGalleryImagesInBackground().catch(() => {});
+        // 連続切替中は先読みを走らせず、ギャラリー表示中かつクールダウン経過後のみ実行
+        if (typeof isGalleryOpen === 'function' && isGalleryOpen()) {
+            if (typeof scheduleDebouncedGalleryPreload === 'function') {
+                scheduleDebouncedGalleryPreload(1300);
+            } else if (typeof preloadGalleryImagesInBackground === 'function') {
+                preloadGalleryImagesInBackground().catch(() => {});
+            }
         }
 
         console.log('[GIC] ✅ キーワードフィルター専用リフレッシュ完了 (STJEditor 保護維持・キャッシュ再利用)');
@@ -3867,12 +3876,21 @@ async function _manualRefreshGalleryImpl(charName) {
     applyPageNumbers();
     applyGalleryLayout();
 
-    preloadGalleryImagesInBackground().catch(() => {});
+    if (
+        typeof getCurrentCharacterName === 'function' &&
+        getCurrentCharacterName() === charName &&
+        (!isGalleryOpen || isGalleryOpen())
+    ) {
+        if (typeof scheduleDebouncedGalleryPreload === 'function') {
+            scheduleDebouncedGalleryPreload(400);
+        } else if (typeof preloadGalleryImagesInBackground === 'function') {
+            preloadGalleryImagesInBackground().catch(() => {});
+        }
+    }
 
     console.log(`[GIC] ✅ 手動リフレッシュ完了: ${charName}`);
     return true;
 }
-
 async function getImgFromDB(key) {
     try {
         const db = await openImgDB();
@@ -4713,8 +4731,40 @@ function setMemoryBlobCache(key, url) {
     }
 }
 
-async function preloadGalleryImagesInBackground() {
+const PRELOAD_SWITCH_COOLDOWN_MS = 1200;
+let _lastCharOrFilterSwitchTime = 0;
+let _preloadDebounceTimer = null;
+
+function markGallerySwitchActivity() {
+    _lastCharOrFilterSwitchTime = Date.now();
+}
+
+function scheduleDebouncedGalleryPreload(delayMs = 1200) {
+    if (typeof _preloadDebounceTimer !== 'undefined' && _preloadDebounceTimer) {
+        clearTimeout(_preloadDebounceTimer);
+        _preloadDebounceTimer = null;
+    }
+    _preloadDebounceTimer = setTimeout(() => {
+        _preloadDebounceTimer = null;
+        if (typeof preloadGalleryImagesInBackground === 'function') {
+            preloadGalleryImagesInBackground().catch(() => {});
+        }
+    }, delayMs);
+}
+
+async function preloadGalleryImagesInBackground({ force = false } = {}) {
     if (_imgPreloading) return;
+
+    // ギャラリーが閉じている場合は原則スキップ（明示的 force 指定時を除く）
+    if (!force && typeof isGalleryOpen === 'function' && !isGalleryOpen()) {
+        return;
+    }
+
+    // キャラ切替・フィルター切替の直後（1200ms以内）は連続切替中の可能性があるためスキップ
+    if (!force && (Date.now() - _lastCharOrFilterSwitchTime) < PRELOAD_SWITCH_COOLDOWN_MS) {
+        return;
+    }
+
     _imgPreloading = true;
 
     try {
@@ -4751,6 +4801,7 @@ async function preloadGalleryImagesInBackground() {
 
         for (let i = 0; i < limitedTargets.length; i += IMG_PRELOAD_CHUNK) {
             if (getCurrentCharacterName() !== charName) break;
+            if (!force && typeof isGalleryOpen === 'function' && !isGalleryOpen()) break;
 
             const chunk = limitedTargets.slice(i, i + IMG_PRELOAD_CHUNK);
             await Promise.all(chunk.map(async f => {
@@ -9133,7 +9184,11 @@ function syncGalleryButtonVisibility() {
         setTimeout(() => {
             if (!isGalleryOpen()) return;
             setupGalleryVideoThumbs().catch(e => console.warn('[GIC] video thumbs setup error:', e));
-            preloadGalleryImagesInBackground().catch(e => console.warn('[GIC] preload error:', e));
+            if (typeof scheduleDebouncedGalleryPreload === 'function') {
+                scheduleDebouncedGalleryPreload(1300);
+            } else {
+                preloadGalleryImagesInBackground().catch(e => console.warn('[GIC] preload error:', e));
+            }
         }, 100);
         // ★ STJEditor 保護フラグが立っている場合は、再オープンをスキップ
         if (!_gicPreserveStjEditor) {
@@ -9144,6 +9199,10 @@ function syncGalleryButtonVisibility() {
             console.log('[GIC] 🛡️ STJEditor 保護中のため scheduleSTJEditorReopen をスキップ');
         }
     } else {
+        if (typeof _preloadDebounceTimer !== 'undefined' && _preloadDebounceTimer) {
+            clearTimeout(_preloadDebounceTimer);
+            _preloadDebounceTimer = null;
+        }
         const previewsAll = getAllPreviews();
         if (previewsAll.length > 0) return;
         resetGalleryHeightCache();
