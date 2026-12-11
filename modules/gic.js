@@ -2805,7 +2805,9 @@ function isTextStylingPanelOpen() {
 async function maybeRenameGeneratedImage(message, originalUrl) {
     if (!message || !originalUrl) return null;
 
-    // URL から char フォルダ名とファイル名を取得
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : 0;
+    const currentChar = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+
     let urlPath = originalUrl.split('?')[0].split('#')[0];
     const urlParts = urlPath.split('/');
     if (urlParts.length < 2) return null;
@@ -2818,15 +2820,11 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         return null;
     }
 
-    // 生成コンテキスト取得
     const ctx = window.GicLorebook?.getPendingGenerationContext?.();
 
-    // ★ リネーム前の時点で、まず元ファイル名でプロンプトを保存
-    //   （リネームがスキップされてもプロンプトは残る）
     if (ctx?.prompt && ctx?.entryKey) {
         setImagePrompt(charFolder, oldFileName, ctx.prompt);
     }
-    // ★ ネガティブプロンプトも同様に元ファイル名で保存
     if (ctx?.negativePrompt && ctx?.entryKey) {
         setImageNegativePrompt(charFolder, oldFileName, ctx.negativePrompt);
     }
@@ -2836,7 +2834,15 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
     if (message.extra?.gicRenamed) return null;
     if (originalUrl.includes(`_${ctx.entryKey}_`)) return null;
 
-    // ファイル名パターン解析
+    // 世代が変わっている、または別キャラへ切り替わっている場合は中断
+    if (typeof isGicContextStillValid === 'function' && currentChar && !isGicContextStillValid(currentChar, startGen)) {
+        return null;
+    }
+    if (currentChar && charFolder && charFolder !== currentChar) {
+        console.debug(`[GIC] リネーム: キャラ不一致のためスキップ (${charFolder} !== ${currentChar})`);
+        return null;
+    }
+
     const m = oldFileName.match(
         /^(.+?)_(\d{4}-\d{2}-\d{2}@\d{2}h\d{2}m\d{2}s\d{3}ms)\.(png|jpg|jpeg|webp)$/i
     );
@@ -2849,21 +2855,16 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
     const newFileName = `${baseName}_${ctx.entryKey}_${timestamp}.${ext.toLowerCase()}`;
     if (newFileName === oldFileName) return null;
 
-    // oldFileName と newFileName が確定した後に呼ぶ
     const activeCharName = getCurrentCharacterName();
     if (activeCharName) {
         registerImageModelFromCurrentWorkflow(
             activeCharName,
-            [
-                typeof oldFileName !== 'undefined' ? oldFileName : '',
-                typeof newFileName !== 'undefined' ? newFileName : '',
-            ].filter(Boolean)
+            [oldFileName, newFileName].filter(Boolean)
         );
     }
-    
+
     const oldPath = `/user/images/${charFolder}/${oldFileName}`;
 
-    // ---- 1. 旧ファイル取得 ----
     let blob;
     try {
         const resp = await fetch(oldPath);
@@ -2877,7 +2878,10 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         return null;
     }
 
-    // ---- 2. 新ファイルアップロード ----
+    if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charFolder, startGen)) {
+        return null;
+    }
+
     try {
         const dataUrl = await blobToBase64(blob);
         const base64Data = String(dataUrl).split(',')[1];
@@ -2901,7 +2905,6 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         return null;
     }
 
-    // ---- 3. メッセージ内の URL を更新 ----
     const newUrl = `/user/images/${charFolder}/${newFileName}`;
     try {
         if (Array.isArray(message.extra?.media)) {
@@ -2913,14 +2916,12 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         message.extra.gicRenamed = true;
     } catch (e) { /* ignore */ }
 
-    // ---- 4. チャット保存 ----
     try {
         await saveChat();
     } catch (e) {
         console.warn('[GIC] リネーム: saveChat 失敗', e);
     }
 
-    // ---- 5. 旧ファイル削除 ----
     try {
         await fetch('/api/images/delete', {
             method: 'POST',
@@ -2931,27 +2932,29 @@ async function maybeRenameGeneratedImage(message, originalUrl) {
         console.warn('[GIC] リネーム: 旧ファイル削除失敗', e);
     }
 
-    // ---- キャッシュ無効化 ----
+    // Blob URL を revoke してからキャッシュから削除
     try {
         _thumbExistCache.delete(oldPath);
-        _imgBlobUrlCache.delete(`${charFolder}:${oldFileName}`);
-        _imgBlobUrlCache.delete(`${charFolder}:${oldFileName}:imgthumb`);
+        for (const cacheKey of [`${charFolder}:${oldFileName}`, `${charFolder}:${oldFileName}:imgthumb`]) {
+            const cachedUrl = _imgBlobUrlCache.get(cacheKey);
+            if (typeof cachedUrl === 'string' && cachedUrl.startsWith('blob:')) {
+                try { URL.revokeObjectURL(cachedUrl); } catch (_) { /* ignore */ }
+            }
+            _imgBlobUrlCache.delete(cacheKey);
+        }
         _imgThumbKnown.delete(`${charFolder}:${oldFileName}`);
     } catch (e) { /* ignore */ }
 
-    // ★ リネーム後のファイル名でもプロンプトを保存
     if (ctx.prompt) {
         setImagePrompt(charFolder, newFileName, ctx.prompt);
         console.log(`[GIC] 📝 プロンプト保存: ${charFolder}/${newFileName}`);
     }
-    // ★ リネーム後のファイル名でもネガティブプロンプトを保存
     if (ctx.negativePrompt) {
         setImageNegativePrompt(charFolder, newFileName, ctx.negativePrompt);
         console.log(`[GIC] 📝 ネガティブプロンプト保存: ${charFolder}/${newFileName}`);
     }
     registerImageModelFromCurrentWorkflow(charFolder, [oldFileName, newFileName].filter(Boolean));
 
-    // ---- コンテキストをクリア ----
     try { window.GicLorebook?.clearPendingGenerationContext?.(); } catch (e) { /* ignore */ }
 
     console.log(`[GIC] 📝 ファイル名変更: ${oldFileName} → ${newFileName}`);
