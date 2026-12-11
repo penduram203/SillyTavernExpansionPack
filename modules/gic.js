@@ -4752,27 +4752,92 @@ function scheduleDebouncedGalleryPreload(delayMs = 1200) {
     }, delayMs);
 }
 
+let _gicSwitchGeneration = 0;
+let _gicLastSwitchedCharName = '';
+
+function bumpGicSwitchGeneration(reason = '') {
+    _gicSwitchGeneration += 1;
+    return _gicSwitchGeneration;
+}
+
+function getGicSwitchGeneration() {
+    return _gicSwitchGeneration;
+}
+
+function isGicContextStillValid(expectedCharName, expectedGen) {
+    if (typeof expectedGen === 'number' && expectedGen !== _gicSwitchGeneration) {
+        return false;
+    }
+    if (expectedCharName && typeof getCurrentCharacterName === 'function') {
+        const currentChar = getCurrentCharacterName();
+        if (!currentChar || currentChar !== expectedCharName) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * キャラ切替／チャット切替時に世代を進め、古い切替由来の進行中処理や失敗記録を無効化する
+ */
+
+function ensureGenerationForTargetChar(targetCharName, source = '') {
+    if (targetCharName && targetCharName !== _gicLastSwitchedCharName) {
+        return onCharacterOrChatSwitchedForGic(source || targetCharName, targetCharName);
+    }
+    return getGicSwitchGeneration();
+}
+
+function onCharacterOrChatSwitchedForGic(source = '', nextCharNameHint = '') {
+    const currentChar =
+        nextCharNameHint ||
+        (typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '') ||
+        '';
+
+    const charChanged = Boolean(currentChar && currentChar !== _gicLastSwitchedCharName);
+    _gicLastSwitchedCharName = currentChar;
+
+    const nextGen = bumpGicSwitchGeneration(source);
+
+    if (typeof markGallerySwitchActivity === 'function') {
+        markGallerySwitchActivity();
+    }
+
+    // 保留中の先読みデバウンスタイマーがあればキャンセル
+    if (typeof _preloadDebounceTimer !== 'undefined' && _preloadDebounceTimer) {
+        clearTimeout(_preloadDebounceTimer);
+        _preloadDebounceTimer = null;
+    }
+
+    // キャラが変わった場合は古い失敗記録をクリアして別キャラの 404 履歴を引きずらない
+    if (charChanged && typeof _failedThumbs !== 'undefined' && _failedThumbs && typeof _failedThumbs.clear === 'function') {
+        _failedThumbs.clear();
+    }
+
+    return nextGen;
+}
+
 async function preloadGalleryImagesInBackground({ force = false } = {}) {
     if (_imgPreloading) return;
 
-    // ギャラリーが閉じている場合は原則スキップ（明示的 force 指定時を除く）
+    const startGen = getGicSwitchGeneration();
+    const charName = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+    if (!charName) return;
+
     if (!force && typeof isGalleryOpen === 'function' && !isGalleryOpen()) {
         return;
     }
-
-    // キャラ切替・フィルター切替の直後（1200ms以内）は連続切替中の可能性があるためスキップ
-    if (!force && (Date.now() - _lastCharOrFilterSwitchTime) < PRELOAD_SWITCH_COOLDOWN_MS) {
-        return;
+    if (!force && typeof _lastCharOrFilterSwitchTime !== 'undefined' && typeof PRELOAD_SWITCH_COOLDOWN_MS !== 'undefined') {
+        if ((Date.now() - _lastCharOrFilterSwitchTime) < PRELOAD_SWITCH_COOLDOWN_MS) {
+            return;
+        }
     }
 
     _imgPreloading = true;
-
     try {
-        const charName = getCurrentCharacterName();
-        if (!charName) return;
-
         const files = await fetchCharacterImageList(charName);
-        if (files.length === 0) return;
+        if (!isGicContextStillValid(charName, startGen)) return;
+        if (!Array.isArray(files) || files.length === 0) return;
 
         const images = files.filter(f =>
             typeof f === 'string' &&
@@ -4787,37 +4852,31 @@ async function preloadGalleryImagesInBackground({ force = false } = {}) {
             const thumbKey = `${charName}:${f}:imgthumb`;
             return !_imgBlobUrlCache.has(origKey) || !_imgBlobUrlCache.has(thumbKey);
         });
-
-        if (pendingImages.length === 0) {
-            console.log(`[GIC] ✅ 全 ${images.length} 枚の画像（元＋サムネ）はキャッシュ済みです`);
-            return;
-        }
+        if (pendingImages.length === 0) return;
 
         const limitedTargets = pendingImages.slice(0, MAX_BACKGROUND_PRELOAD);
 
-        console.log(
-            `[GIC] 📥 ${limitedTargets.length} 枚の画像（未キャッシュ ${pendingImages.length} 枚 / 全${images.length}枚中）をバックグラウンド先読み開始`
-        );
-
         for (let i = 0; i < limitedTargets.length; i += IMG_PRELOAD_CHUNK) {
-            if (getCurrentCharacterName() !== charName) break;
+            if (!isGicContextStillValid(charName, startGen)) break;
             if (!force && typeof isGalleryOpen === 'function' && !isGalleryOpen()) break;
 
             const chunk = limitedTargets.slice(i, i + IMG_PRELOAD_CHUNK);
             await Promise.all(chunk.map(async f => {
+                if (!isGicContextStillValid(charName, startGen)) return;
                 const origKey = `${charName}:${f}`;
                 const thumbKey = `${charName}:${f}:imgthumb`;
                 if (!_imgBlobUrlCache.has(origKey)) {
                     await fetchAndCacheImage(charName, f);
                 }
+                if (!isGicContextStillValid(charName, startGen)) return;
                 if (!_imgBlobUrlCache.has(thumbKey)) {
                     await ensureImageThumbnail(f, charName);
                 }
             }));
+
+            if (!isGicContextStillValid(charName, startGen)) break;
             await wait(IMG_PRELOAD_DELAY_MS);
         }
-
-        console.log('[GIC] ✅ 画像先読み完了');
     } finally {
         _imgPreloading = false;
     }
@@ -9155,6 +9214,8 @@ function scheduleSTJEditorReopen() {
 }
 
 function syncGalleryButtonVisibility() {
+    const currentChar = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+    ensureGenerationForTargetChar(currentChar, 'prepareGalleryForCharacter');
     const galleryOpen = isGalleryOpen();
     if (galleryOpen === lastGalleryStateForGic) return;
     const wasOpen = lastGalleryStateForGic === true;
@@ -9478,6 +9539,8 @@ async function preloadGalleryImages(timeoutMs = GALLERY_WARMUP_PRELOAD_TIMEOUT_M
 }
 
 async function warmUpGallery() {
+    const currentChar = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+    ensureGenerationForTargetChar(currentChar, 'prepareGalleryForCharacter');
     if (warmupState !== 'idle') return;
     if (isGalleryOpen()) { warmupState = 'done'; return; }
     warmupState = 'running';
@@ -9735,6 +9798,9 @@ function setGalleryButtonLoading(loading) {
 }
 
 async function prepareGalleryForCharacter() {
+    const currentChar = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+    ensureGenerationForTargetChar(currentChar, 'prepareGalleryForCharacter');
+    
     const _t = (k, fb) => window.ExpI18n?.t(k, fb) ?? fb;
 
     if (_galleryPreloadState === 'loading') return;
@@ -10449,6 +10515,77 @@ async function unregisterCurrentImage() {
     }
 }
 
+function installGicSwitchGenerationHooks() {
+    if (window._gicSwitchHooksInstalled) return;
+
+    const stContext = typeof SillyTavern !== 'undefined' && typeof SillyTavern.getContext === 'function'
+        ? SillyTavern.getContext()
+        : null;
+
+    const evSource = (typeof eventSource !== 'undefined' && eventSource) || stContext?.eventSource;
+    const evTypes = (typeof event_types !== 'undefined' && event_types) || stContext?.eventTypes;
+
+    if (!evSource || typeof evSource.on !== 'function' || !evTypes) {
+        return;
+    }
+
+    window._gicSwitchHooksInstalled = true;
+
+    if (evTypes.CHARACTER_SELECTED) {
+        evSource.on(evTypes.CHARACTER_SELECTED, () => {
+            onCharacterOrChatSwitchedForGic('CHARACTER_SELECTED');
+        });
+    }
+
+    if (evTypes.CHAT_CHANGED) {
+        evSource.on(evTypes.CHAT_CHANGED, () => {
+            onCharacterOrChatSwitchedForGic('CHAT_CHANGED');
+        });
+    }
+}
+
+let _gicListenerWarmupTimer = null;
+let _gicLastWarmupKey = '';
+let _gicLastWarmupAt = 0;
+
+function scheduleGicCharWarmup(source, delayMs = 350) {
+    const targetChar = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+    const gen = typeof onCharacterOrChatSwitchedForGic === 'function'
+        ? onCharacterOrChatSwitchedForGic(source, targetChar)
+        : 0;
+
+    if (_gicListenerWarmupTimer) {
+        clearTimeout(_gicListenerWarmupTimer);
+        _gicListenerWarmupTimer = null;
+    }
+
+    _gicListenerWarmupTimer = setTimeout(() => {
+        _gicListenerWarmupTimer = null;
+
+        const currentChar = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+        if (!currentChar) return;
+        if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(currentChar, gen)) {
+            return;
+        }
+
+        // 同一キャラへの短時間（1500ms以内）の重複ウォームアップを抑制
+        const warmupKey = `${currentChar}`;
+        const now = Date.now();
+        if (_gicLastWarmupKey === warmupKey && (now - _gicLastWarmupAt) < 1500) {
+            return;
+        }
+        _gicLastWarmupKey = warmupKey;
+        _gicLastWarmupAt = now;
+
+        if (typeof warmupImageMemoryCacheForChar === 'function') {
+            warmupImageMemoryCacheForChar(currentChar).catch(() => {});
+        }
+        if (typeof prepareGalleryForCharacter === 'function') {
+            prepareGalleryForCharacter().catch(() => {});
+        }
+    }, delayMs);
+}
+
 function setupListeners() {
     const safeOn = (type, handler) => { if (type && eventSource?.on) eventSource.on(type, handler); };
     safeOn(event_types.MESSAGE_RECEIVED, scanForGeneratedImages);
@@ -10460,36 +10597,15 @@ function setupListeners() {
     if (event_types.CHAT_CHANGED) {
         safeOn(event_types.CHAT_CHANGED, () => {
             scanForGeneratedImages();
-
-            // ★ ギャラリー準備を復活させる。
-            //   prepareGalleryForCharacter() は内部で
-            //     if (_galleryPreparedFor === charName && _galleryPreloadState === 'ready') return;
-            //   という自己スキップを持つため、以下の挙動になる:
-            //     - F5 リロード      : _galleryPreparedFor=null → 実行される ✓
-            //     - キャラ変更       : charName が変わる     → 実行される ✓
-            //     - 新規チャット開始 : 同一キャラで既に ready → 早期 return（ギャラリー開閉なし）✓
-            //   _galleryPreparedFor / _galleryPreloadState はここではリセットしない。
-            setTimeout(() => {
-                const charName = getCurrentCharacterName();
-                if (charName) {
-                    warmupImageMemoryCacheForChar(charName).catch(() => {});
-                }
-                prepareGalleryForCharacter().catch(() => {});
-            }, 500);
+            scheduleGicCharWarmup('CHAT_CHANGED', 500);
         });
     }
-    
+
     if (event_types.CHARACTER_SELECTED) {
         safeOn(event_types.CHARACTER_SELECTED, () => {
             _galleryPreparedFor = null;
             _galleryPreloadState = 'idle';
-            setTimeout(() => {
-                const charName = getCurrentCharacterName();
-                if (charName) {
-                    warmupImageMemoryCacheForChar(charName).catch(() => {});
-                }
-                prepareGalleryForCharacter().catch(() => {});
-            }, 300);
+            scheduleGicCharWarmup('CHARACTER_SELECTED', 300);
         });
     }
 }
@@ -11086,6 +11202,8 @@ function initializeGIC() {
             setTimeout(() => syncModalPreviews('click+50ms'), 50);
             setTimeout(() => syncModalPreviews('click+250ms'), 250);
         }, true);
+
+    installGicSwitchGenerationHooks()
 
     let isSyncing = false;
         let debounceTimer = null;
