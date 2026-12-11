@@ -4887,14 +4887,31 @@ async function preloadGalleryImagesInBackground({ force = false } = {}) {
 // ============================================================
 async function warmupImageMemoryCacheForChar(charName) {
     if (!charName) return;
-    // ★ 旧キャッシュ削除完了を待つ（200px キャッシュが残っていると
-    //    260px 表示枠に 200px サムネが引き伸ばされて粗く見える）
-    await ensureThumbCacheVersion();
+
+    const startGen = typeof getGicSwitchGeneration === 'function'
+        ? getGicSwitchGeneration()
+        : 0;
+
+    if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+        return;
+    }
+
+    if (typeof ensureThumbCacheVersion === 'function') {
+        await ensureThumbCacheVersion();
+    }
+
+    if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+        return;
+    }
+
     if (window.__gicCacheWarmedFor === charName) return;
-    window.__gicCacheWarmedFor = charName;
 
     try {
         const db = await openImgDB();
+        if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+            return;
+        }
+
         const keys = await new Promise((resolve, reject) => {
             const tx = db.transaction(IMG_DB_STORE, 'readonly');
             const req = tx.objectStore(IMG_DB_STORE).getAllKeys();
@@ -4902,32 +4919,72 @@ async function warmupImageMemoryCacheForChar(charName) {
             req.onerror = () => reject(req.error);
         });
 
+        if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+            return;
+        }
+
         const prefix = `${charName}:`;
-        const matchingKeys = keys.filter(k => k.startsWith(prefix));
+        // サムネ優先、かつメモリキャッシュ上限（例: 48件）を超える一斉生成を抑制
+        const maxWarmupItems = typeof MAX_MEMORY_BLOB_CACHE === 'number'
+            ? Math.max(8, Math.min(MAX_MEMORY_BLOB_CACHE, 48))
+            : 48;
+
+        const matchingKeys = keys
+            .filter(k => typeof k === 'string' && k.startsWith(prefix))
+            .sort((a, b) => {
+                const aThumb = a.endsWith(':imgthumb') ? 0 : 1;
+                const bThumb = b.endsWith(':imgthumb') ? 0 : 1;
+                return aThumb - bThumb;
+            })
+            .slice(0, maxWarmupItems);
+
         if (matchingKeys.length === 0) return;
+
+        window.__gicCacheWarmedFor = charName;
 
         let loaded = 0;
         let thumbLoaded = 0;
+        const WARMUP_CHUNK_SIZE = 8;
 
-        // ★ 並列読み込み（逐次だと 300件超で 6〜7秒かかり、初回クリック遅延の原因になる）
-        await Promise.all(matchingKeys.map(async (key) => {
-            if (_imgBlobUrlCache.has(key)) return;
-            try {
-                const blob = await new Promise((resolve, reject) => {
-                    const tx = db.transaction(IMG_DB_STORE, 'readonly');
-                    const req = tx.objectStore(IMG_DB_STORE).get(key);
-                    req.onsuccess = () => resolve(req.result);
-                    req.onerror = () => reject(req.error);
-                });
-                if (blob) {
+        for (let i = 0; i < matchingKeys.length; i += WARMUP_CHUNK_SIZE) {
+            if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+                return;
+            }
+
+            const chunk = matchingKeys.slice(i, i + WARMUP_CHUNK_SIZE);
+            await Promise.all(chunk.map(async (key) => {
+                if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+                    return;
+                }
+                if (_imgBlobUrlCache.has(key)) return;
+
+                try {
+                    const blob = await new Promise((resolve, reject) => {
+                        const tx = db.transaction(IMG_DB_STORE, 'readonly');
+                        const req = tx.objectStore(IMG_DB_STORE).get(key);
+                        req.onsuccess = () => resolve(req.result);
+                        req.onerror = () => reject(req.error);
+                    });
+
+                    if (!blob) return;
+                    if (typeof isGicContextStillValid === 'function' && !isGicContextStillValid(charName, startGen)) {
+                        return;
+                    }
+
                     setMemoryBlobCache(key, URL.createObjectURL(blob));
                     if (key.endsWith(':imgthumb')) thumbLoaded++;
                     else loaded++;
-                }
-            } catch (e) { /* skip */ }
-        }));
+                } catch (e) { /* skip */ }
+            }));
 
-        console.log(`[GIC] 🔥 メモリキャッシュウォームアップ: ${charName} (元画像 ${loaded}件, サムネ ${thumbLoaded}件)`);
+            if (typeof wait === 'function') {
+                await wait(16);
+            }
+        }
+
+        if (typeof isGicContextStillValid === 'function' && isGicContextStillValid(charName, startGen)) {
+            console.log(`[GIC] 🔥 メモリキャッシュウォームアップ: ${charName} (元画像 ${loaded}件, サムネ ${thumbLoaded}件)`);
+        }
     } catch (e) {
         console.warn('[GIC] メモリキャッシュウォームアップ失敗:', e);
     }
