@@ -7533,6 +7533,73 @@ function fitVideoPreview(panel, pending) {
     }
 }
 
+// ============================================================
+// 1. Blob URL / サムネイル DOM クリーンアップ補助
+// ============================================================
+function revokeTrackedBlobUrl(url, delayMs = 0) {
+    if (!url || typeof url !== 'string' || !url.startsWith('blob:')) return;
+    const runRevoke = () => {
+        try {
+            URL.revokeObjectURL(url);
+        } catch (_) { /* ignore */ }
+    };
+    if (delayMs > 0) {
+        setTimeout(runRevoke, delayMs);
+    } else {
+        runRevoke();
+    }
+}
+
+function releaseGalleryThumbMedia(galleryEl, { keepCachedMap = true } = {}) {
+    if (!galleryEl) return;
+
+    // 非表示・オフスクリーン化されたサムネイルのメディア参照を解放
+    const thumbs = galleryEl.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item');
+    thumbs.forEach((thumb) => {
+        const isOffscreen = thumb.dataset?.gicOffscreen === '1';
+        const isHidden = thumb.style?.display === 'none';
+        if (!isOffscreen && !isHidden) return;
+
+        thumb.querySelectorAll('img').forEach((img) => {
+            const src = img.getAttribute('src') || '';
+            if (src.startsWith('blob:')) {
+                revokeTrackedBlobUrl(src, 1000);
+            }
+            img.removeAttribute('src');
+            img.removeAttribute('srcset');
+            if (img.dataset) {
+                delete img.dataset.gicPendingSrc;
+                delete img.dataset.gicOrigSrc;
+            }
+        });
+    });
+
+    // ギャラリー完全クローズ時はキャッシュ済みサムネイル要素の blob 参照も切る
+    if (!keepCachedMap) {
+        galleryEl.querySelectorAll('img.gic-gallery-image-cached').forEach((img) => {
+            const src = img.getAttribute('src') || '';
+            if (src.startsWith('blob:')) {
+                revokeTrackedBlobUrl(src, 1000);
+            }
+            img.removeAttribute('src');
+            img.remove();
+        });
+    }
+}
+
+function purgeBlobCacheForChar(charName, fileName = null) {
+    if (!charName || typeof _imgBlobUrlCache === 'undefined' || !_imgBlobUrlCache?.entries) return;
+    const prefix = fileName ? `${charName}:${fileName}` : `${charName}:`;
+    for (const [key, val] of [..._imgBlobUrlCache.entries()]) {
+        if (key === prefix || key.startsWith(`${prefix}:`) || (!fileName && key.startsWith(prefix))) {
+            if (typeof val === 'string' && val.startsWith('blob:')) {
+                revokeTrackedBlobUrl(val, 500);
+            }
+            _imgBlobUrlCache.delete(key);
+        }
+    }
+}
+
 function findGalleryHeaderControls() {
     const result = { header: null, trashIcon: null, checkIcon: null, refreshIcon: null, dropdown: null, folderInput: null, folderRow: null };
     const gallery = document.getElementById('gallery');
@@ -7749,6 +7816,9 @@ function enterBulkDeleteMode() {
     setGallerySortContainerVisible(false);
 }
 
+// ============================================================
+// 2. 一括選択・削除時の detached DOM 参照解放と Blob 回収
+// ============================================================
 function pruneStaleBulkSelections() {
     if (!_bulkDeleteSelected || typeof _bulkDeleteSelected.forEach !== 'function') return;
     for (const [el] of [..._bulkDeleteSelected.entries()]) {
@@ -7758,11 +7828,14 @@ function pruneStaleBulkSelections() {
         }
     }
 }
-       
+
 function exitBulkDeleteMode() {
     if (!_bulkDeleteMode) return;
     _bulkDeleteMode = false;
     pruneStaleBulkSelections();
+    for (const [el] of [..._bulkDeleteSelected.entries()]) {
+        try { el?.classList?.remove?.('gic-bulk-selected'); } catch (_) { /* ignore */ }
+    }
     _bulkDeleteSelected.clear();
     document.body.classList.remove('gic-bulk-delete-mode');
     document.querySelectorAll('.gic-bulk-selected').forEach(el => el.classList.remove('gic-bulk-selected'));
@@ -8930,64 +9003,27 @@ function restructureGalleryHeader() {
 }
 
 // ============================================================
-// ★ ギャラリーサムネイルを 4列 × 4行 の グリッドに強制
-//    ★ 不正な二重サムネ(_thum_img_thum.png)のみ非表示
-//    ★ サムネ再適用は resolveOriginalFileName 使用
+// 3. グリッド配置とページ切替時のオフスクリーン要素整理
 // ============================================================
 function enforceGalleryGridLayout() {
     const gallery = document.getElementById('gallery');
     if (!gallery) return;
-    
-    gallery.querySelectorAll(
-        '.dragTitle, .panelControlBar, .nGY2GalleryTop, .nGY2GalleryHeader, ' +
-        '.gallery-folder-input, .gallery-sort-select, .gic-bulk-delete-button, ' +
-        '.right_menu_button, .menu_button, ' +
-        'button[title*="elete"], button[title*="rash"], button[title*="削除"], ' +
-        'i.fa-trash, i[class*="fa-trash"], [class*="trash"]'
-    ).forEach(h => {
-        h.style.setProperty('position', 'relative', 'important');
-        h.style.setProperty('z-index', '200', 'important');
-        h.style.setProperty('pointer-events', 'auto', 'important');
-    });
-    
+
     const allThumbs = Array.from(gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item'));
     if (allThumbs.length === 0) return;
-    
-    allThumbs.forEach(thumb => {
-        if (thumb.dataset.gicOffscreen === '1') {
-            thumb.style.removeProperty('left');
-            thumb.style.removeProperty('top');
-            delete thumb.dataset.gicOffscreen;
-        }
-    });
 
-    const visibleThumbs = allThumbs.filter(thumb => {
-        const title = (thumb.getAttribute('title') || '').trim();
-        /* 不正な二重サムネのみ非表示 */
-        if (title.endsWith('_thum_img_thum.png')) {
-            thumb.style.setProperty('display', 'none', 'important');
-            return false;
-        }
-
-        const cs = window.getComputedStyle(thumb);
-        if (cs.display === 'none') return false;
-        if (thumb.offsetWidth === 0 || thumb.offsetHeight === 0) return false;
-        return true;
-    });
-
-    if (visibleThumbs.length === 0) return;
-    
-    const S             = window.S || ((px) => px);
-    const COLS          = 3;
-    const MAX_ROWS      = 4;
-    const H_GAP         = 0;
-    const V_GAP         = 0;
-    const RIGHT_EXTRA   = 0;
-    const TOP_PADDING   = S(6);
+    const S = window.S || ((px) => px);
+    const COLS = 3;
+    const MAX_ROWS = 4;
+    const MAX_VISIBLE = COLS * MAX_ROWS; // 3列 × 4行 = 最大12枚
+    const H_GAP = 0;
+    const V_GAP = 0;
+    const RIGHT_EXTRA = 0;
+    const TOP_PADDING = S(6);
     const PAGER_RESERVE = S(70);
-    const THUMB_MAX     = S(180);
-    const THUMB_MIN     = S(120);
-    
+    const THUMB_MAX = S(180);
+    const THUMB_MIN = S(120);
+
     const galleryRect0 = gallery.getBoundingClientRect();
     const halfH = galleryRect0.height / 2;
     let headerBottom = 0;
@@ -9003,14 +9039,41 @@ function enforceGalleryGridLayout() {
             }
         });
     });
-    
+
     const headerH = Math.max(S(40), Math.ceil(headerBottom) + S(6));
-    const containerW = Math.max(100, Math.round(galleryRect0.width)  || 830);
+    const containerW = Math.max(100, Math.round(galleryRect0.width) || 830);
     const containerH = Math.max(100, Math.round(galleryRect0.height) || 922);
-    const availH      = containerH - headerH - PAGER_RESERVE;
+    const availH = containerH - headerH - PAGER_RESERVE;
     const maxThumbByH = Math.floor((containerH - headerH - (MAX_ROWS - 1) * V_GAP) / MAX_ROWS);
-    const THUMB       = Math.min(THUMB_MAX, Math.max(THUMB_MIN, maxThumbByH));
-    
+    const THUMB = Math.min(THUMB_MAX, Math.max(THUMB_MIN, maxThumbByH));
+
+    const candidateThumbs = allThumbs.filter(thumb => {
+        const title = (thumb.getAttribute('title') || '').trim();
+        if (title.endsWith('_thum_img_thum.png')) {
+            thumb.style.setProperty('display', 'none', 'important');
+            return false;
+        }
+        const cs = window.getComputedStyle(thumb);
+        if (cs.display === 'none') return false;
+        return true;
+    });
+
+    if (candidateThumbs.length === 0) return;
+
+    const visibleThumbs = candidateThumbs.slice(0, MAX_VISIBLE);
+    const overflowThumbs = candidateThumbs.slice(MAX_VISIBLE);
+
+    // ページ枠外のサムネイルは描画対象外とし、保持していた blob 参照も外す
+    overflowThumbs.forEach(thumb => {
+        thumb.dataset.gicOffscreen = '1';
+        thumb.style.setProperty('display', 'none', 'important');
+        thumb.querySelectorAll('img.gic-gallery-image-cached').forEach(img => {
+            const src = img.getAttribute('src') || '';
+            if (src.startsWith('blob:')) revokeTrackedBlobUrl(src, 1000);
+            img.remove();
+        });
+    });
+
     const totalRows = Math.min(Math.ceil(visibleThumbs.length / COLS), MAX_ROWS);
     const gridW = COLS * THUMB + (COLS - 1) * H_GAP;
     const gridH = totalRows * THUMB + Math.max(0, totalRows - 1) * V_GAP;
@@ -9018,122 +9081,86 @@ function enforceGalleryGridLayout() {
     const offsetX = Math.max(0, Math.floor((usableW - gridW) / 2));
     const offsetY = TOP_PADDING;
     const containerInnerH = Math.max(gridH + offsetY, availH);
-    
-    const parent    = visibleThumbs[0].parentElement;
+
+    const parent = visibleThumbs[0].parentElement;
     const galleryEl = gallery.querySelector('.nGY2Gallery');
-    const subEl     = gallery.querySelector('.nGY2GallerySub');
-    
+    const subEl = gallery.querySelector('.nGY2GallerySub');
+
     if (galleryEl) {
-        galleryEl.style.setProperty('position', 'absolute', 'important');
-        galleryEl.style.setProperty('top', headerH + 'px', 'important');
-        galleryEl.style.setProperty('left', '0', 'important');
-        galleryEl.style.setProperty('right', 'auto', 'important');
-        galleryEl.style.setProperty('bottom', 'auto', 'important');
-        galleryEl.style.setProperty('width', containerW + 'px', 'important');
-        galleryEl.style.setProperty('min-width', containerW + 'px', 'important');
-        galleryEl.style.setProperty('max-width', containerW + 'px', 'important');
-        galleryEl.style.setProperty('height', containerInnerH + 'px', 'important');
-        galleryEl.style.setProperty('min-height', containerInnerH + 'px', 'important');
-        galleryEl.style.setProperty('max-height', containerInnerH + 'px', 'important');
-        galleryEl.style.setProperty('margin', '0', 'important');
-        galleryEl.style.setProperty('padding', '0', 'important');
-        galleryEl.style.setProperty('overflow', 'hidden', 'important');
-        galleryEl.style.setProperty('box-sizing', 'border-box', 'important');
+        Object.assign(galleryEl.style, {
+            position: 'absolute',
+            top: headerH + 'px',
+            left: '0',
+            width: containerW + 'px',
+            height: containerInnerH + 'px',
+            margin: '0',
+            padding: '0',
+            overflow: 'hidden',
+            boxSizing: 'border-box',
+        });
     }
-    
+
     [subEl, parent].forEach(el => {
         if (!el || el === galleryEl) return;
-        el.style.setProperty('position', 'relative', 'important');
-        el.style.setProperty('top', '0', 'important');
-        el.style.setProperty('left', '0', 'important');
-        el.style.setProperty('right', 'auto', 'important');
-        el.style.setProperty('bottom', 'auto', 'important');
-        el.style.setProperty('width', containerW + 'px', 'important');
-        el.style.setProperty('min-width', containerW + 'px', 'important');
-        el.style.setProperty('max-width', containerW + 'px', 'important');
-        el.style.setProperty('height', containerInnerH + 'px', 'important');
-        el.style.setProperty('min-height', containerInnerH + 'px', 'important');
-        el.style.setProperty('max-height', containerInnerH + 'px', 'important');
-        el.style.setProperty('margin', '0', 'important');
-        el.style.setProperty('padding', '0', 'important');
-        el.style.setProperty('overflow', 'hidden', 'important');
-        el.style.setProperty('box-sizing', 'border-box', 'important');
+        Object.assign(el.style, {
+            position: 'relative',
+            top: '0',
+            left: '0',
+            width: containerW + 'px',
+            height: containerInnerH + 'px',
+            margin: '0',
+            padding: '0',
+            overflow: 'hidden',
+            boxSizing: 'border-box',
+        });
     });
-    
+
+    const charName = typeof getCurrentCharacterName === 'function' ? getCurrentCharacterName() : '';
+
     visibleThumbs.forEach((thumb, i) => {
         const row = Math.floor(i / COLS);
         const col = i % COLS;
-        if (row >= MAX_ROWS) {
-            thumb.style.setProperty('position', 'absolute', 'important');
-            thumb.style.setProperty('left', '-9999px', 'important');
-            thumb.style.setProperty('top', '-9999px', 'important');
-            thumb.dataset.gicOffscreen = '1';
-            return;
-        }
         const left = offsetX + col * (THUMB + H_GAP);
-        const top  = offsetY + row * (THUMB + V_GAP);
-        thumb.style.setProperty('position', 'absolute', 'important');
-        thumb.style.setProperty('left', left + 'px', 'important');
-        thumb.style.setProperty('top', top + 'px', 'important');
-        thumb.style.setProperty('right', 'auto', 'important');
-        thumb.style.setProperty('bottom', 'auto', 'important');
-        thumb.style.setProperty('width', THUMB + 'px', 'important');
-        thumb.style.setProperty('height', THUMB + 'px', 'important');
-        thumb.style.setProperty('min-width', THUMB + 'px', 'important');
-        thumb.style.setProperty('min-height', THUMB + 'px', 'important');
-        thumb.style.setProperty('max-width', THUMB + 'px', 'important');
-        thumb.style.setProperty('max-height', THUMB + 'px', 'important');
-        thumb.style.setProperty('margin', '0', 'important');
-        thumb.style.setProperty('padding', '0', 'important');
-        thumb.style.setProperty('transform', 'none', 'important');
-        thumb.style.setProperty('overflow', 'hidden', 'important');
-        thumb.style.setProperty('box-sizing', 'border-box', 'important');
-        thumb.style.setProperty('background-color', '#000', 'important');
-        thumb.style.setProperty('opacity', '1', 'important');
-    });
-    try {
-        const charName = getCurrentCharacterName();
-        if (charName) {
-            visibleThumbs.forEach(thumb => {
-                const title = (thumb.getAttribute('title') || '').trim();
-                if (!title || isVideoFile(title)) return;
-                if (title.endsWith('_thum_img_thum.png')) return;
-                if (_failedThumbs.has(title)) return;
-                const orig = resolveOriginalFileName(title);
-                if (!orig) return;
-                if (!/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(orig)) return;
-                const hasCached = thumb.querySelector('.gic-gallery-image-cached');
-                if (hasCached && hasCached.src && hasCached.src.startsWith('blob:')) return;
-                const cacheKey = `${charName}:${orig}:imgthumb`;
-                const cachedUrl = _imgBlobUrlCache.get(cacheKey);
-                if (cachedUrl) {
-                    applyThumbnailBlobImmediately(thumb, cachedUrl);
-                    thumb.dataset.gicImageReady = '1';
-                }
-            });
+        const top = offsetY + row * (THUMB + V_GAP);
+
+        if (thumb.dataset.gicOffscreen === '1') {
+            delete thumb.dataset.gicOffscreen;
+            thumb.style.removeProperty('display');
         }
-    } catch (e) { /* ignore */ }
-    visibleThumbs.forEach(thumb => {
-        const innerSel = '.nGY2GThumbnailSub, .nGY2TnImg, .nGY2TnImgBack, .nGY2TnImg2, .nGY2GThumbnailImg';
-        thumb.querySelectorAll(innerSel).forEach(el => {
-            el.style.setProperty('width', THUMB + 'px', 'important');
-            el.style.setProperty('height', THUMB + 'px', 'important');
-            el.style.setProperty('min-width', THUMB + 'px', 'important');
-            el.style.setProperty('min-height', THUMB + 'px', 'important');
-            el.style.setProperty('max-width', THUMB + 'px', 'important');
-            el.style.setProperty('max-height', THUMB + 'px', 'important');
-            el.style.setProperty('top', '0', 'important');
-            el.style.setProperty('left', '0', 'important');
-            el.style.setProperty('padding', '0', 'important');
-            el.style.setProperty('margin', '0', 'important');
-            el.style.setProperty('border', '0', 'important');
-            el.style.setProperty('box-sizing', 'border-box', 'important');
+
+        Object.assign(thumb.style, {
+            position: 'absolute',
+            left: left + 'px',
+            top: top + 'px',
+            width: THUMB + 'px',
+            height: THUMB + 'px',
+            margin: '0',
+            padding: '0',
+            transform: 'none',
+            overflow: 'hidden',
+            boxSizing: 'border-box',
+            backgroundColor: '#000',
+            opacity: '1',
         });
+
+        try {
+            if (!charName) return;
+            const title = (thumb.getAttribute('title') || '').trim();
+            if (!title || isVideoFile(title) || title.endsWith('_thum_img_thum.png')) return;
+            if (_failedThumbs.has(title)) return;
+            const orig = resolveOriginalFileName(title);
+            if (!orig || !/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(orig)) return;
+            const hasCached = thumb.querySelector('.gic-gallery-image-cached');
+            if (hasCached && hasCached.src && hasCached.src.startsWith('blob:')) return;
+            const cachedUrl = _imgBlobUrlCache.get(`${charName}:${orig}:imgthumb`);
+            if (cachedUrl) {
+                applyThumbnailBlobImmediately(thumb, cachedUrl);
+                thumb.dataset.gicImageReady = '1';
+            }
+        } catch (_) { /* ignore */ }
     });
-    if (gallery.dataset.gicLayoutLogged !== 'true') {
-        gallery.dataset.gicLayoutLogged = 'true';
-        console.log(`[GIC] レイアウト: headerH=${headerH}px, containerW=${containerW}px, containerH=${containerH}px, THUMB=${THUMB}px`);
-    }
+
+    pruneStaleBulkSelections();
 }
 
 // ============================================================
@@ -9456,7 +9483,6 @@ function setupGalleryObserverForGic() {
                 updateBulkDeleteButton();
                 restructureGalleryHeader();
                 syncGalleryButtonVisibility();
-                setupGalleryVideoThumbs().catch(() => {});
             } else {
                 closeAllPreviews();
                 syncGalleryButtonVisibility();
@@ -9464,23 +9490,46 @@ function setupGalleryObserverForGic() {
         } finally {
             isApplyingLayout = false;
         }
-    }, 120);
- 
-    const observer = new MutationObserver(() => {
+    }, 200);
+
+    // #gallery が存在する間は #gallery 内のみを監視し、未生成時のみ body の直下/追加を監視
+    const attachTarget = () => {
+        const g = document.getElementById('gallery');
+        observer.disconnect();
+        if (g) {
+            observer.observe(g, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['style', 'class', 'title'],
+            });
+        } else {
+            observer.observe(document.body, {
+                childList: true,
+                subtree: false,
+            });
+        }
+    };
+
+    const observer = new MutationObserver((mutations) => {
+        if (!document.getElementById('gallery')) {
+            const addedGallery = mutations.some(m =>
+                [...m.addedNodes].some(n => n.nodeType === 1 && (n.id === 'gallery' || n.querySelector?.('#gallery')))
+            );
+            if (addedGallery) attachTarget();
+        }
         runSync();
     });
-    observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['style', 'class', 'title'],
-    });
+
+    attachTarget();
     window.__gicGalleryMutationObserver = observer;
 
     if (!window.__gicGalleryObserverFallbackTimer) {
         window.__gicGalleryObserverFallbackTimer = setInterval(() => {
+            const g = document.getElementById('gallery');
+            if (!g && observer) attachTarget();
             if (isGalleryOpen() || _pageSwitchInProgress) runSync();
-        }, 1500);
+        }, 3000);
     }
 }
 
@@ -9551,11 +9600,14 @@ function openGalleryFromGic(force = false) {
     return false;
 }
 
+// ============================================================
+// 4. ギャラリー破棄時と監視・タイマーの軽量化
+// ============================================================
 function hideGalleryAttachmentsImmediately(reason = '') {
     if (reason) console.log(`[GIC] 🚪 付属UIを即座に非表示 (${reason})`);
-    // ★ ギャラリー本体も display: none で強制クローズ
     const g = document.getElementById('gallery');
     if (g) {
+        releaseGalleryThumbMedia(g, { keepCachedMap: true });
         g.style.setProperty('display', 'none', 'important');
         g.style.setProperty('visibility', 'hidden', 'important');
     }
@@ -9563,23 +9615,29 @@ function hideGalleryAttachmentsImmediately(reason = '') {
     if (typeof _lastHoverThumb !== 'undefined') _lastHoverThumb = null;
     const pager = document.querySelector('.gic-pagination-pager');
     if (pager) { pager.remove(); _lastPagerSignature = ''; }
+
     const previews = getAllPreviews();
     for (const el of previews) {
-        el.style.setProperty('display', 'none', 'important');
-        el.style.setProperty('visibility', 'hidden', 'important');
-        el.style.setProperty('opacity', '0', 'important');
+        el.querySelectorAll('img, video').forEach(media => {
+            const src = media.getAttribute('src') || '';
+            if (src.startsWith('blob:')) revokeTrackedBlobUrl(src, 500);
+            media.removeAttribute('src');
+        });
         try { el.remove(); } catch (e) { /* ignore */ }
     }
     currentPreviewEl = null;
     hideStatusMessage();
+
     if (_bulkDeleteMode) {
         document.body.classList.remove('gic-bulk-delete-mode');
         _bulkDeleteMode = false;
-        pruneStaleBulkSelections();
-        _bulkDeleteSelected.clear();
     }
+    pruneStaleBulkSelections();
+    _bulkDeleteSelected.clear();
+
     const floatingBtn = document.getElementById('gic-floating-bulk-exit');
     if (floatingBtn) floatingBtn.remove();
+
     for (const sel of GALLERY_WINDOW_SELECTORS) {
         const elements = document.querySelectorAll(sel);
         for (const el of elements) {
@@ -9591,13 +9649,11 @@ function hideGalleryAttachmentsImmediately(reason = '') {
     _paginationWindowStart = 0;
     _paginationWindowManual = false;
     _galleryTotalPagesCache = 0;
-    // ★ STJEditor 保護フラグが立っている場合は、JSONツリーを閉じない
+
     if (!_gicPreserveStjEditor) {
         if (window.STJEditor?.isOpen?.()) {
             try { window.STJEditor.close({ fromGallery: true, force: true }); } catch (e) { /* ignore */ }
         }
-    } else {
-        console.log('[GIC] 🛡️ STJEditor 保護中のため close をスキップ');
     }
     lastGalleryStateForGic = null;
     _galleryOpenCache = { value: false, timestamp: 0 };
@@ -11235,7 +11291,7 @@ function initializeGIC() {
             } finally {
                 _periodicSyncRunning = false;
             }
-        }, 1500);
+        }, 3000);
     }
 
     if (!window.__gicGalleryPosGuardTimer) {
@@ -11254,7 +11310,7 @@ function initializeGIC() {
                 g.style.setProperty('bottom', '0', 'important');
                 g.style.setProperty('transform', 'none', 'important');
             }
-        }, 100);
+        }, 500);
     }
 
     scanForGeneratedImages();
@@ -11601,7 +11657,6 @@ function bootstrapGIC() {
     }
     
     attachAllExisting();
-    setInterval(attachAllExisting, 500);
 
 // ---- (C) 既存ポーリングの安全網（バックアップ） ----
     const runAutoCloseCheck = () => {
