@@ -485,6 +485,35 @@ async function updateKeywordFilterDropdownOptions() {
     }
 }
 
+// Blob URL キャッシュから退避した URL を安全に破棄するヘルパー
+function revokeBlobUrlSafely(url) {
+    if (typeof url === 'string' && url.startsWith('blob:')) {
+        try {
+            URL.revokeObjectURL(url);
+        } catch (_) { /* ignore */ }
+    }
+}
+
+// 例: キャッシュへ登録する際に上限を超えた古い Blob URL を破棄
+function setBlobCacheWithEviction(cache, key, blobUrl, maxEntries = 150) {
+    if (!cache || !blobUrl) return;
+    if (cache.has(key)) {
+        const prev = cache.get(key);
+        if (prev && prev !== blobUrl) {
+            revokeBlobUrlSafely(prev);
+        }
+        cache.delete(key);
+    }
+    cache.set(key, blobUrl);
+
+    while (cache.size > maxEntries) {
+        const oldestKey = cache.keys().next().value;
+        const oldestVal = cache.get(oldestKey);
+        cache.delete(oldestKey);
+        revokeBlobUrlSafely(oldestVal);
+    }
+}
+
 (function installGicImageSrcInterceptor() {
     if (window.__gicImageSrcInterceptorInstalled) return;
     window.__gicImageSrcInterceptorInstalled = true;
@@ -586,26 +615,38 @@ async function updateKeywordFilterDropdownOptions() {
     }
 
     function interceptImgSrc(el, value, doSet) {
-        if (!isBadThumbUrl(value)) return false;
+        if (!isBadThumbUrl(value)) {
+            if (el && el.dataset && el.dataset.gicPendingSrc) {
+                delete el.dataset.gicPendingSrc;
+            }
+            return false;
+        }
+    
         const str = toStr(value);
-        if (el.dataset && el.dataset.gicPendingSrc === str) return true;
-        if (el.dataset) el.dataset.gicPendingSrc = str;
-
+        if (!str) return false;
+    
+        if (el.dataset && el.dataset.gicPendingSrc === str && el.getAttribute('src')) {
+            return true;
+        }
+        if (el.dataset) {
+            el.dataset.gicPendingSrc = str;
+        }
+    
         const info = parseUrl(value);
-
         const syncBlob = resolveSync(info);
         if (syncBlob) {
             doSet.call(el, syncBlob);
             return true;
         }
-
+    
         doSet.call(el, TRANSPARENT);
         const asyncPromise = resolveAsync(info);
         if (asyncPromise) {
-            Promise.resolve(asyncPromise).then(blobUrl => {
-                if (blobUrl && el.dataset && el.dataset.gicPendingSrc === str) {
-                    doSet.call(el, blobUrl);
-                }
+            Promise.resolve(asyncPromise).then((blobUrl) => {
+                if (!blobUrl) return;
+                if (!el.isConnected) return;
+                if (!el.dataset || el.dataset.gicPendingSrc !== str) return;
+                doSet.call(el, blobUrl);
             }).catch(() => {});
         }
         return true;
@@ -3449,19 +3490,40 @@ function openThumbDB() {
     return _thumbDbPromise;
 }
 
-// ============================================================
-// ★ サムネイルを IndexedDB から読むだけ（生成しない）
-//   src インターセプタから呼ばれる。キャッシュミス時は null。
-// ============================================================
+const MAX_THUMB_BLOB_CACHE = 80;
+const MAX_STATIC_FRAME_CACHE = 40;
+
+function isGicCharStillCurrent(charName, startGen = null) {
+    if (!charName) return false;
+    if (typeof startGen === 'number' && typeof getGicSwitchGeneration === 'function') {
+        if (getGicSwitchGeneration() !== startGen) return false;
+    }
+    if (typeof isGicContextStillValid === 'function') {
+        return isGicContextStillValid(charName, typeof startGen === 'number' ? startGen : undefined);
+    }
+    if (typeof getCurrentCharacterName === 'function') {
+        const current = getCurrentCharacterName();
+        if (current && current !== charName) return false;
+    }
+    return true;
+}
+
 async function _ensureImageThumbCached(origName, charName) {
+    if (!origName || !charName) return null;
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
+
     await ensureThumbCacheVersion();
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
+
     const cacheKey = `${charName}:${origName}:imgthumb`;
     if (_imgBlobUrlCache.has(cacheKey)) return _imgBlobUrlCache.get(cacheKey);
+
     try {
         const blob = await getImgFromDB(cacheKey);
+        if (!isGicCharStillCurrent(charName, startGen)) return null;
         if (blob) {
             const url = URL.createObjectURL(blob);
-            setMemoryBlobCache(cacheKey, url);
+            setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
             return url;
         }
     } catch (e) { /* ignore */ }
@@ -3947,6 +4009,7 @@ async function clearAllImageCache() {
 
 async function fetchAndCacheImage(charName, fileName) {
     if (!charName || !fileName) return null;
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
     const cacheKey = `${charName}:${fileName}`;
 
     if (_imgBlobUrlCache.has(cacheKey)) {
@@ -3954,9 +4017,10 @@ async function fetchAndCacheImage(charName, fileName) {
     }
 
     const cachedBlob = await getImgFromDB(cacheKey);
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        setMemoryBlobCache(cacheKey, url);
+        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
         return url;
     }
 
@@ -3965,9 +4029,13 @@ async function fetchAndCacheImage(charName, fileName) {
         const resp = await fetch(url, { cache: 'no-store' });
         if (!resp.ok) return null;
         const blob = await resp.blob();
+        if (!isGicCharStillCurrent(charName, startGen)) return null;
+
         await putImgInDB(cacheKey, blob);
+        if (!isGicCharStillCurrent(charName, startGen)) return null;
+
         const blobUrl = URL.createObjectURL(blob);
-        setMemoryBlobCache(cacheKey, blobUrl);
+        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
         return blobUrl;
     } catch (e) {
         return null;
@@ -4017,7 +4085,11 @@ async function uploadThumbnailBlob(charName, blob, thumbName) {
 
 async function ensureThumbnailForVideo(videoFileName, charName = getCurrentCharacterName()) {
     if (!videoFileName || !charName) return null;
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
+
     await ensureThumbCacheVersion();
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
+
     const cacheKey = `${charName}:${videoFileName}`;
 
     if (_thumbUrlCache.has(cacheKey)) {
@@ -4027,9 +4099,10 @@ async function ensureThumbnailForVideo(videoFileName, charName = getCurrentChara
     }
 
     const cachedBlob = await getThumbFromDB(cacheKey);
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        _thumbUrlCache.set(cacheKey, url);
+        setBlobCacheWithEviction(_thumbUrlCache, cacheKey, url, MAX_THUMB_BLOB_CACHE);
         console.log(`[GIC] ⚡ thumbnail from IndexedDB: ${cacheKey}`);
         return url;
     }
@@ -4037,16 +4110,17 @@ async function ensureThumbnailForVideo(videoFileName, charName = getCurrentChara
     const videoUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(videoFileName);
     console.log(`[GIC] 🎬 generating thumbnail: ${cacheKey}`);
     const blob = await generateVideoThumbnailBlob(videoUrl, getThumbnailSize(THUMB_BASE_SIZE));
-    if (!blob) {
-        console.warn(`[GIC] ❌ thumbnail generation failed: ${cacheKey}`);
+    if (!blob || !isGicCharStillCurrent(charName, startGen)) {
+        if (!blob) console.warn(`[GIC] ❌ thumbnail generation failed: ${cacheKey}`);
         return null;
     }
 
     const saved = await putThumbInDB(cacheKey, blob);
     if (!saved) console.warn(`[GIC] ⚠️ IndexedDB save failed: ${cacheKey}`);
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
 
     const url = URL.createObjectURL(blob);
-    _thumbUrlCache.set(cacheKey, url);
+    setBlobCacheWithEviction(_thumbUrlCache, cacheKey, url, MAX_THUMB_BLOB_CACHE);
     return url;
 }
 
@@ -4094,7 +4168,10 @@ async function generateImageThumbnailBlob(imageUrl, size = getThumbnailSize(IMG_
 
 async function ensureImageThumbnail(imageFileName, charName) {
     if (!imageFileName || !charName) return null;
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
+
     await ensureThumbCacheVersion();
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
 
     if (imageFileName.endsWith('_thum.png') || imageFileName.endsWith('_img_thum.png')) {
         return null;
@@ -4103,16 +4180,15 @@ async function ensureImageThumbnail(imageFileName, charName) {
     const manifestKey = `${charName}:${imageFileName}`;
     const cacheKey = `${charName}:${imageFileName}:imgthumb`;
 
-    /* メモリキャッシュヒット */
     if (_imgBlobUrlCache.has(cacheKey)) {
         return _imgBlobUrlCache.get(cacheKey);
     }
 
-    /* IndexedDB キャッシュヒット */
     const cachedBlob = await getImgFromDB(cacheKey);
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        setMemoryBlobCache(cacheKey, url);
+        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
         if (!_imgThumbKnown.has(manifestKey)) {
             _imgThumbKnown.add(manifestKey);
             saveImgThumbManifest();
@@ -4120,18 +4196,18 @@ async function ensureImageThumbnail(imageFileName, charName) {
         return url;
     }
 
-    /* 新規生成 → IndexedDB のみ保存 */
     const imageUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(imageFileName);
     const blob = await generateImageThumbnailBlob(imageUrl, getThumbnailSize(IMG_THUMB_BASE_SIZE));
-    if (!blob) return null;
+    if (!blob || !isGicCharStillCurrent(charName, startGen)) return null;
 
     await putImgInDB(cacheKey, blob);
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
 
     _imgThumbKnown.add(manifestKey);
     saveImgThumbManifest();
 
     const url = URL.createObjectURL(blob);
-    setMemoryBlobCache(cacheKey, url);
+    setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
     return url;
 }
 
@@ -4252,8 +4328,8 @@ const _staticFrameCache = new Map();
 async function getStaticFrameUrl(fileName, charName) {
     if (!fileName || !charName) return null;
     if (!/\.(gif|png)$/i.test(fileName)) return null;
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
 
-    // ★ アニメーションしない GIF/PNG はスキップ（canvas 描画は高コスト）
     try {
         const animated = await isAnimatedImage(fileName, charName);
         if (!animated) return null;
@@ -4261,18 +4337,23 @@ async function getStaticFrameUrl(fileName, charName) {
         return null;
     }
 
+    if (!isGicCharStillCurrent(charName, startGen)) return null;
+
     const key = `${charName}:${fileName}`;
-    if (_staticFrameCache.has(key)) return _staticFrameCache.get(key);
+    if (_staticFrameCache.has(key)) {
+        const existing = _staticFrameCache.get(key);
+        _staticFrameCache.delete(key);
+        _staticFrameCache.set(key, existing);
+        return existing;
+    }
 
     const promise = (async () => {
         let blob = null;
 
-        // ① IndexedDB の元画像 blob
         try {
             blob = await getImgFromDB(key);
         } catch (e) { /* ignore */ }
 
-        // ② メモリキャッシュ（blob URL）経由
         if (!blob) {
             const cachedUrl = _imgBlobUrlCache.get(key);
             if (cachedUrl) {
@@ -4283,8 +4364,7 @@ async function getStaticFrameUrl(fileName, charName) {
             }
         }
 
-        // ③ サーバから直接取得
-        if (!blob) {
+        if (!blob && isGicCharStillCurrent(charName, startGen)) {
             try {
                 const url = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(fileName);
                 const resp = await fetch(url);
@@ -4292,9 +4372,8 @@ async function getStaticFrameUrl(fileName, charName) {
             } catch (e) { /* ignore */ }
         }
 
-        if (!blob) return null;
+        if (!blob || !isGicCharStillCurrent(charName, startGen)) return null;
 
-        // 最初のフレームを canvas に描画して PNG 化
         const srcUrl = URL.createObjectURL(blob);
         try {
             const img = new Image();
@@ -4318,7 +4397,7 @@ async function getStaticFrameUrl(fileName, charName) {
             const stillBlob = await new Promise(resolve =>
                 canvas.toBlob(resolve, 'image/png', 0.92)
             );
-            if (!stillBlob) return null;
+            if (!stillBlob || !isGicCharStillCurrent(charName, startGen)) return null;
             return URL.createObjectURL(stillBlob);
         } catch (e) {
             return null;
@@ -4328,6 +4407,14 @@ async function getStaticFrameUrl(fileName, charName) {
     })();
 
     _staticFrameCache.set(key, promise);
+    while (_staticFrameCache.size > MAX_STATIC_FRAME_CACHE) {
+        const oldestKey = _staticFrameCache.keys().next().value;
+        const oldestPromise = _staticFrameCache.get(oldestKey);
+        _staticFrameCache.delete(oldestKey);
+        Promise.resolve(oldestPromise).then((oldUrl) => {
+            if (typeof oldUrl === 'string') revokeBlobUrlSafely(oldUrl);
+        }).catch(() => {});
+    }
     return promise;
 }
     
@@ -4710,7 +4797,7 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
 const MAX_MEMORY_BLOB_CACHE = 48;
 const MAX_BACKGROUND_PRELOAD = 24;
 
-function setMemoryBlobCache(key, url) {
+function setMemoryBlobCache(key, url, _imgBlobUrlCache) {
     if (!key || !url || typeof _imgBlobUrlCache === 'undefined') return;
 
     if (_imgBlobUrlCache.has(key)) {
@@ -4721,7 +4808,7 @@ function setMemoryBlobCache(key, url) {
         }
     }
 
-    _imgBlobUrlCache.set(key, url);
+    _imgBlobUrlCache.set(key, url, _imgBlobUrlCache);
 
     while (_imgBlobUrlCache.size > MAX_MEMORY_BLOB_CACHE) {
         const oldestKey = _imgBlobUrlCache.keys().next().value;
