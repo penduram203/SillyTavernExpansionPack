@@ -351,25 +351,30 @@ function createKeywordFilterDropdown() {
         labelSpan.textContent = _gicKwFilterLabel(value);
         wrap.dataset.value = value;
         closeList();
-        
-        // ★ フィルター適用: ギャラリーのみを再起動（STJEditor は保護）
-        try {
-            console.log(`[GIC] 🔄 キーワードフィルター切り替え: ${GIC_SELECTED_KEYWORD_FILTER}`);
-            // ★ applyKeywordFilterGalleryOnly を呼び出して、ギャラリーのみを再起動
-            if (typeof applyKeywordFilterGalleryOnly === 'function') {
-                await applyKeywordFilterGalleryOnly();
-            } else {
-                console.warn('[GIC] ⚠️ applyKeywordFilterGalleryOnly 関数が見つかりません');
-                // フォールバック: 従来の軽量処理
-                _paginationSnapshot = { count: -1, since: 0, stable: false };
-                _lastPagerSignature = '';
-                _galleryTotalPagesCache = 0;
-                applyPageNumbers();
-                applyGalleryLayout();
-                scanAndSyncVideoBadges();
+
+        const runKeywordRefresh = async () => {
+            try {
+                console.log(`[GIC] 🔄 キーワードフィルター切り替え: ${GIC_SELECTED_KEYWORD_FILTER}`);
+                if (typeof applyKeywordFilterGalleryOnly === 'function') {
+                    await applyKeywordFilterGalleryOnly();
+                } else {
+                    console.warn('[GIC] ⚠️ applyKeywordFilterGalleryOnly 関数が見つかりません');
+                    _paginationSnapshot = { count: -1, since: 0, stable: false };
+                    _lastPagerSignature = '';
+                    _galleryTotalPagesCache = 0;
+                    applyPageNumbers();
+                    applyGalleryLayout();
+                    scanAndSyncVideoBadges();
+                }
+            } catch (err) {
+                console.warn('[GIC] keyword filter change error:', err);
             }
-        } catch (err) {
-            console.warn('[GIC] keyword filter change error:', err);
+        };
+
+        if (typeof scheduleKeywordGalleryRefresh === 'function') {
+            scheduleKeywordGalleryRefresh(runKeywordRefresh, 350);
+        } else {
+            await runKeywordRefresh();
         }
     }, true);
 
@@ -3453,7 +3458,7 @@ async function _ensureImageThumbCached(origName, charName) {
         const blob = await getImgFromDB(cacheKey);
         if (blob) {
             const url = URL.createObjectURL(blob);
-            _imgBlobUrlCache.set(cacheKey, url);
+            setMemoryBlobCache(cacheKey, url);
             return url;
         }
     } catch (e) { /* ignore */ }
@@ -3748,6 +3753,23 @@ async function reopenGalleryAndWait(charName, { timeoutMs = 6000 } = {}) {
     return isOpened;
 }
 
+let _keywordFilterDebounceTimer = null;
+
+function scheduleKeywordGalleryRefresh(refreshFn, delayMs = 350) {
+    if (_keywordFilterDebounceTimer) {
+        clearTimeout(_keywordFilterDebounceTimer);
+        _keywordFilterDebounceTimer = null;
+    }
+    _keywordFilterDebounceTimer = setTimeout(async () => {
+        _keywordFilterDebounceTimer = null;
+        try {
+            await refreshFn();
+        } catch (err) {
+            console.warn('[GIC] キーワード切替ギャラリー更新エラー:', err);
+        }
+    }, delayMs);
+}
+
 async function applyKeywordFilterGalleryOnly() {
     const charName = getCurrentCharacterName();
     if (!charName) {
@@ -3762,23 +3784,21 @@ async function applyKeywordFilterGalleryOnly() {
     window.StjAutoExport?.suppress?.('applyKeywordFilterGalleryOnly');
 
     try {
-        const n = await clearImageCacheForChar(charName);
-        console.log(`[GIC] 🧹 ${n} 件のキャッシュをクリア`);
-
+        // 切替時の全件キャッシュ削除は行わず、既存キャッシュを再利用してメモリ急増を防ぐ
         try {
             _failedThumbs.clear();
             _staticFrameCache.clear();
             _animatedMediaCache.clear();
         } catch (e) { /* ignore */ }
 
-        await wait(100);
+        await wait(60);
 
         const reopened = await reopenGalleryAndWait(charName);
         if (!reopened && !isGalleryOpen()) {
             console.warn('[GIC] ⚠️ ギャラリー再起動が確認できなかったため、再度オープンを試みます');
-            await wait(150);
+            await wait(120);
             openGalleryFromGic(true);
-            await wait(200);
+            await wait(150);
         }
 
         _paginationSnapshot = { count: -1, since: 0, stable: true };
@@ -3787,9 +3807,11 @@ async function applyKeywordFilterGalleryOnly() {
         applyPageNumbers();
         applyGalleryLayout();
 
-        preloadGalleryImagesInBackground().catch(() => {});
+        if (typeof preloadGalleryImagesInBackground === 'function') {
+            preloadGalleryImagesInBackground().catch(() => {});
+        }
 
-        console.log('[GIC] ✅ キーワードフィルター専用リフレッシュ完了 (STJEditor 保護維持)');
+        console.log('[GIC] ✅ キーワードフィルター専用リフレッシュ完了 (STJEditor 保護維持・キャッシュ再利用)');
         return true;
     } catch (err) {
         console.warn('[GIC] applyKeywordFilterGalleryOnly error:', err);
@@ -3913,7 +3935,7 @@ async function fetchAndCacheImage(charName, fileName) {
     const cachedBlob = await getImgFromDB(cacheKey);
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        _imgBlobUrlCache.set(cacheKey, url);
+        setMemoryBlobCache(cacheKey, url);
         return url;
     }
 
@@ -3924,7 +3946,7 @@ async function fetchAndCacheImage(charName, fileName) {
         const blob = await resp.blob();
         await putImgInDB(cacheKey, blob);
         const blobUrl = URL.createObjectURL(blob);
-        _imgBlobUrlCache.set(cacheKey, blobUrl);
+        setMemoryBlobCache(cacheKey, blobUrl);
         return blobUrl;
     } catch (e) {
         return null;
@@ -4069,7 +4091,7 @@ async function ensureImageThumbnail(imageFileName, charName) {
     const cachedBlob = await getImgFromDB(cacheKey);
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        _imgBlobUrlCache.set(cacheKey, url);
+        setMemoryBlobCache(cacheKey, url);
         if (!_imgThumbKnown.has(manifestKey)) {
             _imgThumbKnown.add(manifestKey);
             saveImgThumbManifest();
@@ -4088,7 +4110,7 @@ async function ensureImageThumbnail(imageFileName, charName) {
     saveImgThumbManifest();
 
     const url = URL.createObjectURL(blob);
-    _imgBlobUrlCache.set(cacheKey, url);
+    setMemoryBlobCache(cacheKey, url);
     return url;
 }
 
@@ -4664,10 +4686,33 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
     thumb.appendChild(video);
 }
 
-// ============================================================
-// ★ 全画像のバックグラウンド先読み
-//    ★ インターセプタを迂回して元のファイルリストを取得する
-// ============================================================
+const MAX_MEMORY_BLOB_CACHE = 48;
+const MAX_BACKGROUND_PRELOAD = 24;
+
+function setMemoryBlobCache(key, url) {
+    if (!key || !url || typeof _imgBlobUrlCache === 'undefined') return;
+
+    if (_imgBlobUrlCache.has(key)) {
+        const prevUrl = _imgBlobUrlCache.get(key);
+        _imgBlobUrlCache.delete(key);
+        if (prevUrl && prevUrl !== url && typeof scheduleRevokeBlobUrl === 'function') {
+            scheduleRevokeBlobUrl(prevUrl, 15000);
+        }
+    }
+
+    _imgBlobUrlCache.set(key, url);
+
+    while (_imgBlobUrlCache.size > MAX_MEMORY_BLOB_CACHE) {
+        const oldestKey = _imgBlobUrlCache.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldestUrl = _imgBlobUrlCache.get(oldestKey);
+        _imgBlobUrlCache.delete(oldestKey);
+        if (oldestUrl && typeof scheduleRevokeBlobUrl === 'function') {
+            scheduleRevokeBlobUrl(oldestUrl, 15000);
+        }
+    }
+}
+
 async function preloadGalleryImagesInBackground() {
     if (_imgPreloading) return;
     _imgPreloading = true;
@@ -4687,28 +4732,27 @@ async function preloadGalleryImagesInBackground() {
         );
         if (images.length === 0) return;
 
-        // ★ 元画像とサムネの両方をチェック（片方でも欠けていれば preload 対象）
-        let needWork = 0;
-        for (const f of images) {
+        const pendingImages = images.filter(f => {
             const origKey = `${charName}:${f}`;
             const thumbKey = `${charName}:${f}:imgthumb`;
-            if (!_imgBlobUrlCache.has(origKey) || !_imgBlobUrlCache.has(thumbKey)) {
-                needWork++;
-            }
-        }
+            return !_imgBlobUrlCache.has(origKey) || !_imgBlobUrlCache.has(thumbKey);
+        });
 
-        if (needWork === 0) {
+        if (pendingImages.length === 0) {
             console.log(`[GIC] ✅ 全 ${images.length} 枚の画像（元＋サムネ）はキャッシュ済みです`);
             return;
         }
 
-        console.log(`[GIC] 📥 ${needWork} 枚の画像（元/サムネ）をバックグラウンド先読み開始（全${images.length}枚中）`);
+        const limitedTargets = pendingImages.slice(0, MAX_BACKGROUND_PRELOAD);
 
-        for (let i = 0; i < images.length; i += IMG_PRELOAD_CHUNK) {
-            // ★ ギャラリーが閉じても継続。キャラクターが変わったら中断。
+        console.log(
+            `[GIC] 📥 ${limitedTargets.length} 枚の画像（未キャッシュ ${pendingImages.length} 枚 / 全${images.length}枚中）をバックグラウンド先読み開始`
+        );
+
+        for (let i = 0; i < limitedTargets.length; i += IMG_PRELOAD_CHUNK) {
             if (getCurrentCharacterName() !== charName) break;
 
-            const chunk = images.slice(i, i + IMG_PRELOAD_CHUNK);
+            const chunk = limitedTargets.slice(i, i + IMG_PRELOAD_CHUNK);
             await Promise.all(chunk.map(async f => {
                 const origKey = `${charName}:${f}`;
                 const thumbKey = `${charName}:${f}:imgthumb`;
@@ -4766,7 +4810,7 @@ async function warmupImageMemoryCacheForChar(charName) {
                     req.onerror = () => reject(req.error);
                 });
                 if (blob) {
-                    _imgBlobUrlCache.set(key, URL.createObjectURL(blob));
+                    setMemoryBlobCache(key, URL.createObjectURL(blob));
                     if (key.endsWith(':imgthumb')) thumbLoaded++;
                     else loaded++;
                 }
