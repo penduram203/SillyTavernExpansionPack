@@ -4797,26 +4797,35 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
 const MAX_MEMORY_BLOB_CACHE = 48;
 const MAX_BACKGROUND_PRELOAD = 24;
 
-function setMemoryBlobCache(key, url, _imgBlobUrlCache) {
-    if (!key || !url || typeof _imgBlobUrlCache === 'undefined') return;
+function setMemoryBlobCache(key, url, targetCache = _imgBlobUrlCache) {
+    if (!key || !url || !targetCache || typeof targetCache.set !== 'function') return;
 
-    if (_imgBlobUrlCache.has(key)) {
-        const prevUrl = _imgBlobUrlCache.get(key);
-        _imgBlobUrlCache.delete(key);
-        if (prevUrl && prevUrl !== url && typeof scheduleRevokeBlobUrl === 'function') {
-            scheduleRevokeBlobUrl(prevUrl, 15000);
+    if (targetCache.has(key)) {
+        const prevUrl = targetCache.get(key);
+        targetCache.delete(key);
+        if (prevUrl && prevUrl !== url) {
+            if (typeof scheduleRevokeBlobUrl === 'function') {
+                scheduleRevokeBlobUrl(prevUrl, 15000);
+            } else if (typeof revokeBlobUrlSafely === 'function') {
+                revokeBlobUrlSafely(prevUrl);
+            }
         }
     }
 
-    _imgBlobUrlCache.set(key, url, _imgBlobUrlCache);
+    targetCache.set(key, url);
 
-    while (_imgBlobUrlCache.size > MAX_MEMORY_BLOB_CACHE) {
-        const oldestKey = _imgBlobUrlCache.keys().next().value;
+    const maxEntries = typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48;
+    while (targetCache.size > maxEntries) {
+        const oldestKey = targetCache.keys().next().value;
         if (oldestKey === undefined) break;
-        const oldestUrl = _imgBlobUrlCache.get(oldestKey);
-        _imgBlobUrlCache.delete(oldestKey);
-        if (oldestUrl && typeof scheduleRevokeBlobUrl === 'function') {
-            scheduleRevokeBlobUrl(oldestUrl, 15000);
+        const oldestUrl = targetCache.get(oldestKey);
+        targetCache.delete(oldestKey);
+        if (oldestUrl) {
+            if (typeof scheduleRevokeBlobUrl === 'function') {
+                scheduleRevokeBlobUrl(oldestUrl, 15000);
+            } else if (typeof revokeBlobUrlSafely === 'function') {
+                revokeBlobUrlSafely(oldestUrl);
+            }
         }
     }
 }
