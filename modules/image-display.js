@@ -101,11 +101,6 @@
         sortedKeywordEntriesCacheSource = null;
     }
 
-    function invalidateSortedEntriesCache() {
-        sortedKeywordEntriesCache = null;
-        sortedKeywordEntriesCacheSource = null;
-    }
-
     function bumpIdpSwitchGen() {
         _idpSwitchGen += 1;
         return _idpSwitchGen;
@@ -242,15 +237,21 @@
 
     function preloadCharacterImages(imageMap) {
         if (!imageMap) return;
+        const activeChar = getCharacterNameFromDOM() || currentCharacter;
         const urls = new Set();
         for (const [key, value] of Object.entries(imageMap)) {
             if (key === 'thumbnail') continue;
             if (Array.isArray(value)) value.forEach(u => { if (typeof u === 'string' && u.trim()) urls.add(u.trim()); });
             else if (typeof value === 'string' && value.trim()) urls.add(value.trim());
         }
+        let count = 0;
+        const MAX_PRELOAD = 16;
         urls.forEach(url => {
+            if (count >= MAX_PRELOAD) return;
             // ★ 動画はプリロードしない（クリック時に初めて読み込む）
             if (isVideoUrl(url)) return;
+            if (activeChar && isMismatchedCharacterPath(url, activeChar)) return;
+            count += 1;
             const img = new Image();
             img.src = url;
         });
@@ -2492,10 +2493,11 @@ async function showImageByEntryKey(entryKey, options = {}) {
             const { charName, imageMap } = e.detail || {};
             if (!charName || !imageMap) return;
             if (charName !== currentCharacter) return;
-
+            const gen = _idpSwitchGen;
             console.log(`[ImageDisplay] image_display_extension 更新通知: ${charName}`);
             detectImageMapExtensions(imageMap).then((detected) => {
-                imageMapCache.set(charName, detected);
+                if (!isIdpContextValid(charName, gen)) return;
+                setBoundedMap(imageMapCache, charName, detected, MAX_IMAGE_MAP_CACHE);
                 currentImageMap = detected;
                 invalidateAllCaches();
                 preloadCharacterImages(currentImageMap);
@@ -2538,15 +2540,16 @@ async function showImageByEntryKey(entryKey, options = {}) {
             }
 
             // ── ④ バックグラウンドで detect（プリロード等） ──
+            const gen = _idpSwitchGen;
             detectImageMapExtensions(imageMap).then((detected) => {
-                if (currentCharacter === charName) {
+                if (isIdpContextValid(charName, gen)) {
                     currentImageMap = detected;
-                    imageMapCache.set(charName, detected);
+                    setBoundedMap(imageMapCache, charName, detected, MAX_IMAGE_MAP_CACHE);
                     invalidateAllCaches();
                     preloadCharacterImages(currentImageMap);
                 }
             }).catch(() => { /* ignore */ });
-        });
+       });
 
         // ★ ギャラリー一括削除（gic-image-deleted）にも対応
         window.addEventListener('gic-image-deleted', (e) => {
@@ -2580,7 +2583,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
                     console.log('[ImageDisplay] CHARACTER_EDITED 受信 → キャッシュ破棄');
                     const charName = getCharacterNameFromDOM();
                     if (charName) imageMapCache.delete(charName);
-                    loadCharacterData(true);
+                    loadCharacterData(true, bumpIdpSwitchGen());
                 });
             }
         } catch (e) { /* ignore */ }
