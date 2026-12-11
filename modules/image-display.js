@@ -4,6 +4,10 @@
     const MODULE_NAME = 'image_display';
     const OLD_STORAGE_KEY = 'imageDisplayState';
     const mediaExistsCache = new Map();
+    const MAX_MEDIA_EXISTS_CACHE = 500;
+    const MAX_IMAGE_MAP_CACHE = 12;
+    const MAX_PARSED_COND_CACHE = 500;
+    let _idpSwitchGen = 0;
     const DEFAULT_WIDTH = 300, DEFAULT_HEIGHT = 200, DEFAULT_LEFT = 100, DEFAULT_TOP = 100, DEFAULT_BG_COLOR = '#000000';
     const defaultImageMap = { "default": "user/images/default" };
     let currentCharacter = null;
@@ -97,6 +101,68 @@
         sortedKeywordEntriesCacheSource = null;
     }
 
+    function invalidateSortedEntriesCache() {
+        sortedKeywordEntriesCache = null;
+        sortedKeywordEntriesCacheSource = null;
+    }
+
+    function bumpIdpSwitchGen() {
+        _idpSwitchGen += 1;
+        return _idpSwitchGen;
+    }
+
+    function isIdpContextValid(expectedChar, expectedGen) {
+        if (typeof expectedGen === 'number' && expectedGen !== _idpSwitchGen) return false;
+        if (expectedChar) {
+            const nowChar = getCharacterNameFromDOM();
+            if (!nowChar || nowChar !== expectedChar) return false;
+        }
+        return true;
+    }
+
+    function setBoundedMap(map, key, value, maxSize) {
+        if (map.has(key)) map.delete(key);
+        map.set(key, value);
+        while (map.size > maxSize) {
+            const oldestKey = map.keys().next().value;
+            map.delete(oldestKey);
+        }
+    }
+
+    function isMismatchedCharacterPath(url, activeCharName) {
+        if (!url || typeof url !== 'string' || !activeCharName) return false;
+        const clean = url.split('?')[0].split('#')[0].replace(/^\/+/, '');
+        const m = clean.match(/^user\/images\/([^/]+)\/(.+)$/i);
+        if (!m) return false;
+
+        let folderChar = m[1];
+        let fileName = m[2];
+        try { folderChar = decodeURIComponent(folderChar); } catch (_) { /* ignore */ }
+        try { fileName = decodeURIComponent(fileName); } catch (_) { /* ignore */ }
+
+        if (folderChar !== activeCharName) return true;
+        if (isForeignImageFileName(fileName, activeCharName)) return true;
+        return false;
+    }
+
+    function clearMediaContainerSafely() {
+        const prevNodes = Array.from(mediaContainer.children);
+        for (const node of prevNodes) {
+            try {
+                if (node.tagName === 'VIDEO') {
+                    node.pause();
+                    node.removeAttribute('src');
+                    node.load();
+                } else if (node.tagName === 'IMG') {
+                    node.onload = null;
+                    node.onerror = null;
+                    node.src = '';
+                }
+            } catch (_) { /* ignore */ }
+        }
+        mediaContainer.innerHTML = '';
+    }
+    
     function debounce(func, wait) {
         let timeout;
         return function executedFunction(...args) {
@@ -146,13 +212,13 @@
             if (isVideoUrl(cleanUrl)) {
                 const video = document.createElement('video');
                 video.preload = 'metadata';
-                video.onloadedmetadata = () => { mediaExistsCache.set(cleanUrl, true); resolve(true); };
-                video.onerror = () => { mediaExistsCache.set(cleanUrl, false); resolve(false); };
+                video.onloadedmetadata = () => { setBoundedMap(mediaExistsCache, cleanUrl, true, MAX_MEDIA_EXISTS_CACHE); resolve(true); };
+                video.onerror = () => { setBoundedMap(mediaExistsCache, cleanUrl, false, MAX_MEDIA_EXISTS_CACHE); resolve(false); };
                 video.src = cleanUrl;
             } else {
                 const img = new Image();
-                img.onload = () => { mediaExistsCache.set(cleanUrl, true); resolve(true); };
-                img.onerror = () => { mediaExistsCache.set(cleanUrl, false); resolve(false); };
+                img.onload = () => { setBoundedMap(mediaExistsCache, cleanUrl, true, MAX_MEDIA_EXISTS_CACHE); resolve(true); };
+                img.onerror = () => { setBoundedMap(mediaExistsCache, cleanUrl, false, MAX_MEDIA_EXISTS_CACHE); resolve(false); };
                 img.src = cleanUrl;
             }
         });
@@ -1036,11 +1102,11 @@
         try {
             const normalized = normalizeConditionExpression(condStr);
             const tokens = tokenizeCondition(normalized);
-            if (tokens.length === 0) { parsedConditionCache.set(condStr, null); return null; }
+            if (tokens.length === 0) { setBoundedMap(parsedConditionCache, condStr, null, MAX_PARSED_COND_CACHE); return null; }
             ast = parseConditionTokens(tokens);
-            parsedConditionCache.set(condStr, ast);
+            setBoundedMap(parsedConditionCache, condStr, ast, MAX_PARSED_COND_CACHE);
             return ast;
-        } catch (error) { parsedConditionCache.set(condStr, null); return null; }
+        } catch (error) { setBoundedMap(parsedConditionCache, condStr, null, MAX_PARSED_COND_CACHE); return null; }
     }
 
     function evaluateCondition(condStr, text) {
@@ -1357,7 +1423,9 @@
             return;
         }
 
-        let newUrl = targetUrl.trim();
+    let newUrl = targetUrl.trim();
+        const activeChar = getCharacterNameFromDOM() || currentCharacter;
+        const startGen = _idpSwitchGen;
 
         // ★ サムネイル名 → 元ファイル名 解決（レガシーデータ対応）
         const resolvedUrl = resolveThumbToOriginal(newUrl);
@@ -1366,10 +1434,6 @@
             newUrl = resolvedUrl;
         }
 
-        // ★ 最終防衛: パスなし（ファイル名のみ）の場合はキャラフォルダを補完
-        //   findMatchingImageUrl → getRandomImageSource の過程で、
-        //   image_display_extension 内にファイル名のみのエントリが残っていても
-        //   404 にならないよう、ここで最終的に補完する。
         if (!newUrl.includes('/') && !/^(data:|blob:|https?:)/i.test(newUrl)) {
             const charName = getCharacterNameFromDOM();
             if (charName) {
@@ -1379,15 +1443,23 @@
             }
         }
 
+        if (activeChar && isMismatchedCharacterPath(newUrl, activeChar)) {
+            console.debug(`[ImageDisplay] ⛔ キャラ不一致パスをスキップ (${activeChar}): ${newUrl}`);
+            return;
+        }
+
         // 拡張子チェック
         if (!newUrl.match(/\.(png|jpg|jpeg|webp|gif|avif|bmp|mp4|webm)$/i)) {
             const detected = await detectImageExtension(newUrl);
+            if (!isIdpContextValid(activeChar, startGen)) return;
             if (detected) newUrl = detected;
             else {
                 console.log('[ImageDisplay] detectImageExtension で解決できず:', newUrl);
                 return;
             }
         }
+
+        if (!isIdpContextValid(activeChar, startGen)) return;
 
         if (currentImageUrl === newUrl && mediaContainer.children.length > 0) {
             console.log('[ImageDisplay] 同一URLのため再描画スキップ:', newUrl);
@@ -1417,7 +1489,7 @@
             videoElement.style.objectFit = 'contain';
             videoElement.style.setProperty('object-position', objPos, 'important');  // ★ 追加
             videoElement.onerror = () => handleMediaError(videoElement, newUrl);
-            mediaContainer.innerHTML = '';
+            clearMediaContainerSafely();
             mediaContainer.appendChild(videoElement);
             videoElement.play().catch(() => {});
         } else {
@@ -1439,7 +1511,7 @@
             imgElement.onerror = () => handleMediaError(imgElement, newUrl);
             imgElement.onload = () => { /* ... */ };
             imgElement.src = urlForLoad;
-            mediaContainer.innerHTML = '';
+            clearMediaContainerSafely();
             mediaContainer.appendChild(imgElement);
         }
     }
@@ -1892,27 +1964,24 @@ async function showImageByEntryKey(entryKey, options = {}) {
         invalidateSortedEntriesCache();
     }
 
-    async function loadCharacterData(forceRefresh = false) {
+    async function loadCharacterData(forceRefresh = false, expectedGen = _idpSwitchGen) {
         const charName = getCharacterNameFromDOM();
         if (!charName) {
             if (currentImageMap === defaultImageMap) {
                 currentImageMap = await detectImageMapExtensions(defaultImageMap);
+                if (!isIdpContextValid(null, expectedGen)) return;
                 invalidateAllCaches(); safeUpdateImage();
             }
             return;
         }
         if (!forceRefresh && currentCharacter === charName && currentImageMap !== defaultImageMap) return;
-
         // ★ キャラ切替判定（currentCharacter 更新前）
         const characterChanged = (currentCharacter !== charName);
-
         currentCharacter = charName;
-
         // ★ キャラ切替時のみバッグ状態を復元
         if (characterChanged) {
             _loadBagStateFromChar();
         }
-
         if (!forceRefresh && imageMapCache.has(charName)) {
             currentImageMap = imageMapCache.get(charName);
             invalidateAllCaches(); preloadCharacterImages(currentImageMap); safeUpdateImage();
@@ -1998,10 +2067,12 @@ async function showImageByEntryKey(entryKey, options = {}) {
             const normalizedMap = normalizeImageMapPaths(preCleanedMap, charName);
 
             const detectedMap = await detectImageMapExtensions(normalizedMap);
+            if (!isIdpContextValid(charName, expectedGen)) return;
             currentImageMap = detectedMap;
-            imageMapCache.set(charName, detectedMap);
+            setBoundedMap(imageMapCache, charName, detectedMap, MAX_IMAGE_MAP_CACHE);
         } else {
             currentImageMap = await detectImageMapExtensions(defaultImageMap);
+            if (!isIdpContextValid(charName, expectedGen)) return;
         }
         invalidateAllCaches();
         preloadCharacterImages(currentImageMap);
@@ -2402,17 +2473,12 @@ async function showImageByEntryKey(entryKey, options = {}) {
 
             if (eventTypes.CHAT_LOADED) safeOn(eventTypes.CHAT_LOADED, immediateUpdate);
                 const onCharacterOrChatChanged = () => {
-                    // ★ _resetBagState() を削除
-                    //   キャラ切替時は loadCharacterData 内で _loadBagStateFromChar() が
-                    //   新キャラの状態を読み込むため、ここでのリセットは不要
-                    //   （チャット切替時は同一キャラなので state を維持すべき）
-
-                    // ★ バトルモード中はロックを保持（背景切替を防ぐ）
+                    const gen = bumpIdpSwitchGen();
                     if (!isBattleModeActive() && !_battleImageLock) {
                         _lastSentKeywordImage = null;   // ★ ロック解除
                     }
                     invalidateMatchCache();
-                    loadCharacterData(true);
+                    loadCharacterData(true, gen);
                 };
                 safeOn(eventTypes.CHAT_CHANGED, onCharacterOrChatChanged);
                 safeOn(eventTypes.CHARACTER_SELECTED, onCharacterOrChatChanged);
