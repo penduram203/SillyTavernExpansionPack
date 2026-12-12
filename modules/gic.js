@@ -3289,7 +3289,12 @@ function dedupeGalleryElements() {
 
     for (const g of galleries) {
         if (g === keep) continue;
-        try { g.remove(); } catch (e) { /* ignore */ }
+        try {
+            // jQuery のイベントハンドラと data キャッシュも同時に破棄する。
+            // ネイティブ remove() だけでは nanogallery2 のリスナーが残る。
+            if (window.jQuery) window.jQuery(g).remove();
+            else g.remove();
+        } catch (e) { /* ignore */ }
     }
 
     return keep;
@@ -9718,7 +9723,14 @@ function hideGalleryAttachmentsImmediately(reason = '') {
                     media.removeAttribute('srcset');
                 });
                 g.querySelectorAll('.nGY2Gallery, .nGY2GalleryTop, .nGY2GalleryBottom, .nGY2GThumbnails, .gic-pagination-pager')
-                    .forEach((el) => el.remove());
+                    .forEach((el) => {
+                        try {
+                            // nanogallery2 は jQuery でリスナーを登録するため、
+                            // ネイティブ remove() ではなく jQuery.remove() を使う。
+                            if (window.jQuery) window.jQuery(el).remove();
+                            else el.remove();
+                        } catch (e) { /* ignore */ }
+                    });
                 g.dataset.gicDomDisposed = '1';
             } catch (e) { /* ignore */ }
         }, 1500);
