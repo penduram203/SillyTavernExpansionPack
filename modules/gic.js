@@ -3550,7 +3550,7 @@ async function _ensureImageThumbCached(origName, charName) {
         if (!isGicCharStillCurrent(charName, startGen)) return null;
         if (blob) {
             const url = URL.createObjectURL(blob);
-            setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
+            setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, MAX_ORIGINAL_BLOB_CACHE);
             return url;
         }
     } catch (e) { /* ignore */ }
@@ -4047,7 +4047,7 @@ async function fetchAndCacheImage(charName, fileName) {
     if (!isGicCharStillCurrent(charName, startGen)) return null;
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
+        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, MAX_ORIGINAL_BLOB_CACHE);
         return url;
     }
 
@@ -4835,8 +4835,9 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
     thumb.appendChild(video);
 }
 
-const MAX_MEMORY_BLOB_CACHE = 16;
-const MAX_BACKGROUND_PRELOAD = 8;
+const MAX_MEMORY_BLOB_CACHE = 8;
+const MAX_BACKGROUND_PRELOAD = 4;
+const MAX_ORIGINAL_BLOB_CACHE = 4;
 
 function setMemoryBlobCache(key, url, targetCache = _imgBlobUrlCache) {
     if (!key || !url || !targetCache || typeof targetCache.set !== 'function') return;
@@ -5079,11 +5080,9 @@ async function warmupImageMemoryCacheForChar(charName) {
 
         const matchingKeys = keys
             .filter(k => typeof k === 'string' && k.startsWith(prefix))
-            .sort((a, b) => {
-                const aThumb = a.endsWith(':imgthumb') ? 0 : 1;
-                const bThumb = b.endsWith(':imgthumb') ? 0 : 1;
-                return aThumb - bThumb;
-            })
+            // ギャラリー表示に必要なサムネイルだけを温める。
+            // フル解像度の元画像を16件もBlobで保持すると数百MBになるため対象外。
+            .filter(k => k.endsWith(':imgthumb'))
             .slice(0, maxWarmupItems);
 
         if (matchingKeys.length === 0) return;
@@ -9700,7 +9699,9 @@ function hideGalleryAttachmentsImmediately(reason = '') {
     if (reason) console.log(`[GIC] 🚪 付属UIを即座に非表示 (${reason})`);
     const g = document.getElementById('gallery');
     if (g) {
-        releaseGalleryThumbMedia(g, { keepCachedMap: true });
+        // 閉じたギャラリー内のキャッシュ画像Blobを保持しない。
+        // 非表示DOMにデコード済み画像が残り、開閉のたびにメモリが増えるのを防ぐ。
+        releaseGalleryThumbMedia(g, { keepCachedMap: false });
         g.style.setProperty('display', 'none', 'important');
         g.style.setProperty('visibility', 'hidden', 'important');
     }
