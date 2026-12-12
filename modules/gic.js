@@ -3555,7 +3555,7 @@ async function _ensureImageThumbCached(origName, charName) {
         if (!isGicCharStillCurrent(charName, startGen)) return null;
         if (blob) {
             const url = URL.createObjectURL(blob);
-            setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, MAX_ORIGINAL_BLOB_CACHE);
+            setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
             return url;
         }
     } catch (e) { /* ignore */ }
@@ -4052,7 +4052,7 @@ async function fetchAndCacheImage(charName, fileName) {
     if (!isGicCharStillCurrent(charName, startGen)) return null;
     if (cachedBlob) {
         const url = URL.createObjectURL(cachedBlob);
-        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, MAX_ORIGINAL_BLOB_CACHE);
+        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, url, MAX_ORIGINAL_BLOB_CACHE);
         return url;
     }
 
@@ -4067,7 +4067,7 @@ async function fetchAndCacheImage(charName, fileName) {
         if (!isGicCharStillCurrent(charName, startGen)) return null;
 
         const blobUrl = URL.createObjectURL(blob);
-        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, typeof MAX_MEMORY_BLOB_CACHE === 'number' ? MAX_MEMORY_BLOB_CACHE : 48);
+        setBlobCacheWithEviction(_imgBlobUrlCache, cacheKey, blobUrl, MAX_ORIGINAL_BLOB_CACHE);
         return blobUrl;
     } catch (e) {
         return null;
@@ -4816,7 +4816,7 @@ async function processGalleryVideoThumb(thumb, videoFileName, charName) {
     // サムネ生成に失敗し、かつ現在キャラの実在一覧にも無い動画は読み込まない
     const knownFiles = _gicKnownFilesByChar.get(charName);
     if (knownFiles && !knownFiles.has(videoFileName)) return;
-    
+
     const videoUrl = '/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(videoFileName);
     const video = document.createElement('video');
     video.className = 'gic-gallery-video';
@@ -4967,7 +4967,7 @@ function onCharacterOrChatSwitchedForGic(source = '', nextCharNameHint = '') {
             try { releaseGicMemoryForChar(previousChar); } catch (e) { /* ignore */ }
         }, 0);
     }
-    
+
     return nextGen;
 }
 
@@ -10124,11 +10124,16 @@ function setGalleryButtonLoading(loading) {
     if (loading) {
         btn.classList.add('gic-gallery-loading');
         btn.dataset.loading = '1';
+        btn.disabled = true;
+        btn.style.setProperty('opacity', '0.35', 'important');
+        btn.style.setProperty('pointer-events', 'none', 'important');
         btn.title = _t('gic.title.gallery_loading_click', 'ギャラリーを読み込み中です…');
     } else {
         btn.classList.remove('gic-gallery-loading');
         delete btn.dataset.loading;
         btn.disabled = false;
+        btn.style.setProperty('opacity', '1', 'important');
+        btn.style.setProperty('pointer-events', 'auto', 'important');
         btn.title = _t('gic.title.gallery_open', 'SillyTavern公式ギャラリーを開く');
     }
 }
@@ -10156,7 +10161,8 @@ async function prepareGalleryForCharacter() {
     if (!charName) {
         hideStatusMessage();
         _galleryPreloadState = 'idle';
-        setGalleryButtonLoading(true);
+        // キャラ未選択で半透明のまま固まらないよう、通常表示へ戻す
+        setGalleryButtonLoading(false);
         return;
     }
 
@@ -10168,9 +10174,33 @@ async function prepareGalleryForCharacter() {
 
     _galleryPreloadState = 'loading';
     try {
-        while (warmupState === 'running') await wait(100);
+        // 既存ウォームアップが running のまま残っていても、10秒で強制解除する
+        const waitStart = Date.now();
+        while (warmupState === 'running' && Date.now() - waitStart < 10000) {
+            await wait(100);
+        }
+        if (warmupState === 'running') {
+            warmupState = 'aborted';
+            clearGalleryOpenInFlight();
+            console.warn('[GIC] 既存ウォームアップが10秒応答なし → 強制解除');
+        }
         warmupState = 'idle';
-        await warmUpGallery();
+
+        // warmUpGallery 自体が返らない場合の最終ガード
+        const completed = await Promise.race([
+            warmUpGallery().then(() => true),
+            wait(12000).then(() => false),
+        ]);
+        if (!completed) {
+            warmupState = 'aborted';
+            clearGalleryOpenInFlight();
+            _galleryPreloadState = 'idle';
+            showStatusMessage(_t('gic.status.gallery_ready', 'ギャラリーを直接開けます'), 2000);
+            setGalleryButtonLoading(false);
+            console.warn('[GIC] ウォームアップが12秒で完了しないため通常表示へ戻します');
+            return;
+        }
+
         clearGalleryOpenInFlight();
         _galleryPreparedFor = charName;
         _galleryPreloadState = 'ready';
@@ -10210,7 +10240,11 @@ function createGalleryButton() {
     btn.disabled = true;
 
     btn.addEventListener('mouseenter', () => { btn.style.opacity = '1'; btn.style.backgroundColor = '#666'; });
-    btn.addEventListener('mouseleave', () => { btn.style.opacity = '0.12'; btn.style.backgroundColor = '#444'; });
+    btn.addEventListener('mouseleave', () => {
+        const loading = btn.classList.contains('gic-gallery-loading');
+        btn.style.opacity = loading ? '0.35' : '1';
+        btn.style.backgroundColor = '#444';
+    });
 
     let flashTimer = null;
     const flashBlue = () => {
@@ -10220,7 +10254,7 @@ function createGalleryButton() {
         flashTimer = setTimeout(() => {
             const hovering = btn.matches(':hover');
             btn.style.backgroundColor = hovering ? '#666' : '#444';
-            btn.style.opacity = hovering ? '1' : '0.12';
+            btn.style.opacity = hovering ? '1' : (btn.classList.contains('gic-gallery-loading') ? '0.35' : '1');
             flashTimer = null;
         }, 250);
     };
@@ -10265,6 +10299,18 @@ function createGalleryButton() {
     document.body.appendChild(btn);
     requestAnimationFrame(positionGalleryButton);
     syncGalleryButtonVisibility();
+
+    // ウォームアップが停止しても半透明のまま残らないためのUIタイムアウト
+    setTimeout(() => {
+        if (!btn.isConnected) return;
+        if (!btn.classList.contains('gic-gallery-loading')) return;
+        if (warmupState === 'running') warmupState = 'aborted';
+        if (_galleryPreloadState === 'loading') _galleryPreloadState = 'idle';
+        clearGalleryOpenInFlight();
+        setGalleryButtonLoading(false);
+        hideStatusMessage();
+        console.warn('[GIC] ギャラリーボタンの読み込み表示を10秒で解除しました');
+    }, 10000);
 }
 
 // ============================================================
