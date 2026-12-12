@@ -9704,6 +9704,24 @@ function hideGalleryAttachmentsImmediately(reason = '') {
         releaseGalleryThumbMedia(g, { keepCachedMap: false });
         g.style.setProperty('display', 'none', 'important');
         g.style.setProperty('visibility', 'hidden', 'important');
+
+        // 非表示のまま保持された nanogallery2 DOM と img/video の Blob 参照を破棄する。
+        // すぐ再オープンされた場合は isGalleryOpen() が true になるため中止する。
+        setTimeout(() => {
+            try {
+                if (!g.isConnected) return;
+                if (isGalleryOpen()) return;
+                g.querySelectorAll('img, video, source').forEach((media) => {
+                    const src = media.currentSrc || media.getAttribute('src') || '';
+                    if (src.startsWith('blob:')) revokeTrackedBlobUrl(src, 0);
+                    media.removeAttribute('src');
+                    media.removeAttribute('srcset');
+                });
+                g.querySelectorAll('.nGY2Gallery, .nGY2GalleryTop, .nGY2GalleryBottom, .nGY2GThumbnails, .gic-pagination-pager')
+                    .forEach((el) => el.remove());
+                g.dataset.gicDomDisposed = '1';
+            } catch (e) { /* ignore */ }
+        }, 1500);
     }
     window.__gicPendingPreview = null;
     if (typeof _lastHoverThumb !== 'undefined') _lastHoverThumb = null;
