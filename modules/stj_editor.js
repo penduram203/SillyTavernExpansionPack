@@ -9724,6 +9724,189 @@ if (addBtn) {
         }
     }
 
+    // ============================================================
+    // ★ 起動時・キャラロード時の全データソース強制クリーニング
+    //   - extensionSettings, _ext.json, per-world store すべてを照合
+    //   - 存在しないエントリのデータを完全除去
+    //   - 残骸の復活を根本的に防止
+    // ============================================================
+    async function forceCleanAllDataSourcesOnLoad(charName) {
+        if (!charName) return { ok: false, reason: 'no_char' };
+        
+        console.log(`[STJ Editor] 🧹 起動時全データソースクリーニング開始: ${charName}`);
+        
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (!char || char.name !== charName) {
+            return { ok: false, reason: 'char_mismatch' };
+        }
+        
+        // 1. ロアブックエントリから有効なキーワードを取得
+        const worldName = getCharacterWorldInfoName();
+        let validKeywords = new Set(['default', 'thumbnail']);
+        
+        if (worldName) {
+            try {
+                const entries = await loadWorldInfoEntries(worldName);
+                if (entries && typeof entries === 'object') {
+                    for (const entry of Object.values(entries)) {
+                        if (!entry) continue;
+                        const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
+                        if (comment) validKeywords.add(comment);
+                        const keys = getEntryKeys(entry);
+                        for (const k of keys) {
+                            const trimmed = String(k || '').trim();
+                            if (trimmed) validKeywords.add(trimmed);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.warn('[STJ Editor] ロアブックエントリ取得エラー:', e);
+            }
+        }
+        
+        let totalRemoved = 0;
+        
+        // 2. image_display_extension のクリーニング
+        try {
+            const ext = char.data?.extensions?.image_display_extension;
+            if (ext && typeof ext === 'object') {
+                const cleaned = {};
+                let removed = 0;
+                for (const [key, val] of Object.entries(ext)) {
+                    if (key === 'default' || key === 'thumbnail') {
+                        cleaned[key] = val;
+                        continue;
+                    }
+                    const trimmedKey = String(key).trim();
+                    const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
+                    const hasValidPart = parts.length > 0 
+                        ? parts.some(p => validKeywords.has(p))
+                        : validKeywords.has(trimmedKey);
+                    
+                    if (!hasValidPart) {
+                        console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
+                        removed++;
+                        continue;
+                    }
+                    cleaned[key] = val;
+                }
+                if (removed > 0) {
+                    char.data.extensions.image_display_extension = cleaned;
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
+                    }
+                    totalRemoved += removed;
+                }
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] image_display_extension クリーニングエラー:', e);
+        }
+        
+        // 3. image_display_bag_state のクリーニング
+        try {
+            const bagState = char.data?.extensions?.image_display_bag_state;
+            if (bagState && typeof bagState === 'object') {
+                const cleaned = {};
+                let removed = 0;
+                for (const [key, state] of Object.entries(bagState)) {
+                    // kw::XXX, ek::XXX, __default__ 以外のキーは削除
+                    if (key === '__default__') {
+                        cleaned[key] = state;
+                        continue;
+                    }
+                    const match = key.match(/^(?:kw|ek)::(.+)$/);
+                    if (!match) {
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
+                        removed++;
+                        continue;
+                    }
+                    const kw = match[1];
+                    if (!validKeywords.has(kw)) {
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
+                        removed++;
+                        continue;
+                    }
+                    cleaned[key] = state;
+                }
+                if (removed > 0) {
+                    char.data.extensions.image_display_bag_state = cleaned;
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
+                    }
+                    totalRemoved += removed;
+                }
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] image_display_bag_state クリーニングエラー:', e);
+        }
+        
+        // 4. lorebook_expansion のクリーニング
+        try {
+            const lex = char.data?.extensions?.lorebook_expansion;
+            if (lex && typeof lex === 'object') {
+                const cleaned = {};
+                let removed = 0;
+                for (const [key, val] of Object.entries(lex)) {
+                    // worldName\x1fcharKey 形式のキーをチェック
+                    const sepIdx = key.indexOf('\x1f');
+                    if (sepIdx > 0) {
+                        const keyWorld = key.slice(0, sepIdx);
+                        const charKey = key.slice(sepIdx + 1);
+                        if (keyWorld === worldName && !validKeywords.has(charKey)) {
+                            console.log(`[STJ Editor] 🧹 lorebook_expansion から残骸削除: "${key}"`);
+                            removed++;
+                            continue;
+                        }
+                    }
+                    cleaned[key] = val;
+                }
+                if (removed > 0) {
+                    char.data.extensions.lorebook_expansion = cleaned;
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension('lorebook_expansion', cleaned, { immediate: true });
+                    }
+                    totalRemoved += removed;
+                }
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] lorebook_expansion クリーニングエラー:', e);
+        }
+        
+        // 5. per-world store のクリーニング
+        try {
+            if (worldName && ctx?.extensionSettings?.lorebook_expansion?.data?.[worldName]) {
+                const store = ctx.extensionSettings.lorebook_expansion.data[worldName];
+                let removed = 0;
+                for (const charKey of Object.keys(store)) {
+                    if (!validKeywords.has(charKey)) {
+                        console.log(`[STJ Editor] 🧹 per-world store から残骸削除: "${charKey}"`);
+                        delete store[charKey];
+                        removed++;
+                    }
+                }
+                if (removed > 0) {
+                    if (typeof saveSettingsDebounced === 'function') {
+                        saveSettingsDebounced();
+                    }
+                    totalRemoved += removed;
+                }
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] per-world store クリーニングエラー:', e);
+        }
+        
+        // 6. キャラクター本体を即保存
+        try {
+            if (typeof window.saveCharacterDebounced === 'function') {
+                window.saveCharacterDebounced();
+            }
+        } catch (e) { /* ignore */ }
+        
+        console.log(`[STJ Editor] ✅ 起動時全データソースクリーニング完了: ${totalRemoved} 件削除`);
+        return { ok: true, removed: totalRemoved };
+    }
+    
     function setupLorebookEntryWatcher() {
         if (window.__stjLorebookEntryWatcherInstalled) return;
         window.__stjLorebookEntryWatcherInstalled = true;
@@ -10088,189 +10271,6 @@ if (addBtn) {
                 });
             }
         } catch (e) { /* ignore */ }
-
-    // ============================================================
-    // ★ 起動時・キャラロード時の全データソース強制クリーニング
-    //   - extensionSettings, _ext.json, per-world store すべてを照合
-    //   - 存在しないエントリのデータを完全除去
-    //   - 残骸の復活を根本的に防止
-    // ============================================================
-    async function forceCleanAllDataSourcesOnLoad(charName) {
-        if (!charName) return { ok: false, reason: 'no_char' };
-        
-        console.log(`[STJ Editor] 🧹 起動時全データソースクリーニング開始: ${charName}`);
-        
-        const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId];
-        if (!char || char.name !== charName) {
-            return { ok: false, reason: 'char_mismatch' };
-        }
-        
-        // 1. ロアブックエントリから有効なキーワードを取得
-        const worldName = getCharacterWorldInfoName();
-        let validKeywords = new Set(['default', 'thumbnail']);
-        
-        if (worldName) {
-            try {
-                const entries = await loadWorldInfoEntries(worldName);
-                if (entries && typeof entries === 'object') {
-                    for (const entry of Object.values(entries)) {
-                        if (!entry) continue;
-                        const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                        if (comment) validKeywords.add(comment);
-                        const keys = getEntryKeys(entry);
-                        for (const k of keys) {
-                            const trimmed = String(k || '').trim();
-                            if (trimmed) validKeywords.add(trimmed);
-                        }
-                    }
-                }
-            } catch (e) {
-                console.warn('[STJ Editor] ロアブックエントリ取得エラー:', e);
-            }
-        }
-        
-        let totalRemoved = 0;
-        
-        // 2. image_display_extension のクリーニング
-        try {
-            const ext = char.data?.extensions?.image_display_extension;
-            if (ext && typeof ext === 'object') {
-                const cleaned = {};
-                let removed = 0;
-                for (const [key, val] of Object.entries(ext)) {
-                    if (key === 'default' || key === 'thumbnail') {
-                        cleaned[key] = val;
-                        continue;
-                    }
-                    const trimmedKey = String(key).trim();
-                    const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
-                    const hasValidPart = parts.length > 0 
-                        ? parts.some(p => validKeywords.has(p))
-                        : validKeywords.has(trimmedKey);
-                    
-                    if (!hasValidPart) {
-                        console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
-                        removed++;
-                        continue;
-                    }
-                    cleaned[key] = val;
-                }
-                if (removed > 0) {
-                    char.data.extensions.image_display_extension = cleaned;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
-                    }
-                    totalRemoved += removed;
-                }
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] image_display_extension クリーニングエラー:', e);
-        }
-        
-        // 3. image_display_bag_state のクリーニング
-        try {
-            const bagState = char.data?.extensions?.image_display_bag_state;
-            if (bagState && typeof bagState === 'object') {
-                const cleaned = {};
-                let removed = 0;
-                for (const [key, state] of Object.entries(bagState)) {
-                    // kw::XXX, ek::XXX, __default__ 以外のキーは削除
-                    if (key === '__default__') {
-                        cleaned[key] = state;
-                        continue;
-                    }
-                    const match = key.match(/^(?:kw|ek)::(.+)$/);
-                    if (!match) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
-                        removed++;
-                        continue;
-                    }
-                    const kw = match[1];
-                    if (!validKeywords.has(kw)) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
-                        removed++;
-                        continue;
-                    }
-                    cleaned[key] = state;
-                }
-                if (removed > 0) {
-                    char.data.extensions.image_display_bag_state = cleaned;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
-                    }
-                    totalRemoved += removed;
-                }
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] image_display_bag_state クリーニングエラー:', e);
-        }
-        
-        // 4. lorebook_expansion のクリーニング
-        try {
-            const lex = char.data?.extensions?.lorebook_expansion;
-            if (lex && typeof lex === 'object') {
-                const cleaned = {};
-                let removed = 0;
-                for (const [key, val] of Object.entries(lex)) {
-                    // worldName\x1fcharKey 形式のキーをチェック
-                    const sepIdx = key.indexOf('\x1f');
-                    if (sepIdx > 0) {
-                        const keyWorld = key.slice(0, sepIdx);
-                        const charKey = key.slice(sepIdx + 1);
-                        if (keyWorld === worldName && !validKeywords.has(charKey)) {
-                            console.log(`[STJ Editor] 🧹 lorebook_expansion から残骸削除: "${key}"`);
-                            removed++;
-                            continue;
-                        }
-                    }
-                    cleaned[key] = val;
-                }
-                if (removed > 0) {
-                    char.data.extensions.lorebook_expansion = cleaned;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        window.CharStore.saveCharacterExtension('lorebook_expansion', cleaned, { immediate: true });
-                    }
-                    totalRemoved += removed;
-                }
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] lorebook_expansion クリーニングエラー:', e);
-        }
-        
-        // 5. per-world store のクリーニング
-        try {
-            if (worldName && ctx?.extensionSettings?.lorebook_expansion?.data?.[worldName]) {
-                const store = ctx.extensionSettings.lorebook_expansion.data[worldName];
-                let removed = 0;
-                for (const charKey of Object.keys(store)) {
-                    if (!validKeywords.has(charKey)) {
-                        console.log(`[STJ Editor] 🧹 per-world store から残骸削除: "${charKey}"`);
-                        delete store[charKey];
-                        removed++;
-                    }
-                }
-                if (removed > 0) {
-                    if (typeof saveSettingsDebounced === 'function') {
-                        saveSettingsDebounced();
-                    }
-                    totalRemoved += removed;
-                }
-            }
-        } catch (e) {
-            console.warn('[STJ Editor] per-world store クリーニングエラー:', e);
-        }
-        
-        // 6. キャラクター本体を即保存
-        try {
-            if (typeof window.saveCharacterDebounced === 'function') {
-                window.saveCharacterDebounced();
-            }
-        } catch (e) { /* ignore */ }
-        
-        console.log(`[STJ Editor] ✅ 起動時全データソースクリーニング完了: ${totalRemoved} 件削除`);
-        return { ok: true, removed: totalRemoved };
-    }
         
         window.STJEditor = {
             open: function () {
