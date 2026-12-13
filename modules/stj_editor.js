@@ -3627,7 +3627,18 @@ setTimeout(forceCleanGhostDom, 2500);
         const textarea = ensureCellModalCommentHeaderEditor(modal);
         if (!textarea) return;
         
-        // 入力中のDOM表示のみを更新するハンドラ（保存処理は行わない）
+        // ★ 初期値の設定
+        const entryHostEl = modal.querySelector('#stj_cell_modal_entry_host');
+        const entryEl = entryHostEl?.querySelector('.world_entry[uid]') || entryHostEl?._movedEntryEl || null;
+        const entryCommentVal = entryEl?.querySelector('input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea')?.value;
+        
+        // セルのキーワード、またはエントリのコメント値を初期値とする
+        const cellKw = getCellKeyword(cell);
+        const initialValue = (entryCommentVal || cellKw || '').trim();
+        
+        textarea.value = initialValue;
+    
+        // ★ 入力中のDOM表示のみを更新するハンドラ（保存処理は行わない）
         const onInput = () => {
             const rawValue = textarea.value;
             if (cell) {
@@ -3646,7 +3657,7 @@ setTimeout(forceCleanGhostDom, 2500);
             }
         };
         
-        // 確定時（フォーカス外れやEnterなど）の同期・保存ハンドラ
+        // ★ 確定時（決定ボタン押下など）の同期・保存ハンドラ
         const onCommit = () => {
             syncModalCommentToLorebookEntry(modal, cell, textarea.value);
         };
@@ -5202,44 +5213,33 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
+    // stj_editor.js 内の applyCellModal 関数を以下のように修正
     function applyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
-
         const cell = currentModalCell;
-
+        
+        // ★ 決定時にテキストエリアの値をロアブックエントリに同期させる
+        const textarea = currentCellModal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
+        if (textarea) {
+            syncModalCommentToLorebookEntry(currentCellModal, cell, textarea.value);
+        }
+    
         if (!cell.classList.contains('stj-special-item')) {
-            const kwInput = currentCellModal.querySelector('.stj-cell-modal-keyword');
-            const newKw = kwInput ? kwInput.value.trim() : '';
+            const newKw = textarea ? textarea.value.trim() : '';
             if (newKw) {
                 const dup = findDuplicateKeyword(cell, newKw);
                 if (dup) {
                     showKeywordDuplicateWarning(newKw);
-                    if (kwInput) {
-                        kwInput.style.borderColor = '#e53e3e';
-                        kwInput.style.boxShadow = '0 0 0 2px rgba(229, 62, 62, 0.4)';
-                        kwInput.title = '既に同じキーワードが設定されています';
-                        try { kwInput.focus(); } catch (e) { /* ignore */ }
+                    if (textarea) {
+                        textarea.style.borderColor = '#e53e3e';
+                        textarea.style.boxShadow = '0 0 0 2px rgba(229, 62, 62, 0.4)';
+                        textarea.title = '既に同じキーワードが設定されています';
+                        try { textarea.focus(); } catch (e) { /* ignore */ }
                     }
                     return;
                 }
             }
         }
-
-        const currentImages = getCellImages(cell);
-        const currentSet = new Set(currentImages);
-        const removedFiles = modalOriginalImages.filter(f => !currentSet.has(f));
-
-        if (removedFiles.length > 0) {
-            showDeleteConfirmDialog(
-                _t('stj.confirm.unregister_images_msg',
-                   `${removedFiles.length}枚の画像をキーワードから登録解除しますか？`,
-                   { count: removedFiles.length }),
-                () => { doApplyCellModal(); },
-                () => { /* いいえ: モーダルに留まる */ }
-            );
-            return;
-        }
-
         doApplyCellModal();
     }
 
