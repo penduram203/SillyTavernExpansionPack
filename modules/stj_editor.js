@@ -9770,10 +9770,22 @@ if (addBtn) {
             et.CHARACTER_SELECTED,
             et.CHARACTER_PAGE_LOADED,
         ];
-
         characterSyncEvents.forEach(name => {
             if (name && typeof es.on === 'function') {
-                es.on(name, () => syncLater(800));
+                es.on(name, async () => {
+                    // ★ 追加: キャラクター選択時に全データソースをクリーニング
+                    setTimeout(async () => {
+                        try {
+                            const charName = detectCharacterNameFromDOM();
+                            if (charName) {
+                                await forceCleanAllDataSourcesOnLoad(charName);
+                            }
+                        } catch (e) {
+                            console.warn('[STJ Editor] キャラ選択時クリーニングエラー:', e);
+                        }
+                    }, 500);
+                    syncLater(800);
+                });
             }
         });
         
@@ -10013,6 +10025,18 @@ if (addBtn) {
             createExportModal();
         }
 
+        // ★ 追加: 起動直後に全データソースをクリーニング
+        setTimeout(async () => {
+            try {
+                const charName = detectCharacterNameFromDOM();
+                if (charName) {
+                    await forceCleanAllDataSourcesOnLoad(charName);
+                }
+            } catch (e) {
+                console.warn('[STJ Editor] 起動時クリーニングエラー:', e);
+            }
+        }, 2000);
+        
         function applyGalleryBackgroundOverride() {
             if (!document.getElementById('stj-gallery-bg-override-style')) {
                 const style = document.createElement('style');
