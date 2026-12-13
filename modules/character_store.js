@@ -393,7 +393,7 @@ function _buildJsonExport() {
     const char = _getCurrentChar();
     if (!char) return null;
 
-    // ★ エクスポート前に image_display_bag_state をクリーニング
+    // ★ エクスポート直前に bag_state と lorebook_expansion の残骸を強制クリーニング
     try {
         if (window.ImageDisplayExtension?.cleanBagState) {
             window.ImageDisplayExtension.cleanBagState(
@@ -401,8 +401,17 @@ function _buildJsonExport() {
                 char.data?.extensions?.image_display_extension
             );
         }
+        if (window.LorebookExpansion?.cleanupOrphanedLexData) {
+            const assocWorld =
+                (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
+                (typeof char.data?.world === 'string' && char.data.world) ||
+                char.name || '';
+            if (assocWorld) {
+                window.LorebookExpansion.cleanupOrphanedLexData(assocWorld);
+            }
+        }
     } catch (e) {
-        console.warn('[CharStore] cleanBagState 呼び出しエラー:', e);
+        console.warn('[CharStore] エクスポート前クリーニングエラー:', e);
     }
 
     // ★ per-world store の内容を char.data にマージ
@@ -643,7 +652,7 @@ export async function exportCurrentCharacterPngToFiles(options = {}) {
         const char = _getCurrentChar();
         if (!char) return bytes;
     
-        // ★ エクスポート前に image_display_bag_state をクリーニング
+        // ★ エクスポート直前に bag_state と lorebook_expansion の残骸を強制クリーニング
         try {
             if (window.ImageDisplayExtension?.cleanBagState) {
                 window.ImageDisplayExtension.cleanBagState(
@@ -651,8 +660,17 @@ export async function exportCurrentCharacterPngToFiles(options = {}) {
                     char.data?.extensions?.image_display_extension
                 );
             }
+            if (window.LorebookExpansion?.cleanupOrphanedLexData) {
+                const assocWorld =
+                    (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
+                    (typeof char.data?.world === 'string' && char.data.world) ||
+                    char.name || '';
+                if (assocWorld) {
+                    window.LorebookExpansion.cleanupOrphanedLexData(assocWorld);
+                }
+            }
         } catch (e) {
-            console.warn('[CharStore] cleanBagState 呼び出しエラー:', e);
+            console.warn('[CharStore] PNGエクスポート前クリーニングエラー:', e);
         }
     
         // ★ per-world store の内容を char.data にマージ
