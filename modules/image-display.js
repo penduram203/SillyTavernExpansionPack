@@ -2657,6 +2657,103 @@ async function showImageByEntryKey(entryKey, options = {}) {
         }
     }, 1500);
 
+// ============================================================
+// ★ image_display_bag_state のクリーニング
+//   - 削除されたキーワードや、存在しない画像のフラグを除去する
+//   - エクスポート前やキャラ切替時に呼び出され、JSONの肥大化と残骸を防止
+// ============================================================
+function cleanBagState(charName, imageMap) {
+    if (!charName || !imageMap || typeof imageMap !== 'object') return;
+    try {
+        const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (!char || char.name !== charName) return;
+        
+        const bagState = char?.data?.extensions?.image_display_bag_state;
+        if (!bagState || typeof bagState !== 'object') return;
+
+        // 有効なキーワードのセットを作成 (kw::XXX, ek::XXX, __default__)
+        const validKeys = new Set(['__default__']);
+        for (const key of Object.keys(imageMap)) {
+            if (key === 'default' || key === 'thumbnail') continue;
+            validKeys.add(`kw::${key}`);
+            validKeys.add(`ek::${key}`);
+        }
+
+        // 現在の画像パスのセットを作成（比較用）
+        const validImagePaths = new Set();
+        for (const val of Object.values(imageMap)) {
+            if (Array.isArray(val)) {
+                val.forEach(p => { if (typeof p === 'string') validImagePaths.add(p); });
+            } else if (typeof val === 'string') {
+                validImagePaths.add(val);
+            }
+        }
+
+        let changed = false;
+        const cleanedBagState = {};
+
+        for (const [key, state] of Object.entries(bagState)) {
+            // 1. 有効なキーワードでないキーは削除
+            if (!validKeys.has(key)) {
+                console.log(`[ImageDisplay] 🧹 バッグ状態から無効なキーを削除: ${key}`);
+                changed = true;
+                continue;
+            }
+
+            if (!state || typeof state !== 'object' || !state.flags) {
+                changed = true;
+                continue;
+            }
+
+            // 2. flags 内の画像パスが現在の imageMap に存在するかチェック
+            const cleanedFlags = {};
+            let flagsChanged = false;
+            for (const [imgPath, flag] of Object.entries(state.flags)) {
+                if (validImagePaths.has(imgPath)) {
+                    cleanedFlags[imgPath] = flag;
+                } else {
+                    flagsChanged = true;
+                }
+            }
+
+            // 3. signature も現在の有効な画像パスに基づいて再構築
+            const currentValidPaths = Object.keys(cleanedFlags).sort();
+            const newSignature = currentValidPaths.join('\x1f');
+            
+            if (flagsChanged || state.signature !== newSignature) {
+                cleanedBagState[key] = {
+                    signature: newSignature,
+                    flags: cleanedFlags
+                };
+                changed = true;
+                console.log(`[ImageDisplay] 🧹 バッグ状態の画像フラグを整理: ${key}`);
+            } else {
+                cleanedBagState[key] = state;
+            }
+        }
+
+        if (changed) {
+            char.data.extensions.image_display_bag_state = cleanedBagState;
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension('image_display_bag_state', cleanedBagState, { immediate: true });
+            }
+            
+            // メモリ上の状態も同期
+            _bagState.clear();
+            for (const [k, v] of Object.entries(cleanedBagState)) {
+                _bagState.set(k, {
+                    signature: v.signature,
+                    flags: new Map(Object.entries(v.flags))
+                });
+            }
+            console.log(`[ImageDisplay] ✅ バッグ状態のクリーニング完了`);
+        }
+    } catch (e) {
+        console.warn('[ImageDisplay] cleanBagState error:', e);
+    }
+}
+    
     window.ImageDisplayExtension = {
         getCurrentImageUrl: function () { return currentImageUrl; },
         // ★ 互換用: 背景生成モード廃止に伴い常に false を返す
@@ -2767,7 +2864,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
             }
             return out;
         },
-        
+        cleanBagState: cleanBagState, // ★ この行を追加
         getCurrentMode: function () { return currentMode; },
         openCustomWindow: function () { try { openCustomWindow(); } catch (e) { console.warn(e); } },
         closeCustomWindow: function () { try { closeCustomWindow(); } catch (e) { console.warn(e); } },
