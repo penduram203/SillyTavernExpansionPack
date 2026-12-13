@@ -3622,23 +3622,20 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
     
-    // 3. モーダルを開く際（openCellModal 内）に初期値をセットし、入力イベントをバインド
+    // stj_editor.js 内の bindCellModalCommentEditor 関数を以下のように完全に置き換える
     function bindCellModalCommentEditor(modal, cell) {
         const textarea = ensureCellModalCommentHeaderEditor(modal);
         if (!textarea) return;
         
-        // ★ 初期値の設定
+        // 初期値の設定
         const entryHostEl = modal.querySelector('#stj_cell_modal_entry_host');
         const entryEl = entryHostEl?.querySelector('.world_entry[uid]') || entryHostEl?._movedEntryEl || null;
         const entryCommentVal = entryEl?.querySelector('input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea')?.value;
-        
-        // セルのキーワード、またはエントリのコメント値を初期値とする
-        const cellKw = getCellKeyword(cell);
-        const initialValue = (entryCommentVal || cellKw || '').trim();
+        const initialValue = (entryCommentVal || getCellKeyword(cell) || '').trim();
         
         textarea.value = initialValue;
     
-        // ★ 入力中のDOM表示のみを更新するハンドラ（保存処理は行わない）
+        // ★ 入力中のDOM表示のみを更新するハンドラ（保存処理は一切行わない）
         const onInput = () => {
             const rawValue = textarea.value;
             if (cell) {
@@ -3656,24 +3653,15 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
             }
         };
-        
-        // ★ 確定時（決定ボタン押下など）の同期・保存ハンドラ
-        const onCommit = () => {
-            syncModalCommentToLorebookEntry(modal, cell, textarea.value);
-        };
     
         // 既存のリスナーを解除
         if (textarea._stjCommentInputHandler) {
-            textarea.removeEventListener('input', textarea._stjCommentInputHandler.onInput);
-            textarea.removeEventListener('change', textarea._stjCommentInputHandler.onCommit);
-            textarea.removeEventListener('blur', textarea._stjCommentInputHandler.onCommit);
+            textarea.removeEventListener('input', textarea._stjCommentInputHandler);
         }
         
-        // 新しいリスナーを登録
-        textarea._stjCommentInputHandler = { onInput, onCommit };
+        // ★ 新しいリスナーを登録（input のみ。change や blur は登録しない）
+        textarea._stjCommentInputHandler = onInput;
         textarea.addEventListener('input', onInput);
-        textarea.addEventListener('change', onCommit);
-        textarea.addEventListener('blur', onCommit);
     }
 
     function ensureCellModalInnerTextPoleStyle(modal) {
@@ -5213,12 +5201,12 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
-    // stj_editor.js 内の applyCellModal 関数を以下のように修正
+    // stj_editor.js 内の applyCellModal 関数を以下のように完全に置き換える
     function applyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
         const cell = currentModalCell;
         
-        // ★ 決定時にテキストエリアの値をロアブックエントリに同期させる
+        // ★ 決定時にテキストエリアの値をロアブックエントリに同期・保存させる
         const textarea = currentCellModal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
         if (textarea) {
             syncModalCommentToLorebookEntry(currentCellModal, cell, textarea.value);
@@ -5236,10 +5224,12 @@ setTimeout(forceCleanGhostDom, 2500);
                         textarea.title = '既に同じキーワードが設定されています';
                         try { textarea.focus(); } catch (e) { /* ignore */ }
                     }
-                    return;
+                    return; // 重複時は保存せずにモーダルを閉じない
                 }
             }
         }
+        
+        // 問題なければ正式に適用してモーダルを閉じる
         doApplyCellModal();
     }
 
