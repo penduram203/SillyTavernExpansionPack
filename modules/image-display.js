@@ -1253,6 +1253,7 @@
         }, 300);
     }
 
+    // image-display.js 内の _loadBagStateFromChar 関数を以下のように置き換え
     function _loadBagStateFromChar() {
         _bagState.clear();
         try {
@@ -1277,6 +1278,8 @@
             }
             
             let removed = 0;
+            const cleanedSerialized = {};
+            
             for (const [key, data] of Object.entries(serialized)) {
                 if (!data || typeof data !== 'object') continue;
                 if (typeof data.signature !== 'string') continue;
@@ -1294,10 +1297,22 @@
                     flags.set(src, flag ? 1 : 0);
                 }
                 _bagState.set(key, { signature: data.signature, flags });
+                cleanedSerialized[key] = data;
             }
             
+            // ★ 追加: 無効なキーを除外したデータを永続化
             if (removed > 0) {
                 console.log(`[ImageDisplay] 🧹 起動時バッグ状態クリーニング: ${removed} 件の無効キーを除外`);
+                try {
+                    if (!char.data) char.data = {};
+                    if (!char.data.extensions) char.data.extensions = {};
+                    char.data.extensions[BAG_STATE_NS] = cleanedSerialized;
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension(BAG_STATE_NS, cleanedSerialized, { immediate: true });
+                    }
+                } catch (e) {
+                    console.warn('[ImageDisplay] バッグ状態永続化エラー:', e);
+                }
             }
             
             console.debug(`[ImageDisplay] 📂 バッグ状態を復元: ${_bagState.size} キー`);
@@ -2179,6 +2194,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
         invalidateSortedEntriesCache();
     }
 
+    // image-display.js 内の loadCharacterData 関数の該当部分を以下のように置き換え
     async function loadCharacterData(forceRefresh = false, expectedGen = _idpSwitchGen) {
         const charName = getCharacterNameFromDOM();
         if (!charName) {
@@ -2190,73 +2206,124 @@ async function showImageByEntryKey(entryKey, options = {}) {
             return;
         }
         if (!forceRefresh && currentCharacter === charName && currentImageMap !== defaultImageMap) return;
-        // ★ キャラ切替判定（currentCharacter 更新前）
         const characterChanged = (currentCharacter !== charName);
         currentCharacter = charName;
-        // ★ キャラ切替時のみバッグ状態を復元
         if (characterChanged) {
             _loadBagStateFromChar();
-            cleanBagStateOnLoad();  // ★ 追加: 起動時・キャラ切替時に残骸をクリーンアップ
         }
         if (!forceRefresh && imageMapCache.has(charName)) {
             currentImageMap = imageMapCache.get(charName);
             invalidateAllCaches(); preloadCharacterImages(currentImageMap); safeUpdateImage();
             return;
         }
-
         let loadedMap = null;
-
-        // ── ① 一次情報源: ctx.characters[characterId] → ctx.character の順 ──
         try {
             const context = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-
-            // 1a. ctx.characters[characterId] を最優先
             const charFromList = context?.characters?.[context?.characterId];
             let ext = charFromList?.data?.extensions?.image_display_extension;
-
-            // 1b. ctx.character 経由（フォールバック）
             if (!ext || typeof ext !== 'object' || Object.keys(ext).length === 0) {
                 ext = context?.character?.data?.extensions?.image_display_extension;
             }
-
             if (ext && typeof ext === 'object' && Object.keys(ext).length > 0) {
                 loadedMap = ext;
                 console.log(`[ImageDisplay] image_display_extension を読込 (${Object.keys(ext).length} entries)`);
             }
         } catch (e) { /* ignore */ }
-
-        // ── ② _ext.json フォールバックは完全に無効化 ──
-        //    残骸データ復活の原因となるため、読み込みを行わない
-        //    character.data.extensions.image_display_extension が空の場合は
-        //    空のオブジェクトを保存して次回以降のフォールバックを防止
+        
         if (!loadedMap) {
+            let hasExtKeyInCharData = false;
             try {
-                window.CharStore?.saveCharacterExtension?.(
-                    'image_display_extension', {}, { immediate: true }
-                );
-                console.log(`[ImageDisplay] 🚫 _ext.json フォールバック無効化: 空データを保存`);
+                const context = SillyTavern.getContext();
+                const char = context?.characters?.[context?.characterId];
+                if (char?.name === charName) {
+                    hasExtKeyInCharData = char?.data?.extensions?.image_display_extension !== undefined;
+                }
             } catch (e) { /* ignore */ }
-        }
-        if (loadedMap) {
-            // ★ 追加: stj_editor.js で削除されたキーを参照して、読み込みデータから即座に除外
-            //    これにより、_getBagState が無効なキーで呼ばれるのを防ぐ
-            try {
-                const deletedKeys = window.STJEditor?.getExplicitlyDeletedKeys?.();
-                if (deletedKeys && deletedKeys.size > 0) {
-                    for (const key of deletedKeys) {
-                        if (key in loadedMap) {
-                            delete loadedMap[key];
-                            console.log(`[ImageDisplay] 🧹 読み込み時に削除済みキーを除外: "${key}"`);
+            if (!hasExtKeyInCharData) {
+                try {
+                    const resp = await fetch(`user/images/${charName}/${charName}_ext.json`);
+                    if (resp.ok) {
+                        const data = await resp.json();
+                        const legacy = findImageMapInData(data);
+                        if (legacy && typeof legacy === 'object' && Object.keys(legacy).length > 0) {
+                            loadedMap = legacy;
+                            console.log(`[ImageDisplay] 🔄 _ext.json を検出。character.data へ移行します`);
+                            try {
+                                window.CharStore?.saveCharacterExtension?.(
+                                    'image_display_extension', legacy, { immediate: true }
+                                );
+                            } catch (migErr) { console.warn('[ImageDisplay] 移行エラー:', migErr); }
+                        } else {
+                            window.CharStore?.saveCharacterExtension?.(
+                                'image_display_extension', {}, { immediate: true }
+                            );
                         }
+                    } else if (resp.status === 404) {
+                        window.CharStore?.saveCharacterExtension?.(
+                            'image_display_extension', {}, { immediate: true }
+                        );
+                    }
+                } catch (e) { /* ignore */ }
+            }
+        }
+        
+        if (loadedMap) {
+            // ★ 追加: ロアブックエントリと照合して無効なキーを除外
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const char = ctx?.characters?.[ctx?.characterId];
+            if (char) {
+                const worldName = char?.data?.extensions?.world || char?.data?.world || '';
+                if (worldName && window.LorebookExpansion?.loadWorldInfoEntriesByName) {
+                    try {
+                        const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+                        if (entries && typeof entries === 'object') {
+                            const validKeywords = new Set(['default', 'thumbnail']);
+                            for (const entry of Object.values(entries)) {
+                                if (!entry) continue;
+                                const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
+                                if (comment) validKeywords.add(comment);
+                                const keys = Array.isArray(entry.keys) ? entry.keys : 
+                                            Array.isArray(entry.key) ? entry.key : [];
+                                for (const k of keys) {
+                                    const trimmed = String(k || '').trim();
+                                    if (trimmed) validKeywords.add(trimmed);
+                                }
+                            }
+                            
+                            const cleanedMap = {};
+                            let removed = 0;
+                            for (const [key, val] of Object.entries(loadedMap)) {
+                                if (validKeywords.has(key)) {
+                                    cleanedMap[key] = val;
+                                } else {
+                                    console.log(`[ImageDisplay] 🧹 loadCharacterData: 無効なキーワードを除外: "${key}"`);
+                                    removed++;
+                                }
+                            }
+                            
+                            if (removed > 0) {
+                                console.log(`[ImageDisplay] 🧹 imageMap クリーニング: ${removed} 件の無効キーを除外`);
+                                loadedMap = cleanedMap;
+                                // 永続化データも更新
+                                try {
+                                    if (!char.data) char.data = {};
+                                    if (!char.data.extensions) char.data.extensions = {};
+                                    char.data.extensions.image_display_extension = cleanedMap;
+                                    if (window.CharStore?.saveCharacterExtension) {
+                                        window.CharStore.saveCharacterExtension('image_display_extension', cleanedMap, { immediate: true });
+                                    }
+                                } catch (e) {
+                                    console.warn('[ImageDisplay] imageMap 永続化エラー:', e);
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
                     }
                 }
-            } catch (e) {
-                console.warn('[ImageDisplay] 削除済みキー除外エラー:', e);
             }
             
-            // ★ 別キャラの画像エントリを先に除外する
             const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
-            // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
             const normalizedMap = normalizeImageMapPaths(preCleanedMap, charName);
             const detectedMap = await detectImageMapExtensions(normalizedMap);
             if (!isIdpContextValid(charName, expectedGen)) return;
