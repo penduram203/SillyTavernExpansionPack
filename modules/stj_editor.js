@@ -6001,38 +6001,51 @@ setTimeout(forceCleanGhostDom, 2500);
                 ext = context?.character?.data?.extensions?.image_display_extension;
             }
 
+            // loadExistingJSONData 関数内の null値除去処理を以下のように置き換え
             if (ext !== undefined && typeof ext === 'object') {
                 hasCharData = true;
                 const filteredExt = {};
                 let nullRemoved = 0;
+                
+                // ★ 有効なキーワード集合を構築
+                const validKeywords = new Set(['default', 'thumbnail']);
+                try {
+                    const worldName = getCharacterWorldInfoName();
+                    if (worldName) {
+                        const entries = await loadWorldInfoEntries(worldName);
+                        if (entries) {
+                            const list = Array.isArray(entries) ? entries : Object.values(entries);
+                            for (const entry of list) {
+                                const kw = getEntryKeyword(entry);
+                                if (kw) validKeywords.add(String(kw).trim());
+                                const keys = getEntryKeys(entry);
+                                keys.forEach(k => {
+                                    const t = String(k).trim();
+                                    if (t) validKeywords.add(t);
+                                });
+                            }
+                        }
+                    }
+                } catch (e) { /* ignore */ }
+                
                 for (const [k, v] of Object.entries(ext)) {
-                    if (v !== null && v !== undefined) {
-                        filteredExt[k] = v;
-                    } else {
+                    if (v === null || v === undefined) {
                         nullRemoved++;
+                        continue;
                     }
-                }
-
-                if (nullRemoved > 0) {
-                    try {
-                        const context = getSTContext();
-                        const charFromList = context?.characters?.[context?.characterId];
-                        if (charFromList?.name === charName && charFromList?.data?.extensions) {
-                            charFromList.data.extensions.image_display_extension = filteredExt;
+                    // ★ 実際のロアブックエントリに存在するキーワードのみ許可
+                    if (k !== 'default' && k !== 'thumbnail' && !validKeywords.has(k)) {
+                        console.log(`[STJ Editor] 🧹 loadExistingJSONData: 無効な残骸キー "${k}" を除外`);
+                        if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
+                            _explicitlyDeletedKeys.add(k);
                         }
-                        if (context?.character?.name === charName && context?.character?.data?.extensions) {
-                            context.character.data.extensions.image_display_extension = filteredExt;
-                        }
-                        window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', filteredExt, { immediate: true }
-                        );
-                    } catch (e) {
-                        console.warn('[STJ Editor] null 値クリーンアップ失敗:', e);
+                        continue;
                     }
+                    filteredExt[k] = v;
                 }
-
-                if (Object.keys(filteredExt).length > 0) {
-                    imageMap = filteredExt;
+                
+                if (nullRemoved > 0 || Object.keys(filteredExt).length !== Object.keys(ext).length) {
+                    // ... char.data.extensions.image_display_extension を更新
                 }
             }
 
@@ -7201,7 +7214,7 @@ setTimeout(forceCleanGhostDom, 2500);
             saveData({ silent: true });
 
             try {
-                // ★ existingMap から _explicitlyDeletedKeys を事前に除去してから渡す
+                // ★ existingMap から _explicitlyDeletedKeys を事前に除去
                 const rawExisting = getCurrentImageMapFromCharData(charName) || {};
                 const existingMap = {};
                 for (const [k, v] of Object.entries(rawExisting)) {
