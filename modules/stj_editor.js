@@ -9741,13 +9741,9 @@ if (addBtn) {
         try {
             const ext = char.data?.extensions?.image_display_extension;
             if (ext && typeof ext === 'object') {
-                const cleaned = {};
-                let removed = 0;
+                let changed = false;
                 for (const [key, val] of Object.entries(ext)) {
-                    if (key === 'default' || key === 'thumbnail') {
-                        cleaned[key] = val;
-                        continue;
-                    }
+                    if (key === 'default' || key === 'thumbnail') continue;
                     const trimmedKey = String(key).trim();
                     const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
                     const hasValidPart = parts.length > 0 
@@ -9755,18 +9751,15 @@ if (addBtn) {
                         : validKeywords.has(trimmedKey);
                     
                     if (!hasValidPart) {
-                        console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
-                        removed++;
-                        continue;
+                        console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除 (null設定): "${key}"`);
+                        ext[key] = null; // ★ delete ではなく null を設定してサーバーに削除指令を送る
+                        changed = true;
                     }
-                    cleaned[key] = val;
                 }
-                if (removed > 0) {
-                    char.data.extensions.image_display_extension = cleaned;
+                if (changed) {
                     if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
+                        await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
                     }
-                    totalRemoved += removed;
                 }
             }
         } catch (e) {
@@ -9777,33 +9770,27 @@ if (addBtn) {
         try {
             const bagState = char.data?.extensions?.image_display_bag_state;
             if (bagState && typeof bagState === 'object') {
-                const cleaned = {};
-                let removed = 0;
+                let changed = false;
                 for (const [key, state] of Object.entries(bagState)) {
-                    if (key === '__default__') {
-                        cleaned[key] = state;
-                        continue;
-                    }
+                    if (key === '__default__') continue;
                     const match = key.match(/^(?:kw|ek)::(.+)$/);
                     if (!match) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
-                        removed++;
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除 (null設定): "${key}"`);
+                        bagState[key] = null; // ★ null を設定
+                        changed = true;
                         continue;
                     }
                     const kw = match[1];
                     if (!validKeywords.has(kw)) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
-                        removed++;
-                        continue;
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除 (null設定): "${key}"`);
+                        bagState[key] = null; // ★ null を設定
+                        changed = true;
                     }
-                    cleaned[key] = state;
                 }
-                if (removed > 0) {
-                    char.data.extensions.image_display_bag_state = cleaned;
+                if (changed) {
                     if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
+                        await window.CharStore.saveCharacterExtension('image_display_bag_state', bagState, { immediate: true });
                     }
-                    totalRemoved += removed;
                 }
             }
         } catch (e) {
