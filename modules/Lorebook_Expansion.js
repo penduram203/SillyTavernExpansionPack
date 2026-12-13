@@ -2634,14 +2634,14 @@ jQuery(async () => {
 // ============================================================
 // ★ 現在のロアブックエントリに存在しない孤立した (orphaned) LEX データを削除
 //   - エントリ名が変更された場合、古い charKey のデータが残るのを防ぐ
-//   - エクスポート時に呼び出され、JSONに残骸が含まれるのを防止する
+//   - 起動時やキャラ切替時に呼び出され、JSON/settingsに残骸が含まれるのを防止
 // ============================================================
 async function cleanupOrphanedLexData(worldName) {
-    if (!worldName) return;
+    if (!worldName) return { removed: 0 };
     
     // 1. 現在の有効なエントリの charKey リストを取得
     const entries = await loadWorldInfoEntriesByName(worldName);
-    if (!entries || typeof entries !== 'object') return;
+    if (!entries || typeof entries !== 'object') return { removed: 0 };
     
     const validCharKeys = new Set();
     for (const entry of Object.values(entries)) {
@@ -2649,7 +2649,6 @@ async function cleanupOrphanedLexData(worldName) {
         const charKey = getCharKey(entry, entry.uid);
         if (charKey) {
             validCharKeys.add(charKey);
-            // 正規化されたキーも有効とみなす
             validCharKeys.add(normalizeEntryComment(charKey));
         }
     }
@@ -2663,67 +2662,70 @@ async function cleanupOrphanedLexData(worldName) {
             removedStore++;
         }
     }
-    if (removedStore > 0) {
-        saveLexStore();
-        console.log(`${LOG} 🧹 per-world store から孤立した LEX データを ${removedStore} 件削除 (world="${worldName}")`);
-    }
-
+    
+    let removedChar = 0;
     // 3. character.data のミラーのクリーンアップ
     try {
         const ctx = getContext();
         const char = ctx?.characters?.[ctx?.characterId];
-        if (!char) return;
-        
-        const charLex = char?.data?.extensions?.lorebook_expansion;
-        if (!charLex || typeof charLex !== 'object') return;
+        if (char) {
+            const charLex = char?.data?.extensions?.lorebook_expansion;
+            if (charLex && typeof charLex === 'object') {
+                const assocWorld =
+                    (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
+                    (typeof char.data?.world === 'string' && char.data.world) ||
+                    '';
+                const ownWorld = assocWorld || (typeof char.name === 'string' ? char.name : '');
 
-        const assocWorld =
-            (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
-            (typeof char.data?.world === 'string' && char.data.world) ||
-            '';
-        const ownWorld = assocWorld || (typeof char.name === 'string' ? char.name : '');
+                const keysToDelete = [];
+                for (const key of Object.keys(charLex)) {
+                    let targetCharKey = null;
+                    if (key.includes(STORAGE_KEY_SEPARATOR)) {
+                        const idx = key.indexOf(STORAGE_KEY_SEPARATOR);
+                        const w = key.slice(0, idx);
+                        const ck = key.slice(idx + 1);
+                        if (w === worldName || w === ownWorld) {
+                            targetCharKey = ck;
+                        }
+                    } else {
+                        if (ownWorld === worldName) {
+                            targetCharKey = key;
+                        }
+                    }
 
-        const keysToDelete = [];
-        for (const key of Object.keys(charLex)) {
-            let targetCharKey = null;
-            if (key.includes(STORAGE_KEY_SEPARATOR)) {
-                const idx = key.indexOf(STORAGE_KEY_SEPARATOR);
-                const w = key.slice(0, idx);
-                const ck = key.slice(idx + 1);
-                if (w === worldName || w === ownWorld) {
-                    targetCharKey = ck;
+                    if (targetCharKey && !validCharKeys.has(targetCharKey)) {
+                        keysToDelete.push(key);
+                    }
                 }
-            } else {
-                // プレフィックスなしのキーは、ownWorld と一致する場合のみ対象
-                if (ownWorld === worldName) {
-                    targetCharKey = key;
+
+                for (const key of keysToDelete) {
+                    delete charLex[key];
+                    removedChar++;
+                }
+
+                if (removedChar > 0 && window.CharStore?.saveCharacterExtension) {
+                    // ★ 即座に保存して debounce 競合を防ぐ
+                    await window.CharStore.saveCharacterExtension(
+                        MODULE_NAME,
+                        charLex,
+                        { immediate: true }
+                    );
                 }
             }
-
-            if (targetCharKey && !validCharKeys.has(targetCharKey)) {
-                keysToDelete.push(key);
-            }
-        }
-
-        let removedChar = 0;
-        for (const key of keysToDelete) {
-            delete charLex[key];
-            removedChar++;
-        }
-
-        if (removedChar > 0) {
-            if (window.CharStore?.saveCharacterExtension) {
-                window.CharStore.saveCharacterExtension(
-                    MODULE_NAME,
-                    charLex,
-                    { immediate: true }
-                );
-            }
-            console.log(`${LOG} 🧹 character.data から孤立した LEX データを ${removedChar} 件削除 (world="${worldName}")`);
         }
     } catch (e) {
         console.warn(LOG, 'cleanupOrphanedLexData (character.data) エラー:', e);
     }
+
+    if (removedStore > 0 || removedChar > 0) {
+        saveLexStore();
+        if (typeof saveSettingsDebounced === 'function') {
+            saveSettingsDebounced();
+        }
+        console.log(`${LOG} 🧹 孤立した LEX データを削除: per-world=${removedStore}件, char.data=${removedChar}件 (world="${worldName}")`);
+    }
+    
+    return { removed: removedStore + removedChar };
 }
 
 // ============================================================
