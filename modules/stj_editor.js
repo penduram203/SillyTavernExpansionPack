@@ -9726,8 +9726,8 @@ if (addBtn) {
 
     // ============================================================
     // ★ 起動時・キャラロード時の全データソース強制クリーニング
-    //   - Lorebook_Expansion のクリーニング処理に委譲し、競合を防ぐ
-    //   - CharStore.flushAll() で保存完了を確実に待機する
+    //   - image_display_bag_state は独立した関数で処理
+    //   - image_display_extension のキーも有効とみなす
     // ============================================================
     async function forceCleanAllDataSourcesOnLoad(charName) {
         if (!charName) return { ok: false, reason: 'no_char' };
@@ -9800,39 +9800,10 @@ if (addBtn) {
             console.warn('[STJ Editor] image_display_extension クリーニングエラー:', e);
         }
         
-        // 2. image_display_bag_state のクリーニング
+        // 2. image_display_bag_state のクリーニング（独立関数を使用）
         try {
-            const bagState = char.data?.extensions?.image_display_bag_state;
-            if (bagState && typeof bagState === 'object') {
-                const cleaned = {};
-                let removed = 0;
-                for (const [key, state] of Object.entries(bagState)) {
-                    if (key === '__default__') {
-                        cleaned[key] = state;
-                        continue;
-                    }
-                    const match = key.match(/^(?:kw|ek)::(.+)$/);
-                    if (!match) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
-                        removed++;
-                        continue;
-                    }
-                    const kw = match[1];
-                    if (!validKeywords.has(kw)) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
-                        removed++;
-                        continue;
-                    }
-                    cleaned[key] = state;
-                }
-                if (removed > 0) {
-                    char.data.extensions.image_display_bag_state = cleaned;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
-                    }
-                    totalRemoved += removed;
-                }
-            }
+            const bagRemoved = await cleanBagStateAgainstImageMapAndLorebook(charName, validKeywords);
+            totalRemoved += bagRemoved;
         } catch (e) {
             console.warn('[STJ Editor] image_display_bag_state クリーニングエラー:', e);
         }
@@ -9847,7 +9818,7 @@ if (addBtn) {
             console.warn('[STJ Editor] lorebook_expansion クリーニング委譲エラー:', e);
         }
         
-        // 4. キャラクター本体の保存を確実に完了させる (debounce 待ちを解消)
+        // 4. キャラクター本体の保存を確実に完了させる
         try {
             if (typeof window.CharStore?.flushAll === 'function') {
                 await window.CharStore.flushAll();
@@ -9858,6 +9829,62 @@ if (addBtn) {
         
         console.log(`[STJ Editor] ✅ 全データソースクリーニング完了: ${totalRemoved} 件削除`);
         return { ok: true, removed: totalRemoved };
+    }
+    
+    // ============================================================
+    // ★ image_display_bag_state のクリーニング（独立関数）
+    //   - image_display_extension のキーも有効とみなす
+    //   - ロアブックエントリのキーワードも有効とみなす
+    //   - これにより、必要なデータが削除されるのを防ぐ
+    // ============================================================
+    async function cleanBagStateAgainstImageMapAndLorebook(charName, validKeywords) {
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (!char || char.name !== charName) return 0;
+        
+        const bagState = char.data?.extensions?.image_display_bag_state;
+        if (!bagState || typeof bagState !== 'object') return 0;
+        
+        // image_display_extension のキーも有効とみなす
+        const imageMap = char.data?.extensions?.image_display_extension;
+        if (imageMap && typeof imageMap === 'object') {
+            for (const key of Object.keys(imageMap)) {
+                if (key === 'default' || key === 'thumbnail') continue;
+                validKeywords.add(key);
+            }
+        }
+        
+        const cleaned = {};
+        let removed = 0;
+        
+        for (const [key, state] of Object.entries(bagState)) {
+            if (key === '__default__') {
+                cleaned[key] = state;
+                continue;
+            }
+            const match = key.match(/^(?:kw|ek)::(.+)$/);
+            if (!match) {
+                console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
+                removed++;
+                continue;
+            }
+            const kw = match[1];
+            if (!validKeywords.has(kw)) {
+                console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
+                removed++;
+                continue;
+            }
+            cleaned[key] = state;
+        }
+        
+        if (removed > 0) {
+            char.data.extensions.image_display_bag_state = cleaned;
+            if (window.CharStore?.saveCharacterExtension) {
+                await window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
+            }
+        }
+        
+        return removed;
     }
         
     function setupLorebookEntryWatcher() {
