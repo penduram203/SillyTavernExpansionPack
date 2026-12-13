@@ -2649,6 +2649,10 @@ async function showImageByEntryKey(entryKey, options = {}) {
             if (charName !== currentCharacter) return;
             const gen = _idpSwitchGen;
             console.log(`[ImageDisplay] image_display_extension 更新通知: ${charName}`);
+            
+            // ★ バッグ状態も同期してクリーニング
+            cleanBagStateAgainstImageMap();
+            
             detectImageMapExtensions(imageMap).then((detected) => {
                 if (!isIdpContextValid(charName, gen)) return;
                 setBoundedMap(imageMapCache, charName, detected, MAX_IMAGE_MAP_CACHE);
