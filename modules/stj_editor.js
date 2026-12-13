@@ -7169,7 +7169,16 @@ function buildImageMapFromForm(charName, existingMap = null) {
             saveData({ silent: true });
 
             try {
-                const existingMap = getCurrentImageMapFromCharData(charName) || {};
+                // ★ existingMap から _explicitlyDeletedKeys を事前に除去してから渡す
+                const rawExisting = getCurrentImageMapFromCharData(charName) || {};
+                const existingMap = {};
+                for (const [k, v] of Object.entries(rawExisting)) {
+                    if (_explicitlyDeletedKeys.has(k)) continue;
+                    if (v === null || v === undefined) continue;
+                    if (Array.isArray(v) && v.length === 0) continue;
+                    if (typeof v === 'string' && v.trim() === '') continue;
+                    existingMap[k] = v;
+                }
                 const imageMap = buildImageMapFromForm(charName, existingMap);
 
                 const explicitDeletes = Array.from(_explicitlyDeletedKeys)
