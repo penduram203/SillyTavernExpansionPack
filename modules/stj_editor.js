@@ -2882,7 +2882,7 @@ setTimeout(forceCleanGhostDom, 2500);
         
         const imageMap = getCurrentImageMapFromCharData(charName) || {};
         
-        // ★ 追加: 有効なエントリに存在しない imageMap のキーを特定してクリーンアップ
+        // ★ 有効なエントリに存在しない imageMap のキーを特定してクリーンアップ
         const validKeywords = new Set();
         for (const entry of list) {
             const kw = getEntryKeyword(entry);
@@ -2895,7 +2895,10 @@ setTimeout(forceCleanGhostDom, 2500);
         for (const key of Object.keys(imageMap)) {
             if (key === 'default' || key === 'thumbnail') continue;
             if (!validKeywords.has(key)) {
-                // 有効なキーワードでない残骸データを削除
+                // ★ 修正: 削除したキーを _explicitlyDeletedKeys に登録
+                if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
+                    _explicitlyDeletedKeys.add(key);
+                }
                 delete imageMap[key];
                 imageMapChanged = true;
                 console.log(`[STJ Editor] 🧹 無効な残骸キーワードを imageMap から削除: "${key}"`);
@@ -2904,9 +2907,10 @@ setTimeout(forceCleanGhostDom, 2500);
         
         if (imageMapChanged) {
             saveImageMapToCharData(charName, imageMap);
+            // ★ 修正: 即座に autoSave を呼んで、buildImageMapFromForm による再構築を阻止
+            autoSave({ immediate: true });
         }
-        // ★ クリーンアップ追加ここまで
-    
+
         const orderedEntries = [...list].sort((a, b) => {
             const oa = Number(a?.order ?? a?.displayIndex ?? 0);
             const ob = Number(b?.order ?? b?.displayIndex ?? 0);
@@ -7039,49 +7043,50 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
-    function buildImageMapFromForm(charName, existingMap = null) {
-        const imageMap = {};
-        const toPaths = (names) => names.map(name => {
-            const cleaned = extractFileNameFromPath(name);
-            const resolved = resolveThumbToOriginal(cleaned);
-            return `user/images/${charName}/${resolved}`;
-        });
-
-        const defaultCell = document.querySelector('.stj-special-item:nth-child(1)');
-        const defaultImages = defaultCell ? getCellImages(defaultCell) : [];
-        if (defaultImages.length > 0) {
-            const paths = toPaths(defaultImages);
-            imageMap.default = paths.length === 1 ? paths[0] : paths;
-        }
-
-        const thumbnailCell = document.querySelector('.stj-special-item:nth-child(2)');
-        const thumbnailImages = thumbnailCell ? getCellImages(thumbnailCell) : [];
-        if (thumbnailImages.length > 0) {
-            const paths = toPaths(thumbnailImages);
-            imageMap.thumbnail = paths.length === 1 ? paths[0] : paths;
-        }
-
-        document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(item => {
-            const kw = getCellKeyword(item).trim();
-            if (!kw) return;
-            const images = getCellImages(item);
-            const paths = toPaths(images);
-            imageMap[kw] = paths.length === 0
-                ? []
-                : (paths.length === 1 ? paths[0] : paths);
-        });
-
-        if (existingMap && typeof existingMap === 'object') {
-            for (const [key, val] of Object.entries(existingMap)) {
-                if (key in imageMap) continue;
-                if (_explicitlyDeletedKeys.has(key)) continue;
-                if (val === null) continue;
-                imageMap[key] = val;
-            }
-        }
-
-        return imageMap;
+function buildImageMapFromForm(charName, existingMap = null) {
+    const imageMap = {};
+    const toPaths = (names) => names.map(name => {
+        const cleaned = extractFileNameFromPath(name);
+        const resolved = resolveThumbToOriginal(cleaned);
+        return `user/images/${charName}/${resolved}`;
+    });
+    const defaultCell = document.querySelector('.stj-special-item:nth-child(1)');
+    const defaultImages = defaultCell ? getCellImages(defaultCell) : [];
+    if (defaultImages.length > 0) {
+        const paths = toPaths(defaultImages);
+        imageMap.default = paths.length === 1 ? paths[0] : paths;
     }
+    const thumbnailCell = document.querySelector('.stj-special-item:nth-child(2)');
+    const thumbnailImages = thumbnailCell ? getCellImages(thumbnailCell) : [];
+    if (thumbnailImages.length > 0) {
+        const paths = toPaths(thumbnailImages);
+        imageMap.thumbnail = paths.length === 1 ? paths[0] : paths;
+    }
+    document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(item => {
+        const kw = getCellKeyword(item).trim();
+        if (!kw) return;
+        const images = getCellImages(item);
+        const paths = toPaths(images);
+        imageMap[kw] = paths.length === 0
+            ? []
+            : (paths.length === 1 ? paths[0] : paths);
+    });
+    // ★ 修正: existingMap からの復元を厳格化
+    if (existingMap && typeof existingMap === 'object') {
+        for (const [key, val] of Object.entries(existingMap)) {
+            if (key in imageMap) continue;
+            // 明示的に削除されたキーは復元しない
+            if (_explicitlyDeletedKeys.has(key)) continue;
+            // null/undefined は復元しない
+            if (val === null || val === undefined) continue;
+            // 値が実質的に空（空配列・空文字）の場合は復元しない
+            if (Array.isArray(val) && val.length === 0) continue;
+            if (typeof val === 'string' && val.trim() === '') continue;
+            imageMap[key] = val;
+        }
+    }
+    return imageMap;
+}
 
     function showCustomAlert(message) {
         const existingAlert = document.getElementById('stj_custom_alert');
@@ -9364,12 +9369,17 @@ if (addBtn) {
             if (!char.data) char.data = {};
             if (!char.data.extensions) char.data.extensions = {};
             char.data.extensions.image_display_extension = imageMap;
-
             window.CharStore?.saveCharacterExtension?.(
                 'image_display_extension',
                 imageMap,
                 { immediate: true }
             );
+            // ★ 修正: キャラクター本体の保存も行う
+            if (typeof window.saveCharacterDebounced === 'function') {
+                window.saveCharacterDebounced();
+            } else if (typeof ctx?.saveCharacterDebounced === 'function') {
+                ctx.saveCharacterDebounced();
+            }
             window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
                 detail: { charName, imageMap }
             }));
