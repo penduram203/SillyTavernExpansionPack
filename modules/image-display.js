@@ -2193,9 +2193,13 @@ async function showImageByEntryKey(entryKey, options = {}) {
         invalidateSortedEntriesCache();
     }
 
-    // image-display.js 内の loadCharacterData 関数の該当部分を以下のように置き換え
+    // image-display.js 内の loadCharacterData 関数の冒頭を以下のように置き換え
     async function loadCharacterData(forceRefresh = false, expectedGen = _idpSwitchGen) {
         const charName = getCharacterNameFromDOM();
+        // ★ 追加: char オブジェクトを正しく取得
+        const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+        const char = ctx?.characters?.[ctx?.characterId];
+    
         if (!charName) {
             if (currentImageMap === defaultImageMap) {
                 currentImageMap = await detectImageMapExtensions(defaultImageMap);
@@ -2204,24 +2208,31 @@ async function showImageByEntryKey(entryKey, options = {}) {
             }
             return;
         }
-        if (!forceRefresh && currentCharacter === charName && currentImageMap !== defaultImageMap) return;
+        
+        // ★ キャラ切替判定（currentCharacter 更新前）
         const characterChanged = (currentCharacter !== charName);
         currentCharacter = charName;
+        
+        // ★ キャラ切替時のみバッグ状態を復元
         if (characterChanged) {
             _loadBagStateFromChar();
         }
+        
         if (!forceRefresh && imageMapCache.has(charName)) {
             currentImageMap = imageMapCache.get(charName);
             invalidateAllCaches(); preloadCharacterImages(currentImageMap); safeUpdateImage();
             return;
         }
+        
         let loadedMap = null;
+        // ── ① 一次情報源: ctx.characters[characterId] → ctx.character の順 ──
         try {
-            const context = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const charFromList = context?.characters?.[context?.characterId];
+            // 1a. ctx.characters[characterId] を最優先
+            const charFromList = ctx?.characters?.[ctx?.characterId];
             let ext = charFromList?.data?.extensions?.image_display_extension;
+            // 1b. ctx.character 経由（フォールバック）
             if (!ext || typeof ext !== 'object' || Object.keys(ext).length === 0) {
-                ext = context?.character?.data?.extensions?.image_display_extension;
+                ext = ctx?.character?.data?.extensions?.image_display_extension;
             }
             if (ext && typeof ext === 'object' && Object.keys(ext).length > 0) {
                 loadedMap = ext;
@@ -2229,15 +2240,15 @@ async function showImageByEntryKey(entryKey, options = {}) {
             }
         } catch (e) { /* ignore */ }
         
+        // ── ② 移行フォールバック: _ext.json（character.data が空の時のみ）──
         if (!loadedMap) {
             let hasExtKeyInCharData = false;
             try {
-                const context = SillyTavern.getContext();
-                const char = context?.characters?.[context?.characterId];
                 if (char?.name === charName) {
                     hasExtKeyInCharData = char?.data?.extensions?.image_display_extension !== undefined;
                 }
             } catch (e) { /* ignore */ }
+            
             if (!hasExtKeyInCharData) {
                 try {
                     const resp = await fetch(`user/images/${charName}/${charName}_ext.json`);
@@ -2265,11 +2276,12 @@ async function showImageByEntryKey(entryKey, options = {}) {
                 } catch (e) { /* ignore */ }
             }
         }
-
+        
         if (loadedMap) {
-            // ★ 追加: 読み込み直後に強制クリーニング
+            // ★ 追加: 読み込み直後に強制クリーニング (char が正しく定義されているためエラーにならない)
             const worldName = char?.data?.extensions?.world || char?.data?.world || '';
             let validKeywords = new Set(['default', 'thumbnail']);
+            
             if (worldName && window.LorebookExpansion?.loadWorldInfoEntriesByName) {
                 try {
                     const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
@@ -2327,6 +2339,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
             currentImageMap = await detectImageMapExtensions(defaultImageMap);
             if (!isIdpContextValid(charName, expectedGen)) return;
         }
+        
         invalidateAllCaches();
         preloadCharacterImages(currentImageMap);
         safeUpdateImage();
