@@ -1253,7 +1253,6 @@
         }, 300);
     }
 
-    // image-display.js 内の _loadBagStateFromChar 関数を以下のように置き換え
     function _loadBagStateFromChar() {
         _bagState.clear();
         try {
@@ -1266,7 +1265,7 @@
                 return;
             }
             
-            // ★ 追加: 有効なキーワードのセットを構築
+            // ★ 有効なキーワードのセットを構築
             const validKeywords = new Set(['__default__']);
             const imageMap = char?.data?.extensions?.image_display_extension;
             if (imageMap && typeof imageMap === 'object') {
@@ -1285,7 +1284,7 @@
                 if (typeof data.signature !== 'string') continue;
                 if (!data.flags || typeof data.flags !== 'object') continue;
                 
-                // ★ 追加: 有効なキーワードでないキーはスキップ
+                // ★ 有効なキーワードでないキーはスキップ
                 if (!validKeywords.has(key)) {
                     console.log(`[ImageDisplay] 🧹 _loadBagStateFromChar: 無効なバッグキーをスキップ: "${key}"`);
                     removed++;
@@ -1300,7 +1299,7 @@
                 cleanedSerialized[key] = data;
             }
             
-            // ★ 追加: 無効なキーを除外したデータを永続化
+            // ★ 無効なキーを除外したデータを即座に永続化
             if (removed > 0) {
                 console.log(`[ImageDisplay] 🧹 起動時バッグ状態クリーニング: ${removed} 件の無効キーを除外`);
                 try {
@@ -2266,60 +2265,55 @@ async function showImageByEntryKey(entryKey, options = {}) {
                 } catch (e) { /* ignore */ }
             }
         }
-        
+
         if (loadedMap) {
-            // ★ 追加: ロアブックエントリと照合して無効なキーを除外
-            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const char = ctx?.characters?.[ctx?.characterId];
-            if (char) {
-                const worldName = char?.data?.extensions?.world || char?.data?.world || '';
-                if (worldName && window.LorebookExpansion?.loadWorldInfoEntriesByName) {
-                    try {
-                        const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
-                        if (entries && typeof entries === 'object') {
-                            const validKeywords = new Set(['default', 'thumbnail']);
-                            for (const entry of Object.values(entries)) {
-                                if (!entry) continue;
-                                const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                                if (comment) validKeywords.add(comment);
-                                const keys = Array.isArray(entry.keys) ? entry.keys : 
-                                            Array.isArray(entry.key) ? entry.key : [];
-                                for (const k of keys) {
-                                    const trimmed = String(k || '').trim();
-                                    if (trimmed) validKeywords.add(trimmed);
-                                }
-                            }
-                            
-                            const cleanedMap = {};
-                            let removed = 0;
-                            for (const [key, val] of Object.entries(loadedMap)) {
-                                if (validKeywords.has(key)) {
-                                    cleanedMap[key] = val;
-                                } else {
-                                    console.log(`[ImageDisplay] 🧹 loadCharacterData: 無効なキーワードを除外: "${key}"`);
-                                    removed++;
-                                }
-                            }
-                            
-                            if (removed > 0) {
-                                console.log(`[ImageDisplay] 🧹 imageMap クリーニング: ${removed} 件の無効キーを除外`);
-                                loadedMap = cleanedMap;
-                                // 永続化データも更新
-                                try {
-                                    if (!char.data) char.data = {};
-                                    if (!char.data.extensions) char.data.extensions = {};
-                                    char.data.extensions.image_display_extension = cleanedMap;
-                                    if (window.CharStore?.saveCharacterExtension) {
-                                        window.CharStore.saveCharacterExtension('image_display_extension', cleanedMap, { immediate: true });
-                                    }
-                                } catch (e) {
-                                    console.warn('[ImageDisplay] imageMap 永続化エラー:', e);
-                                }
+            // ★ 追加: 読み込み直後に強制クリーニング
+            const worldName = char?.data?.extensions?.world || char?.data?.world || '';
+            let validKeywords = new Set(['default', 'thumbnail']);
+            if (worldName && window.LorebookExpansion?.loadWorldInfoEntriesByName) {
+                try {
+                    const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+                    if (entries && typeof entries === 'object') {
+                        for (const entry of Object.values(entries)) {
+                            if (!entry) continue;
+                            const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
+                            if (comment) validKeywords.add(comment);
+                            const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
+                            for (const k of keys) {
+                                const trimmed = String(k || '').trim();
+                                if (trimmed) validKeywords.add(trimmed);
                             }
                         }
-                    } catch (e) {
-                        console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
                     }
+                } catch (e) {
+                    console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
+                }
+            }
+            
+            const cleanedMap = {};
+            let removed = 0;
+            for (const [key, val] of Object.entries(loadedMap)) {
+                if (validKeywords.has(key)) {
+                    cleanedMap[key] = val;
+                } else {
+                    console.log(`[ImageDisplay] 🧹 loadCharacterData: 無効なキーワードを除外: "${key}"`);
+                    removed++;
+                }
+            }
+            
+            if (removed > 0) {
+                console.log(`[ImageDisplay] 🧹 imageMap クリーニング: ${removed} 件の無効キーを除外`);
+                loadedMap = cleanedMap;
+                // 永続化データも即座に更新
+                try {
+                    if (!char.data) char.data = {};
+                    if (!char.data.extensions) char.data.extensions = {};
+                    char.data.extensions.image_display_extension = cleanedMap;
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension('image_display_extension', cleanedMap, { immediate: true });
+                    }
+                } catch (e) {
+                    console.warn('[ImageDisplay] imageMap 永続化エラー:', e);
                 }
             }
             
