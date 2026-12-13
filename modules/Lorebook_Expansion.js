@@ -524,81 +524,82 @@ function migrateCharacterLexDataToWorldStore() {
     }
 }
 
-// ============================================================
-// ★ 現在のキャラクターの character.data → per-world store 追加マージ
-//   - JSON インポート後に呼ばれる。既存の per-world store に
-//     データがある場合は上書きしない（additive）。
-//   - これにより、JSON に保存された RPGモード / 選択肢モード が
-//     per-world store に復元される。
-//   - migrateCharacterLexDataToWorldStore と異なり、フラグで
-//     1回限りに制限せず、キャラロード毎に実行される。
-// ============================================================
-function migrateCurrentCharacterToWorldStore() {
-    try {
-        const ctx = getContext();
-        const char = ctx?.characters?.[ctx?.characterId];
-        if (!char) return;
-
-        const charLex = char?.data?.extensions?.lorebook_expansion;
-        if (!charLex || typeof charLex !== 'object') return;
-
-        const charName = typeof char.name === 'string' ? char.name : '';
-        const assocWorld =
-            (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
-            (typeof char.data?.world === 'string' && char.data.world) ||
-            '';
-        const ownWorld = assocWorld || charName;
-
-        const store = getLexStore();
-        let migrated = 0;
-        let skipped = 0;
-
-        for (const [key, value] of Object.entries(charLex)) {
-            if (!value || typeof value !== 'object') continue;
-
-            let worldName, charKey;
-            if (key.includes(STORAGE_KEY_SEPARATOR)) {
-                const idx = key.indexOf(STORAGE_KEY_SEPARATOR);
-                worldName = key.slice(0, idx);
-                charKey = key.slice(idx + 1);
-            } else {
-                if (!ownWorld) continue;
-                worldName = ownWorld;
-                charKey = key;
+    // ============================================================
+    // ★ 現在のキャラクターの character.data → per-world store 追加マージ
+    //   - JSON インポート後に呼ばれる。既存の per-world store に
+    //     データがある場合は上書きしない（additive）。
+    //   - これにより、JSON に保存された RPGモード / 選択肢モード が
+    //     per-world store に復元される。
+    //   - migrateCharacterLexDataToWorldStore と異なり、フラグで
+    //     1回限りに制限せず、キャラロード毎に実行される。
+    // ============================================================
+    // Lorebook_Expansion.js 内の migrateCurrentCharacterToWorldStore 関数の冒頭を以下のように修正
+    
+    function migrateCurrentCharacterToWorldStore() {
+        try {
+            const ctx = getContext();
+            const char = ctx?.characters?.[ctx?.characterId];
+            if (!char) return;
+            
+            const charName = typeof char.name === 'string' ? char.name : '';
+            const assocWorld =
+                (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
+                (typeof char.data?.world === 'string' && char.data.world) ||
+                '';
+            const ownWorld = assocWorld || charName;
+            
+            // ★ 追加: 移行前に per-world store と char.data の孤立データをクリーニング
+            if (ownWorld && typeof window.LorebookExpansion?.cleanupOrphanedLexData === 'function') {
+                // 非同期だが、移行前にクリーンな状態にする
+                window.LorebookExpansion.cleanupOrphanedLexData(ownWorld).catch(() => {});
             }
-
-            if (!worldName || !charKey) continue;
-
-            if (!store[worldName] || typeof store[worldName] !== 'object') {
-                store[worldName] = {};
+            
+            const charLex = char?.data?.extensions?.lorebook_expansion;
+            if (!charLex || typeof charLex !== 'object') return;
+            
+            const store = getLexStore();
+            let migrated = 0;
+            let skipped = 0;
+            for (const [key, value] of Object.entries(charLex)) {
+                if (!value || typeof value !== 'object') continue;
+                let worldName, charKey;
+                if (key.includes(STORAGE_KEY_SEPARATOR)) {
+                    const idx = key.indexOf(STORAGE_KEY_SEPARATOR);
+                    worldName = key.slice(0, idx);
+                    charKey = key.slice(idx + 1);
+                } else {
+                    if (!ownWorld) continue;
+                    worldName = ownWorld;
+                    charKey = key;
+                }
+                if (!worldName || !charKey) continue;
+                if (!store[worldName] || typeof store[worldName] !== 'object') {
+                    store[worldName] = {};
+                }
+                // ★ additive: per-world store にデータが無い場合のみ追加
+                if (!store[worldName][charKey]) {
+                    store[worldName][charKey] = normalizeLexData(value);
+                    migrated++;
+                } else {
+                    skipped++;
+                }
             }
-
-            // ★ additive: per-world store にデータが無い場合のみ追加
-            if (!store[worldName][charKey]) {
-                store[worldName][charKey] = normalizeLexData(value);
-                migrated++;
-            } else {
-                skipped++;
+            if (migrated > 0) {
+                saveLexStore();
+                debugLog(
+                    `character.data → per-world store: ${migrated} 件移行 ` +
+                    `(char="${charName}", 既存優先で ${skipped} 件スキップ)`
+                );
             }
+            // ★ 重複キーをクリーンアップ
+            cleanupLexDuplicateKeys();
+            if (typeof saveSettingsDebounced === 'function') {
+                saveSettingsDebounced();
+            }
+        } catch (e) {
+            console.warn(LOG, 'migrateCurrentCharacterToWorldStore エラー:', e);
         }
-
-        if (migrated > 0) {
-            saveLexStore();
-            debugLog(
-                `character.data → per-world store: ${migrated} 件移行 ` +
-                `(char="${charName}", 既存優先で ${skipped} 件スキップ)`
-            );
-        }
-
-        // ★ 重複キーをクリーンアップ
-        cleanupLexDuplicateKeys();
-        if (typeof saveSettingsDebounced === 'function') {
-            saveSettingsDebounced();
-        }
-    } catch (e) {
-        console.warn(LOG, 'migrateCurrentCharacterToWorldStore エラー:', e);
     }
-}
 
 // ============================================================
 // ★ per-world store と char.data の重複キーをクリーンアップ
