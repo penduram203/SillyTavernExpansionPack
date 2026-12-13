@@ -1259,23 +1259,47 @@
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
             const char = ctx?.characters?.[ctx?.characterId];
             if (!char) return;
-
             const serialized = char?.data?.extensions?.[BAG_STATE_NS];
             if (!serialized || typeof serialized !== 'object') {
                 console.debug('[ImageDisplay] 保存済みバッグ状態なし');
                 return;
             }
-
+            
+            // ★ 追加: 有効なキーワードのセットを構築
+            const validKeywords = new Set(['__default__']);
+            const imageMap = char?.data?.extensions?.image_display_extension;
+            if (imageMap && typeof imageMap === 'object') {
+                for (const key of Object.keys(imageMap)) {
+                    if (key === 'default' || key === 'thumbnail') continue;
+                    validKeywords.add(`kw::${key}`);
+                    validKeywords.add(`ek::${key}`);
+                }
+            }
+            
+            let removed = 0;
             for (const [key, data] of Object.entries(serialized)) {
                 if (!data || typeof data !== 'object') continue;
                 if (typeof data.signature !== 'string') continue;
                 if (!data.flags || typeof data.flags !== 'object') continue;
+                
+                // ★ 追加: 有効なキーワードでないキーはスキップ
+                if (!validKeywords.has(key)) {
+                    console.log(`[ImageDisplay] 🧹 _loadBagStateFromChar: 無効なバッグキーをスキップ: "${key}"`);
+                    removed++;
+                    continue;
+                }
+                
                 const flags = new Map();
                 for (const [src, flag] of Object.entries(data.flags)) {
                     flags.set(src, flag ? 1 : 0);
                 }
                 _bagState.set(key, { signature: data.signature, flags });
             }
+            
+            if (removed > 0) {
+                console.log(`[ImageDisplay] 🧹 起動時バッグ状態クリーニング: ${removed} 件の無効キーを除外`);
+            }
+            
             console.debug(`[ImageDisplay] 📂 バッグ状態を復元: ${_bagState.size} キー`);
         } catch (e) {
             console.warn('[ImageDisplay] バッグ状態読み込みエラー:', e);
