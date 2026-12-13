@@ -2869,31 +2869,56 @@ setTimeout(forceCleanGhostDom, 2500);
         if (!charName) return false;
         const worldName = getCharacterWorldInfoName();
         if (!worldName) return false;
-
+        
         try {
             window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
         } catch (e) { /* ignore */ }
-
+        
         const entries = await loadWorldInfoEntries(worldName);
         if (!entries || typeof entries !== 'object') return false;
-
+        
         const list = Array.isArray(entries) ? entries : Object.values(entries);
         if (list.length === 0) return false;
-
+        
         const imageMap = getCurrentImageMapFromCharData(charName) || {};
+        
+        // ★ 追加: 有効なエントリに存在しない imageMap のキーを特定してクリーンアップ
+        const validKeywords = new Set();
+        for (const entry of list) {
+            const kw = getEntryKeyword(entry);
+            if (kw) validKeywords.add(kw);
+            const keys = getEntryKeys(entry);
+            keys.forEach(k => { if (k) validKeywords.add(String(k).trim()); });
+        }
+        
+        let imageMapChanged = false;
+        for (const key of Object.keys(imageMap)) {
+            if (key === 'default' || key === 'thumbnail') continue;
+            if (!validKeywords.has(key)) {
+                // 有効なキーワードでない残骸データを削除
+                delete imageMap[key];
+                imageMapChanged = true;
+                console.log(`[STJ Editor] 🧹 無効な残骸キーワードを imageMap から削除: "${key}"`);
+            }
+        }
+        
+        if (imageMapChanged) {
+            saveImageMapToCharData(charName, imageMap);
+        }
+        // ★ クリーンアップ追加ここまで
+    
         const orderedEntries = [...list].sort((a, b) => {
             const oa = Number(a?.order ?? a?.displayIndex ?? 0);
             const ob = Number(b?.order ?? b?.displayIndex ?? 0);
             return oa - ob;
         });
-
+        
         const container = document.getElementById('stj_keywords_container');
         if (!container) return false;
-
+        
         const existingCells = Array.from(container.querySelectorAll('.stj-keyword-item'));
         const cellByUid = new Map();
         const unusedCellsByKw = new Map();
-
         for (const cell of existingCells) {
             const u = getCellUid(cell);
             const k = getCellKeyword(cell).trim();
@@ -2904,20 +2929,18 @@ setTimeout(forceCleanGhostDom, 2500);
                 unusedCellsByKw.get(k).push(cell);
             }
         }
-
+        
         const usedCells = new Set();
         const usedMapKeys = new Set();
         let idx = 0;
-
         for (const entry of orderedEntries) {
             if (!entry) continue;
             const latestName = getEntryKeyword(entry);
             const uid = getEntryUid(entry);
             if (!latestName || isCommonRuleName(latestName)) continue;
-
+            
             const keys = getEntryKeys(entry).map(k => String(k).trim()).filter(Boolean);
             const candidates = [latestName, ...keys];
-
             let matchedKey = null;
             for (const cand of candidates) {
                 if (Object.prototype.hasOwnProperty.call(imageMap, cand) && !usedMapKeys.has(cand)) {
@@ -2926,13 +2949,13 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
             }
             if (matchedKey) usedMapKeys.add(matchedKey);
-
+            
             const files = matchedKey
                 ? (Array.isArray(imageMap[matchedKey]) ? imageMap[matchedKey] : [imageMap[matchedKey]])
                     .map(p => extractFileNameFromPath(p))
                     .filter(Boolean)
                 : [];
-
+                
             let cell = uid ? cellByUid.get(uid) : null;
             if (!cell) {
                 const pool = unusedCellsByKw.get(latestName) || [];
@@ -2941,7 +2964,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     if (!usedCells.has(candCell)) cell = candCell;
                 }
             }
-
+            
             if (cell) {
                 usedCells.add(cell);
                 setCellUid(cell, uid);
@@ -2954,14 +2977,15 @@ setTimeout(forceCleanGhostDom, 2500);
             }
             idx++;
         }
-
+        
         for (const cell of existingCells) {
             if (!usedCells.has(cell)) cell.remove();
         }
+        
         if (container.querySelectorAll('.stj-keyword-item').length === 0) {
             addKeywordRowWithData(container, 0, { uid: '', keyword: '', images: [] });
         }
-
+        
         runLiveTest();
         _stjScheduleTreeLayout();
         return true;
@@ -3558,31 +3582,43 @@ setTimeout(forceCleanGhostDom, 2500);
     function bindCellModalCommentEditor(modal, cell) {
         const textarea = ensureCellModalCommentHeaderEditor(modal);
         if (!textarea) return;
-    
-        const entryHostEl = modal.querySelector('#stj_cell_modal_entry_host');
-        const entryEl =
-            entryHostEl?.querySelector('.world_entry[uid]') ||
-            entryHostEl?._movedEntryEl ||
-            null;
-        const entryCommentVal = entryEl?.querySelector(
-            'input[name="comment"], textarea[name="comment"], .world_entry_comment input, .world_entry_comment textarea'
-        )?.value;
-    
-        const initialValue = (entryCommentVal ?? getCellKeyword(cell) ?? '').trim();
-        textarea.value = initialValue;
-    
-        if (textarea._stjCommentInputHandler) {
-            textarea.removeEventListener('input', textarea._stjCommentInputHandler);
-            textarea.removeEventListener('change', textarea._stjCommentInputHandler);
-        }
-    
-        const onEdit = () => {
+        
+        // 入力中のDOM表示のみを更新するハンドラ（保存処理は行わない）
+        const onInput = () => {
+            const rawValue = textarea.value;
+            if (cell) {
+                cell.dataset.keyword = rawValue;
+                cell.setAttribute('data-keyword', rawValue);
+                const labelTargets = cell.querySelectorAll(
+                    '.stj-cell-keyword, .stj-node-title, .stj-cell-title, [data-role="keyword"]'
+                );
+                if (labelTargets.length > 0) {
+                    labelTargets.forEach((el) => {
+                        if (el.children.length === 0) el.textContent = rawValue;
+                    });
+                } else if (cell.children.length === 0) {
+                    cell.textContent = rawValue;
+                }
+            }
+        };
+        
+        // 確定時（フォーカス外れやEnterなど）の同期・保存ハンドラ
+        const onCommit = () => {
             syncModalCommentToLorebookEntry(modal, cell, textarea.value);
         };
     
-        textarea._stjCommentInputHandler = onEdit;
-        textarea.addEventListener('input', onEdit);
-        textarea.addEventListener('change', onEdit);
+        // 既存のリスナーを解除
+        if (textarea._stjCommentInputHandler) {
+            textarea.removeEventListener('input', textarea._stjCommentInputHandler.onInput);
+            textarea.removeEventListener('change', textarea._stjCommentInputHandler.onCommit);
+            textarea.removeEventListener('blur', textarea._stjCommentInputHandler.onCommit);
+        }
+        
+        // 新しいリスナーを登録
+        textarea._stjCommentInputHandler = { onInput, onCommit };
+        textarea.addEventListener('input', onInput);
+        textarea.addEventListener('change', onCommit);
+        textarea.addEventListener('blur', onCommit);
     }
 
     function ensureCellModalInnerTextPoleStyle(modal) {
