@@ -62,6 +62,68 @@ function _updateBackup(char, namespace, payload) {
 }
 
 // ============================================================
+// ★ _backup から無効なキーワードを削除
+//   - forceCleanAllDataSourcesOnLoad から呼び出される
+//   - _backup に残っている古い残骸データを除去し、
+//     エクスポート時の復活を防止する
+// ============================================================
+function _cleanupBackupForChar(char, validKeywords) {
+    const key = _charKey(char);
+    if (!key || !_backup[key]) return 0;
+    
+    let removed = 0;
+    
+    // image_display_extension のクリーニング
+    if (_backup[key].image_display_extension && typeof _backup[key].image_display_extension === 'object') {
+        const ext = _backup[key].image_display_extension;
+        for (const k of Object.keys(ext)) {
+            if (k === 'default' || k === 'thumbnail') continue;
+            if (!validKeywords.has(k)) {
+                delete ext[k];
+                removed++;
+            }
+        }
+    }
+    
+    // image_display_bag_state のクリーニング
+    if (_backup[key].image_display_bag_state && typeof _backup[key].image_display_bag_state === 'object') {
+        const bag = _backup[key].image_display_bag_state;
+        for (const k of Object.keys(bag)) {
+            if (k === '__default__') continue;
+            const match = k.match(/^(?:kw|ek)::(.+)$/);
+            if (match) {
+                const kw = match[1];
+                if (!validKeywords.has(kw)) {
+                    delete bag[k];
+                    removed++;
+                }
+            }
+        }
+    }
+    
+    // lorebook_expansion のクリーニング
+    if (_backup[key].lorebook_expansion && typeof _backup[key].lorebook_expansion === 'object') {
+        const lex = _backup[key].lorebook_expansion;
+        for (const k of Object.keys(lex)) {
+            const sepIdx = k.indexOf('\x1f');
+            if (sepIdx > 0) {
+                const charKey = k.slice(sepIdx + 1);
+                if (!validKeywords.has(charKey)) {
+                    delete lex[k];
+                    removed++;
+                }
+            }
+        }
+    }
+    
+    if (removed > 0) {
+        console.log(`${LOG} 🧹 _backup から ${removed} 件の残骸を削除 (char=${key})`);
+    }
+    
+    return removed;
+}
+
+// ============================================================
 // ★ char.data.extensions から null / undefined を除去
 //    merge-attributes は null を「削除」ではなく「nullで上書き」
 //    として扱うため、STJ Editor の削除マーカー (null) が
@@ -903,6 +965,7 @@ window.CharStore = {
     saveCharacterExtension,
     flushCharacterExtension,
     flushAll,
+    cleanupBackupForChar: _cleanupBackupForChar,  // ★ この行を追加
     // ★ Shift+export_button と同一 JSON の取得／自動出力
     buildExportJson: () => _buildJsonExport()?.jsonStr ?? null,
     exportCurrentCharacterJsonToFiles,
