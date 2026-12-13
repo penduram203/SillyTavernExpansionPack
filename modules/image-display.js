@@ -2278,58 +2278,9 @@ async function showImageByEntryKey(entryKey, options = {}) {
         }
         
         if (loadedMap) {
-            // ★ 追加: 読み込み直後に強制クリーニング (char が正しく定義されているためエラーにならない)
-            const worldName = char?.data?.extensions?.world || char?.data?.world || '';
-            let validKeywords = new Set(['default', 'thumbnail']);
-            
-            if (worldName && window.LorebookExpansion?.loadWorldInfoEntriesByName) {
-                try {
-                    const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
-                    if (entries && typeof entries === 'object') {
-                        for (const entry of Object.values(entries)) {
-                            if (!entry) continue;
-                            const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                            if (comment) validKeywords.add(comment);
-                            const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
-                            for (const k of keys) {
-                                const trimmed = String(k || '').trim();
-                                if (trimmed) validKeywords.add(trimmed);
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
-                }
-            }
-
-            const cleanedMap = {};
-            let removed = 0;
-            for (const [key, val] of Object.entries(loadedMap)) {
-                if (validKeywords.has(key)) {
-                    cleanedMap[key] = val;
-                } else {
-                    console.log(`[ImageDisplay] 🧹 loadCharacterData: 無効なキーワードを除外 (null設定): "${key}"`);
-                    cleanedMap[key] = null; // ★ delete ではなく null を設定
-                    removed++;
-                }
-            }
-            
-            if (removed > 0) {
-                console.log(`[ImageDisplay] 🧹 imageMap クリーニング: ${removed} 件の無効キーを除外`);
-                // 永続化データも即座に更新（null を含むオブジェクトを渡す）
-                try {
-                    if (!char.data) char.data = {};
-                    if (!char.data.extensions) char.data.extensions = {};
-                    char.data.extensions.image_display_extension = cleanedMap;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        window.CharStore.saveCharacterExtension('image_display_extension', cleanedMap, { immediate: true });
-                    }
-                } catch (e) {
-                    console.warn('[ImageDisplay] imageMap 永続化エラー:', e);
-                }
-            }
-            
+            // ★ 別キャラの画像エントリを先に除外する
             const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
+            // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
             const normalizedMap = normalizeImageMapPaths(preCleanedMap, charName);
             const detectedMap = await detectImageMapExtensions(normalizedMap);
             if (!isIdpContextValid(charName, expectedGen)) return;
