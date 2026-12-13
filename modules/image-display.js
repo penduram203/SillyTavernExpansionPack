@@ -2214,6 +2214,17 @@ async function showImageByEntryKey(entryKey, options = {}) {
             } catch (e) { /* ignore */ }
         }
         if (loadedMap) {
+            // ★ 追加: stj_editor.js で削除されたキーを参照して、読み込みデータから即座に除外
+            //    これにより、getEntryKeys などの複雑な照合を行わずとも安全に残骸を排除できる
+            if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
+                for (const key of _explicitlyDeletedKeys) {
+                    if (key in loadedMap) {
+                        delete loadedMap[key];
+                        console.log(`[ImageDisplay] 🧹 読み込み時に削除済みキーを除外: "${key}"`);
+                    }
+                }
+            }
+            
             // ★ 別キャラの画像エントリを先に除外する
             const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
             // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
@@ -2222,9 +2233,6 @@ async function showImageByEntryKey(entryKey, options = {}) {
             if (!isIdpContextValid(charName, expectedGen)) return;
             currentImageMap = detectedMap;
             setBoundedMap(imageMapCache, charName, detectedMap, MAX_IMAGE_MAP_CACHE);
-            
-            // ★ 追加: currentImageMap と同期して、_bagState からも無効なキーを削除
-            cleanBagStateAgainstImageMap();
         } else {
             currentImageMap = await detectImageMapExtensions(defaultImageMap);
             if (!isIdpContextValid(charName, expectedGen)) return;
