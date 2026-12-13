@@ -9818,33 +9818,57 @@ if (addBtn) {
                     ? ctx.getRequestHeaders() 
                     : { 'Content-Type': 'application/json' };
                 
-                // char.data.extensions から null/undefined を除去
+                // ★ char.data.extensions をクリーンな状態で再構築
                 if (char.data.extensions) {
+                    const cleanExtensions = {};
                     for (const [ns, ext] of Object.entries(char.data.extensions)) {
-                        if (ext && typeof ext === 'object') {
+                        if (ext && typeof ext === 'object' && !Array.isArray(ext)) {
+                            const cleanExt = {};
                             for (const [k, v] of Object.entries(ext)) {
-                                if (v === null || v === undefined) {
-                                    delete ext[k];
+                                if (v !== null && v !== undefined) {
+                                    cleanExt[k] = v;
                                 }
                             }
+                            cleanExtensions[ns] = cleanExt;
+                        } else {
+                            cleanExtensions[ns] = ext;
                         }
                     }
+                    char.data.extensions = cleanExtensions;
                 }
+                
+                // ★ char オブジェクト全体をクリーンな状態でコピー
+                const cleanChar = JSON.parse(JSON.stringify(char));
+                
+                // ★ エクスポートに不要なメタデータを削除
+                delete cleanChar.json_data;
+                delete cleanChar.chat;
+                delete cleanChar.chat_size;
+                delete cleanChar.date_last_chat;
+                delete cleanChar.data_size;
+                delete cleanChar.date_added;
                 
                 // ★ /api/characters/edit を直接呼び出し
                 const resp = await fetch('/api/characters/edit', {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify(char),
+                    body: JSON.stringify(cleanChar),
                 });
                 
                 if (resp.ok) {
                     console.log(`[STJ Editor] ✅ /api/characters/edit で extensions を上書き保存完了`);
+                    // ★ STのメモリ上の char も更新
+                    if (ctx?.characters?.[ctx?.characterId]) {
+                        ctx.characters[ctx.characterId] = cleanChar;
+                    }
+                    if (ctx?.character) {
+                        ctx.character = cleanChar;
+                    }
                     // ★ キャラクターリストも更新
-                    if (typeof ctx?.saveCharacterDebounced === 'function') {
-                        ctx.saveCharacterDebounced();
-                    } else if (typeof window.saveCharacterDebounced === 'function') {
+                    if (typeof window.saveCharacterDebounced === 'function') {
                         window.saveCharacterDebounced();
+                    } else if (typeof ctx?.saveCharacterDebounced === 'function') {
+                        ctx.saveCharacterDebounced();
                     }
                 } else {
                     console.warn(`[STJ Editor] ⚠️ /api/characters/edit 失敗: HTTP ${resp.status}`);
