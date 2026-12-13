@@ -9736,7 +9736,7 @@ if (addBtn) {
         } catch (e) {
             console.warn('[STJ Editor] _backup クリーニングエラー:', e);
         }
-        
+
         // 1. image_display_extension のクリーニング
         try {
             const ext = char.data?.extensions?.image_display_extension;
@@ -9751,12 +9751,13 @@ if (addBtn) {
                         : validKeywords.has(trimmedKey);
                     
                     if (!hasValidPart) {
-                        console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除 (null設定): "${key}"`);
-                        ext[key] = null; // ★ delete ではなく null を設定してサーバーに削除指令を送る
+                        console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
+                        delete ext[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
                 }
                 if (changed) {
+                    // ★ クリーンなオブジェクトを渡す
                     if (window.CharStore?.saveCharacterExtension) {
                         await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
                     }
@@ -9775,19 +9776,20 @@ if (addBtn) {
                     if (key === '__default__') continue;
                     const match = key.match(/^(?:kw|ek)::(.+)$/);
                     if (!match) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除 (null設定): "${key}"`);
-                        bagState[key] = null; // ★ null を設定
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
+                        delete bagState[key]; // ★ null ではなく delete を使用
                         changed = true;
                         continue;
                     }
                     const kw = match[1];
                     if (!validKeywords.has(kw)) {
-                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除 (null設定): "${key}"`);
-                        bagState[key] = null; // ★ null を設定
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
+                        delete bagState[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
                 }
                 if (changed) {
+                    // ★ クリーンなオブジェクトを渡す
                     if (window.CharStore?.saveCharacterExtension) {
                         await window.CharStore.saveCharacterExtension('image_display_bag_state', bagState, { immediate: true });
                     }
