@@ -10234,6 +10234,9 @@ if (addBtn) {
                 return await _forceSyncSTCacheWithServer(targetWorld);
             },
             forceCleanAllDataSourcesOnLoad: forceCleanAllDataSourcesOnLoad,
+            getExplicitlyDeletedKeys: function() {
+                return typeof _explicitlyDeletedKeys !== 'undefined' ? _explicitlyDeletedKeys : new Set();
+            },
             // ★ 追加: 削除済み UID の記録ヘルパー
             recordDeletedEntry: function (worldName, uid, comment = '') {
                 if (typeof stjRecordDeletedEntry === 'function') {
