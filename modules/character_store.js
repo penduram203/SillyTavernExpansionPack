@@ -105,19 +105,32 @@ function _stripNullsFromExtensions(char) {
 //   - per-world store が権威ソースなので、char.data の内容を
 //     上書きする。
 // ============================================================
-function _syncLorebookExpansionFromWorldStore(char) {
+async function _syncLorebookExpansionFromWorldStore(char) {
     if (!char) return;
     
     // ★ エクスポート前に重複キーをクリーンアップ
     try {
         window.LorebookExpansion?.cleanupLexDuplicateKeys?.();
     } catch (e) { /* ignore */ }
-    
+
+    // ★ エクスポート前に孤立したデータをクリーンアップ (非同期)
+    try {
+        const assocWorld =
+            (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
+            (typeof char.data?.world === 'string' && char.data.world) ||
+            '';
+        const ownWorld = assocWorld || (typeof char.name === 'string' ? char.name : '');
+        if (ownWorld && window.LorebookExpansion?.cleanupOrphanedLexData) {
+            await window.LorebookExpansion.cleanupOrphanedLexData(ownWorld);
+        }
+    } catch (e) {
+        console.warn('[CharStore] cleanupOrphanedLexData failed:', e);
+    }
+
     try {
         const ctx = _getCtx();
         const store = ctx?.extensionSettings?.lorebook_expansion?.data;
         if (!store || typeof store !== 'object') return;
-
         const charName = char.name || '';
         const assocWorld =
             (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
@@ -125,17 +138,14 @@ function _syncLorebookExpansionFromWorldStore(char) {
             '';
         const ownWorld = assocWorld || charName;
         if (!ownWorld) return;
-
         const worldData = store[ownWorld];
         if (!worldData || typeof worldData !== 'object') return;
-
         if (!char.data) char.data = {};
         if (!char.data.extensions) char.data.extensions = {};
         if (!char.data.extensions.lorebook_expansion ||
             typeof char.data.extensions.lorebook_expansion !== 'object') {
             char.data.extensions.lorebook_expansion = {};
         }
-
         const target = char.data.extensions.lorebook_expansion;
         let merged = 0;
         for (const [charKey, value] of Object.entries(worldData)) {
@@ -144,7 +154,6 @@ function _syncLorebookExpansionFromWorldStore(char) {
             target[storageKey] = JSON.parse(JSON.stringify(value));
             merged++;
         }
-
         if (merged > 0) {
             _updateBackup(char, 'lorebook_expansion', target);
             console.debug(`[CharStore] lorebook_expansion: ${merged}件を per-world store からマージ`);
