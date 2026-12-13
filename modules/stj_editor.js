@@ -9697,7 +9697,7 @@ if (addBtn) {
         console.log(`[STJ Editor] 🧹 起動時/切替時 全データソースクリーニング開始: ${charName}`);
         
         const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId];
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
         if (!char || char.name !== charName) {
             return { ok: false, reason: 'char_mismatch' };
         }
@@ -9726,6 +9726,16 @@ if (addBtn) {
         }
         
         let totalRemoved = 0;
+        
+        // ★ 追加: _backup もクリーニング（エクスポート時の復活を防止）
+        try {
+            if (typeof window.CharStore?.cleanupBackupForChar === 'function') {
+                const backupRemoved = window.CharStore.cleanupBackupForChar(char, validKeywords);
+                totalRemoved += backupRemoved;
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] _backup クリーニングエラー:', e);
+        }
         
         // 1. image_display_extension のクリーニング
         try {
@@ -9763,10 +9773,39 @@ if (addBtn) {
             console.warn('[STJ Editor] image_display_extension クリーニングエラー:', e);
         }
         
-        // 2. image_display_bag_state のクリーニング（独立関数を使用）
+        // 2. image_display_bag_state のクリーニング
         try {
-            const bagRemoved = await cleanBagStateAgainstImageMapAndLorebook(charName, validKeywords);
-            totalRemoved += bagRemoved;
+            const bagState = char.data?.extensions?.image_display_bag_state;
+            if (bagState && typeof bagState === 'object') {
+                const cleaned = {};
+                let removed = 0;
+                for (const [key, state] of Object.entries(bagState)) {
+                    if (key === '__default__') {
+                        cleaned[key] = state;
+                        continue;
+                    }
+                    const match = key.match(/^(?:kw|ek)::(.+)$/);
+                    if (!match) {
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から無効キー削除: "${key}"`);
+                        removed++;
+                        continue;
+                    }
+                    const kw = match[1];
+                    if (!validKeywords.has(kw)) {
+                        console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
+                        removed++;
+                        continue;
+                    }
+                    cleaned[key] = state;
+                }
+                if (removed > 0) {
+                    char.data.extensions.image_display_bag_state = cleaned;
+                    if (window.CharStore?.saveCharacterExtension) {
+                        await window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
+                    }
+                    totalRemoved += removed;
+                }
+            }
         } catch (e) {
             console.warn('[STJ Editor] image_display_bag_state クリーニングエラー:', e);
         }
