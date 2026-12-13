@@ -1961,100 +1961,30 @@ async function showImageByEntryKey(entryKey, options = {}) {
     }
 
     // ============================================================
-    // ★ ロアブックエントリと照合して imageMap から残骸を除去
-    //   - マイグレーションフラグを無視して常に実行
-    //   - 起動時・キャラ切替時に呼び出される
-    //   - image_display_extension に残っている不要なキーワードを完全除去
-    // ============================================================
-    async function cleanImageMapAgainstLorebook(imageMap, charName) {
-        if (!imageMap || typeof imageMap !== 'object' || !charName) return imageMap;
-        
-        // ロアブックエントリから有効なキーワードを取得
-        let validKeywords = new Set(['default', 'thumbnail']);
-        try {
-            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const char = ctx?.characters?.[ctx?.characterId];
-            const worldName = char?.data?.extensions?.world || char?.data?.world || '';
-            
-            if (worldName) {
-                // LorebookExpansion の API を使用
-                if (window.LorebookExpansion?.loadWorldInfoEntriesByName) {
-                    const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
-                    if (entries && typeof entries === 'object') {
-                        for (const entry of Object.values(entries)) {
-                            if (!entry) continue;
-                            const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                            if (comment) validKeywords.add(comment);
-                            const keys = Array.isArray(entry.keys) ? entry.keys : 
-                                        Array.isArray(entry.key) ? entry.key : [];
-                            for (const k of keys) {
-                                const trimmed = String(k || '').trim();
-                                if (trimmed) validKeywords.add(trimmed);
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (e) {
-            console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
-        }
-        
-        const cleaned = {};
-        let removed = 0;
-        
-        for (const [key, val] of Object.entries(imageMap)) {
-            if (key === 'default' || key === 'thumbnail') {
-                cleaned[key] = val;
-                continue;
-            }
-            
-            const trimmedKey = String(key).trim();
-            const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
-            const hasValidPart = parts.length > 0 
-                ? parts.some(p => validKeywords.has(p))
-                : validKeywords.has(trimmedKey);
-            
-            if (!hasValidPart) {
-                console.log(`[ImageDisplay] 🧹 ロアブック照合: 無効なキーワードを削除: "${key}"`);
-                removed++;
-                continue;
-            }
-            
-            cleaned[key] = val;
-        }
-        
-        if (removed > 0) {
-            console.log(`[ImageDisplay] ✅ ロアブック照合クリーンアップ完了: ${removed} 件削除`);
-            try {
-                if (window.CharStore?.saveCharacterExtension) {
-                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
-                }
-            } catch (e) { /* ignore */ }
-        }
-        
-        return cleaned;
-    }    
-
-    // ============================================================
     // ★ currentImageMap と照合して _bagState から無効なキーを削除
     //   - imageMap から削除されたキーは、バッグ状態からも即座に削除する。
-    //   - これにより、_getBagState による再生成・保存を防ぐ。
+    //   - currentImageMap が未定義の場合は誤動作を防ぐためスキップする。
     // ============================================================
     function cleanBagStateAgainstImageMap() {
+        // ★ 安全ガード: currentImageMap が未定義の場合は処理をスキップ
+        if (!currentImageMap || typeof currentImageMap !== 'object') return;
+        
         let changed = false;
         for (const key of _bagState.keys()) {
             if (key === '__default__') continue;
+            
             const match = key.match(/^(?:kw|ek)::(.+)$/);
             if (match) {
                 const kw = match[1];
                 // currentImageMap に kw が存在するかチェック
-                if (!currentImageMap || !(kw in currentImageMap)) {
+                if (!(kw in currentImageMap)) {
                     _bagState.delete(key);
                     changed = true;
                     console.log(`[ImageDisplay] 🧹 バッグ状態から無効キーを削除: "${key}"`);
                 }
             }
         }
+        
         if (changed) {
             _scheduleBagStateSave();
         }
@@ -2284,10 +2214,8 @@ async function showImageByEntryKey(entryKey, options = {}) {
             } catch (e) { /* ignore */ }
         }
         if (loadedMap) {
-            // ★ 追加: ロアブックエントリと照合して残骸を除去（image-display.js 側での復活防止）
-            const lorebookCleanedMap = await cleanImageMapAgainstLorebook(loadedMap, charName);
             // ★ 別キャラの画像エントリを先に除外する
-            const preCleanedMap = cleanForeignImageEntries(lorebookCleanedMap, charName);
+            const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
             // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
             const normalizedMap = normalizeImageMapPaths(preCleanedMap, charName);
             const detectedMap = await detectImageMapExtensions(normalizedMap);
