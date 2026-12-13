@@ -2632,6 +2632,101 @@ jQuery(async () => {
 });
 
 // ============================================================
+// ★ 現在のロアブックエントリに存在しない孤立した (orphaned) LEX データを削除
+//   - エントリ名が変更された場合、古い charKey のデータが残るのを防ぐ
+//   - エクスポート時に呼び出され、JSONに残骸が含まれるのを防止する
+// ============================================================
+async function cleanupOrphanedLexData(worldName) {
+    if (!worldName) return;
+    
+    // 1. 現在の有効なエントリの charKey リストを取得
+    const entries = await loadWorldInfoEntriesByName(worldName);
+    if (!entries || typeof entries !== 'object') return;
+    
+    const validCharKeys = new Set();
+    for (const entry of Object.values(entries)) {
+        if (!entry) continue;
+        const charKey = getCharKey(entry, entry.uid);
+        if (charKey) {
+            validCharKeys.add(charKey);
+            // 正規化されたキーも有効とみなす
+            validCharKeys.add(normalizeEntryComment(charKey));
+        }
+    }
+
+    let removedStore = 0;
+    // 2. per-world store のクリーンアップ
+    const store = getWorldLexStore(worldName);
+    for (const charKey of Object.keys(store)) {
+        if (!validCharKeys.has(charKey)) {
+            delete store[charKey];
+            removedStore++;
+        }
+    }
+    if (removedStore > 0) {
+        saveLexStore();
+        console.log(`${LOG} 🧹 per-world store から孤立した LEX データを ${removedStore} 件削除 (world="${worldName}")`);
+    }
+
+    // 3. character.data のミラーのクリーンアップ
+    try {
+        const ctx = getContext();
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (!char) return;
+        
+        const charLex = char?.data?.extensions?.lorebook_expansion;
+        if (!charLex || typeof charLex !== 'object') return;
+
+        const assocWorld =
+            (typeof char.data?.extensions?.world === 'string' && char.data.extensions.world) ||
+            (typeof char.data?.world === 'string' && char.data.world) ||
+            '';
+        const ownWorld = assocWorld || (typeof char.name === 'string' ? char.name : '');
+
+        const keysToDelete = [];
+        for (const key of Object.keys(charLex)) {
+            let targetCharKey = null;
+            if (key.includes(STORAGE_KEY_SEPARATOR)) {
+                const idx = key.indexOf(STORAGE_KEY_SEPARATOR);
+                const w = key.slice(0, idx);
+                const ck = key.slice(idx + 1);
+                if (w === worldName || w === ownWorld) {
+                    targetCharKey = ck;
+                }
+            } else {
+                // プレフィックスなしのキーは、ownWorld と一致する場合のみ対象
+                if (ownWorld === worldName) {
+                    targetCharKey = key;
+                }
+            }
+
+            if (targetCharKey && !validCharKeys.has(targetCharKey)) {
+                keysToDelete.push(key);
+            }
+        }
+
+        let removedChar = 0;
+        for (const key of keysToDelete) {
+            delete charLex[key];
+            removedChar++;
+        }
+
+        if (removedChar > 0) {
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension(
+                    MODULE_NAME,
+                    charLex,
+                    { immediate: true }
+                );
+            }
+            console.log(`${LOG} 🧹 character.data から孤立した LEX データを ${removedChar} 件削除 (world="${worldName}")`);
+        }
+    } catch (e) {
+        console.warn(LOG, 'cleanupOrphanedLexData (character.data) エラー:', e);
+    }
+}
+
+// ============================================================
 // 外部公開 API
 // ============================================================
 window.LorebookExpansion = {
@@ -2804,5 +2899,6 @@ window.LorebookExpansion = {
     clearWorldInfoEntriesCache,
     migrateCurrentCharacterToWorldStore,
     cleanupLexDuplicateKeys,
+    cleanupOrphanedLexData,
 };
 console.log(LOG, 'window.LorebookExpansion に API を公開しました');
