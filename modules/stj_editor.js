@@ -9811,12 +9811,48 @@ if (addBtn) {
         
         // 4. キャラクター本体の保存を確実に完了させる
         try {
-            if (typeof window.CharStore?.flushAll === 'function') {
-                await window.CharStore.flushAll();
-            } else if (typeof window.saveCharacterDebounced === 'function') {
-                window.saveCharacterDebounced();
+            const ctx = getSTContext();
+            const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+            if (char && char.name === charName && char.data) {
+                const headers = typeof ctx?.getRequestHeaders === 'function' 
+                    ? ctx.getRequestHeaders() 
+                    : { 'Content-Type': 'application/json' };
+                
+                // char.data.extensions から null/undefined を除去
+                if (char.data.extensions) {
+                    for (const [ns, ext] of Object.entries(char.data.extensions)) {
+                        if (ext && typeof ext === 'object') {
+                            for (const [k, v] of Object.entries(ext)) {
+                                if (v === null || v === undefined) {
+                                    delete ext[k];
+                                }
+                            }
+                        }
+                    }
+                }
+                
+                // ★ /api/characters/edit を直接呼び出し
+                const resp = await fetch('/api/characters/edit', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify(char),
+                });
+                
+                if (resp.ok) {
+                    console.log(`[STJ Editor] ✅ /api/characters/edit で extensions を上書き保存完了`);
+                    // ★ キャラクターリストも更新
+                    if (typeof ctx?.saveCharacterDebounced === 'function') {
+                        ctx.saveCharacterDebounced();
+                    } else if (typeof window.saveCharacterDebounced === 'function') {
+                        window.saveCharacterDebounced();
+                    }
+                } else {
+                    console.warn(`[STJ Editor] ⚠️ /api/characters/edit 失敗: HTTP ${resp.status}`);
+                }
             }
-        } catch (e) { /* ignore */ }
+        } catch (e) {
+            console.warn('[STJ Editor] /api/characters/edit 呼び出しエラー:', e);
+        }
         
         console.log(`[STJ Editor] ✅ 全データソースクリーニング完了: ${totalRemoved} 件削除`);
         return { ok: true, removed: totalRemoved };
