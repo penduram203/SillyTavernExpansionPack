@@ -5985,27 +5985,20 @@ setTimeout(forceCleanGhostDom, 2500);
         return imageMap;
     }
 
+    // loadExistingJSONData 関数を以下のように置き換え
     async function loadExistingJSONData(charName) {
         if (!charName) { console.warn('[STJ Editor] charName 空'); return false; }
-
         let imageMap = null;
         let hasCharData = false;
-
         try {
             const context = getSTContext();
-
             const charFromList = context?.characters?.[context?.characterId];
             let ext = charFromList?.data?.extensions?.image_display_extension;
-
             if (ext === undefined) {
                 ext = context?.character?.data?.extensions?.image_display_extension;
             }
-
-            // loadExistingJSONData 関数内の null値除去処理を以下のように置き換え
             if (ext !== undefined && typeof ext === 'object') {
                 hasCharData = true;
-                const filteredExt = {};
-                let nullRemoved = 0;
                 
                 // ★ 有効なキーワード集合を構築
                 const validKeywords = new Set(['default', 'thumbnail']);
@@ -6028,6 +6021,9 @@ setTimeout(forceCleanGhostDom, 2500);
                     }
                 } catch (e) { /* ignore */ }
                 
+                const filteredExt = {};
+                let nullRemoved = 0;
+                let orphanRemoved = 0;
                 for (const [k, v] of Object.entries(ext)) {
                     if (v === null || v === undefined) {
                         nullRemoved++;
@@ -6039,18 +6035,38 @@ setTimeout(forceCleanGhostDom, 2500);
                         if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                             _explicitlyDeletedKeys.add(k);
                         }
+                        orphanRemoved++;
                         continue;
                     }
                     filteredExt[k] = v;
                 }
                 
-                if (nullRemoved > 0 || Object.keys(filteredExt).length !== Object.keys(ext).length) {
-                    // ... char.data.extensions.image_display_extension を更新
+                if (nullRemoved > 0 || orphanRemoved > 0) {
+                    try {
+                        const context = getSTContext();
+                        const charFromList = context?.characters?.[context?.characterId];
+                        if (charFromList?.name === charName && charFromList?.data?.extensions) {
+                            charFromList.data.extensions.image_display_extension = filteredExt;
+                        }
+                        if (context?.character?.name === charName && context?.character?.data?.extensions) {
+                            context.character.data.extensions.image_display_extension = filteredExt;
+                        }
+                        window.CharStore?.saveCharacterExtension?.(
+                            'image_display_extension', filteredExt, { immediate: true }
+                        );
+                        // ★ キャラクター本体も即保存
+                        if (typeof window.saveCharacterDebounced === 'function') {
+                            window.saveCharacterDebounced();
+                        }
+                    } catch (e) {
+                        console.warn('[STJ Editor] クリーンアップ失敗:', e);
+                    }
+                }
+                if (Object.keys(filteredExt).length > 0) {
+                    imageMap = filteredExt;
                 }
             }
-
         } catch (e) { /* ignore */ }
-
         if (!imageMap && !hasCharData) {
             try {
                 const jsonPath = `user/images/${charName}/${charName}_ext.json`;
@@ -6098,15 +6114,12 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
             } catch (e) { /* ignore */ }
         }
-
         if (imageMap) {
             const cleanedMap = cleanForeignImageEntries(imageMap, charName);
             const existingMap = cleanedMap;
-
             populateFormFromImageMap(existingMap);
             try { saveData({ silent: true }); } catch (e) { /* ignore */ }
         }
-
         return hasCharData;
     }
 
@@ -7096,6 +7109,7 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
+    // buildImageMapFromForm 関数を以下のように置き換え
     function buildImageMapFromForm(charName, existingMap = null) {
         const imageMap = {};
         const toPaths = (names) => names.map(name => {
@@ -7124,7 +7138,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 ? []
                 : (paths.length === 1 ? paths[0] : paths);
         });
-        // ★ existingMap からの復元を厳格化：実際のロアブックエントリに存在するキーワードのみ許可
+        // ★ existingMap からの復元を厳格化
         if (existingMap && typeof existingMap === 'object') {
             const worldName = getCharacterWorldInfoName();
             let validKeywords = new Set(['default', 'thumbnail']);
@@ -7150,7 +7164,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 if (Array.isArray(val) && val.length === 0) continue;
                 if (typeof val === 'string' && val.trim() === '') continue;
                 
-                // ★ 追加: 実際のロアブックエントリに存在するキーワードのみ復元
+                // ★ 実際のロアブックエントリに存在するキーワードのみ復元
                 if (!validKeywords.has(key)) {
                     console.log(`[STJ Editor] 🚫 buildImageMapFromForm: ロアブックに存在しないキー "${key}" の復元を拒否`);
                     continue;
