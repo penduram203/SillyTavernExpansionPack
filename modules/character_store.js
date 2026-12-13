@@ -388,9 +388,22 @@ export async function flushAll() {
 // ★ Shift+export_button と同一の JSON を生成する共通関数
 //    手動ダウンロードと自動出力の両方がこれを使う
 // ============================================================
+// character_store.js 内の _buildJsonExport 関数の冒頭を以下のように置き換え
 function _buildJsonExport() {
     const char = _getCurrentChar();
     if (!char) return null;
+
+    // ★ エクスポート前に image_display_bag_state をクリーニング
+    try {
+        if (window.ImageDisplayExtension?.cleanBagState) {
+            window.ImageDisplayExtension.cleanBagState(
+                char.name,
+                char.data?.extensions?.image_display_extension
+            );
+        }
+    } catch (e) {
+        console.warn('[CharStore] cleanBagState 呼び出しエラー:', e);
+    }
 
     // ★ per-world store の内容を char.data にマージ
     _syncLorebookExpansionFromWorldStore(char);
@@ -625,9 +638,23 @@ export async function exportCurrentCharacterPngToFiles(options = {}) {
         return null;
     }
 
+    // character_store.js 内の patchPng 関数の冒頭を以下のように置き換え
     function patchPng(bytes) {
         const char = _getCurrentChar();
-
+        if (!char) return bytes;
+    
+        // ★ エクスポート前に image_display_bag_state をクリーニング
+        try {
+            if (window.ImageDisplayExtension?.cleanBagState) {
+                window.ImageDisplayExtension.cleanBagState(
+                    char.name,
+                    char.data?.extensions?.image_display_extension
+                );
+            }
+        } catch (e) {
+            console.warn('[CharStore] cleanBagState 呼び出しエラー:', e);
+        }
+    
         // ★ per-world store の内容を char.data にマージ
         _syncLorebookExpansionFromWorldStore(char);
 
