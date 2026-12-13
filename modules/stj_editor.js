@@ -6067,11 +6067,15 @@ setTimeout(forceCleanGhostDom, 2500);
             }
         } catch (e) { /* ignore */ }
         
-        // ... 以降の _ext.json フォールバック処理は既存のまま ...
         if (!imageMap && !hasCharData) {
-            // (既存の _ext.json 読み込み処理)
+            try {
+                window.CharStore?.saveCharacterExtension?.(
+                    'image_display_extension', {}, { immediate: true }
+                );
+                console.log(`[STJ Editor] 🚫 _ext.json フォールバック無効化: 空データを保存して復活を防止`);
+            } catch (e) { /* ignore */ }
         }
-        
+    
         if (imageMap) {
             const cleanedMap = cleanForeignImageEntries(imageMap, charName);
             const existingMap = cleanedMap;
