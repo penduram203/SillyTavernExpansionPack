@@ -2215,14 +2215,19 @@ async function showImageByEntryKey(entryKey, options = {}) {
         }
         if (loadedMap) {
             // ★ 追加: stj_editor.js で削除されたキーを参照して、読み込みデータから即座に除外
-            //    これにより、getEntryKeys などの複雑な照合を行わずとも安全に残骸を排除できる
-            if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
-                for (const key of _explicitlyDeletedKeys) {
-                    if (key in loadedMap) {
-                        delete loadedMap[key];
-                        console.log(`[ImageDisplay] 🧹 読み込み時に削除済みキーを除外: "${key}"`);
+            //    これにより、_getBagState が無効なキーで呼ばれるのを防ぐ
+            try {
+                const deletedKeys = window.STJEditor?.getExplicitlyDeletedKeys?.();
+                if (deletedKeys && deletedKeys.size > 0) {
+                    for (const key of deletedKeys) {
+                        if (key in loadedMap) {
+                            delete loadedMap[key];
+                            console.log(`[ImageDisplay] 🧹 読み込み時に削除済みキーを除外: "${key}"`);
+                        }
                     }
                 }
+            } catch (e) {
+                console.warn('[ImageDisplay] 削除済みキー除外エラー:', e);
             }
             
             // ★ 別キャラの画像エントリを先に除外する
