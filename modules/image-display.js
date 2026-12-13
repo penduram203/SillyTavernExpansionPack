@@ -2301,22 +2301,22 @@ async function showImageByEntryKey(entryKey, options = {}) {
                     console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
                 }
             }
-            
+
             const cleanedMap = {};
             let removed = 0;
             for (const [key, val] of Object.entries(loadedMap)) {
                 if (validKeywords.has(key)) {
                     cleanedMap[key] = val;
                 } else {
-                    console.log(`[ImageDisplay] 🧹 loadCharacterData: 無効なキーワードを除外: "${key}"`);
+                    console.log(`[ImageDisplay] 🧹 loadCharacterData: 無効なキーワードを除外 (null設定): "${key}"`);
+                    cleanedMap[key] = null; // ★ delete ではなく null を設定
                     removed++;
                 }
             }
             
             if (removed > 0) {
                 console.log(`[ImageDisplay] 🧹 imageMap クリーニング: ${removed} 件の無効キーを除外`);
-                loadedMap = cleanedMap;
-                // 永続化データも即座に更新
+                // 永続化データも即座に更新（null を含むオブジェクトを渡す）
                 try {
                     if (!char.data) char.data = {};
                     if (!char.data.extensions) char.data.extensions = {};
