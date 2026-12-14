@@ -5949,7 +5949,7 @@ setTimeout(forceCleanGhostDom, 2500);
         newItem.style.setProperty('display', 'none', 'important');
         
         newItem.innerHTML = `
-            <div class="stj-image-preview" id="stj_preview_${itemCount}" style="position: relative;">
+            <div class="stj-image-preview" id="stj_preview_${itemCount}" style="position: collapse;">
                 <div class="stj-preview-text">${_t('stj.preview.placeholder', 'プレビュー')}</div>
             </div>
             <div class="stj-keyword-display"></div>
