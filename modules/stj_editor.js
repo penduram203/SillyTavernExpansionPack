@@ -7576,6 +7576,38 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.zIndex = '26000';
         rpwModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
         
+        // ★ Manual Wildcard モーダルも開く
+        try {
+            window.RandomPromptWildcard?.openManualModal?.();
+        } catch (_) { /* ignore */ }
+        
+        const manualModal = document.getElementById('rpw-manual-modal');
+        if (manualModal) {
+            if (manualModal.parentElement !== document.body) {
+                document.body.appendChild(manualModal);
+            }
+            // rpwModal のサイズ・位置を取得して真下に配置
+            requestAnimationFrame(() => {
+                const rpwRect = rpwModal.getBoundingClientRect();
+                manualModal.dataset.stjExternalWindow = '1';
+                manualModal.classList.add('visible');
+                manualModal.style.setProperty('display', 'flex', 'important');
+                manualModal.style.position = 'fixed';
+                manualModal.style.top = `${rpwRect.bottom + 4}px`;
+                manualModal.style.left = `${rpwRect.left}px`;
+                manualModal.style.right = 'auto';
+                manualModal.style.bottom = 'auto';
+                manualModal.style.transform = 'none';
+                manualModal.style.width = `${rpwRect.width}px`;
+                manualModal.style.minWidth = `${rpwRect.width}px`;
+                manualModal.style.maxWidth = `${rpwRect.width}px`;
+                manualModal.style.height = `${rpwRect.height}px`;
+                manualModal.style.minHeight = `${rpwRect.height}px`;
+                manualModal.style.maxHeight = `${rpwRect.height}px`;
+                manualModal.style.zIndex = '26001';
+                manualModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
+            });
+        }
         // ★ 追加: タイトルを「（キャラクター名） Wildcard」に更新
         if (typeof updateWildcardPanelCharTitle === 'function') {
             updateWildcardPanelCharTitle(rpwModal, char.name);
@@ -7641,12 +7673,11 @@ setTimeout(forceCleanGhostDom, 2500);
             wcBtn.classList.add('is-open');
         }
     }
-    
+
     function closeWildcardExternalWindow() {
         const rpwModal = document.getElementById('rpw-modal');
         const wcBtn = document.getElementById('stj_cell_wildcard_btn');
         const inlineHost = document.getElementById('stj_cell_wildcard_inline_host');
-    
         if (wcBtn) {
             wcBtn.classList.remove('is-open');
         }
@@ -7655,7 +7686,6 @@ setTimeout(forceCleanGhostDom, 2500);
             inlineHost.style.display = 'none';
         }
         if (!rpwModal) return;
-    
         const textarea = rpwModal.querySelector('#rpw-textarea');
         if (textarea && textarea.dataset.stjUserEdited === '1') {
             const ctx = getSTContext();
@@ -7664,18 +7694,14 @@ setTimeout(forceCleanGhostDom, 2500);
             syncWildcardMemoryImmediate(char, textarea.value);
             saveWildcardFromTextarea(textarea, char);
         }
-    
         if (typeof resetWildcardTextareaHeight === 'function' && textarea) {
             resetWildcardTextareaHeight(textarea);
         }
-    
         delete rpwModal.dataset.stjDocked;
         delete rpwModal.dataset.stjExternalWindow;
-    
         if (rpwModal.parentElement !== document.body) {
             document.body.appendChild(rpwModal);
         }
-    
         rpwModal.classList.remove('visible');
         rpwModal.style.position = '';
         rpwModal.style.top = '';
@@ -7691,6 +7717,33 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.zIndex = '';
         rpwModal.style.boxShadow = '';
         rpwModal.style.setProperty('display', 'none', 'important');
+        
+        // ★ Manual Wildcard モーダルも閉じる
+        try {
+            window.RandomPromptWildcard?.closeManualModal?.();
+        } catch (_) { /* ignore */ }
+        const manualModal = document.getElementById('rpw-manual-modal');
+        if (manualModal) {
+            delete manualModal.dataset.stjExternalWindow;
+            if (manualModal.parentElement !== document.body) {
+                document.body.appendChild(manualModal);
+            }
+            manualModal.classList.remove('visible');
+            manualModal.style.position = '';
+            manualModal.style.top = '';
+            manualModal.style.left = '';
+            manualModal.style.right = '';
+            manualModal.style.bottom = '';
+            manualModal.style.transform = '';
+            manualModal.style.width = '';
+            manualModal.style.height = '';
+            manualModal.style.minHeight = '';
+            manualModal.style.maxWidth = '';
+            manualModal.style.maxHeight = '';
+            manualModal.style.zIndex = '';
+            manualModal.style.boxShadow = '';
+            manualModal.style.setProperty('display', 'none', 'important');
+        }
     }
  
     function undockAllWildcardModals() {
