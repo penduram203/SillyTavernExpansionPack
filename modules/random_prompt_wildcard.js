@@ -1609,7 +1609,7 @@ function renderManualWildcardList() {
             
             valuesDisplay.replaceWith(editInput);
             editInput.focus();
-            editInput.select();
+            editInput.setSelectionRange(editInput.value.length, editInput.value.length);
             
             // blurで保存
             const saveAndRestore = () => {
