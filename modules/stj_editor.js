@@ -8655,7 +8655,7 @@ setTimeout(forceCleanGhostDom, 2500);
             </div>
             <div id="stj_keywords_container" class="stj-grid-container">
                 <div class="stj-keyword-item" data-image-list='[]' data-keyword='' style="display: none !important;">
-                    <div class="stj-image-preview" id="stj_preview_0" style="position: relative;">
+                    <div class="stj-image-preview" id="stj_preview_0" style="position: collapse;">
                         <div class="stj-preview-text">${_t('stj.preview.placeholder', 'プレビュー')}</div>
                     </div>
                     <div class="stj-keyword-display"></div>
