@@ -1,21 +1,3 @@
-// random_prompt_wildcard.js
-// キャラクター毎のランダムプロンプトワイルドカード管理
-// ★ 追加: キャラ推奨LoRAボタン + モーダル
-//
-// 使用例:
-//   wildcard 設定画面に以下を入力:
-//     color1? = black,brown,orange,yellow,pink
-//   ロアブックのプロンプトに以下を書くと:
-//     1girl,color1? hair, miniskirt,
-//   生成時に以下のように置換される:
-//     1girl,pink hair, miniskirt,
-//
-// ★ 同一生成内では同じ wildcard は同じ値になる（変数としての一貫性）
-// ★ データ保存先: character.data.extensions.random_prompt_wildcard
-// ★ キャラ推奨LoRAの保存先: character.data.extensions.character_recommended_lora
-//   { recommendedLoras: [{ name, downloadUrl, triggerWords, description }] }
-// ★ JSON / PNG エクスポートに含まれる（CharStore 経由）
-
 import { getContext } from '../../../../extensions.js';
 
 import './i18n.js';
@@ -38,6 +20,13 @@ const HELP_BTN_ID = 'rpw-help-button';
 const HELP_CLOSE_BTN_ID = 'rpw-help-close-button';
 const STYLE_ID = 'rpw-style';
 const TARGET_HEADER_ID = 'WIEntryHeaderTitlesPC';
+
+// ★ Manual Wildcard 関連の定数
+const MANUAL_NAMESPACE = 'random_prompt_wildcard_manual';
+const MANUAL_MODAL_ID = 'rpw-manual-modal';
+const MANUAL_CHANGE_BTN_ID = 'rpw-manual-change-btn';
+// ★ Manual Wildcard の状態
+let _currentManualCharName = null;
 
 // ★ 追加: キャラ推奨LoRA関連の定数
 const LORA_NAMESPACE = 'character_recommended_lora';
@@ -134,10 +123,10 @@ function splitValues(str) {
 // ============================================================
 // プロンプトへの適用
 // ============================================================
-function applyWildcards(prompt, wildcards) {
+function applyWildcards(prompt, wildcards, manualSelections = {}) {
     if (!prompt || typeof prompt !== 'string') return prompt;
     if (!wildcards || typeof wildcards !== 'object') return prompt;
-
+    
     const normalizedMap = {};
     for (const [k, rawVal] of Object.entries(wildcards)) {
         if (!k) continue;
@@ -151,23 +140,42 @@ function applyWildcards(prompt, wildcards) {
             normalizedMap[k] = list;
         }
     }
-
-    const keys = Object.keys(normalizedMap).sort((a, b) => b.length - a.length);
-    if (keys.length === 0) return prompt;
-
+    
+    const allKeys = Object.keys(normalizedMap);
+    if (allKeys.length === 0) return prompt;
+    
+    // ★ Manual Wildcard (??) を先に処理
+    const doubleKeys = allKeys
+        .filter(k => k.endsWith('??'))
+        .sort((a, b) => b.length - a.length);
+    
+    for (const key of doubleKeys) {
+        const values = normalizedMap[key];
+        // 選択値があればそれを使う、なければ先頭
+        const selected = (manualSelections && manualSelections[key]) || values[0];
+        const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(escapedKey, 'g');
+        prompt = prompt.replace(re, () => selected);
+    }
+    
+    // ★ 通常 Wildcard (?) を処理（?? を除く）
+    const singleKeys = allKeys
+        .filter(k => k.endsWith('?') && !k.endsWith('??'))
+        .sort((a, b) => b.length - a.length);
+    
     const selections = {};
-    for (const key of keys) {
+    for (const key of singleKeys) {
         const values = normalizedMap[key];
         selections[key] = values[Math.floor(Math.random() * values.length)];
     }
-
-    let result = prompt;
-    for (const key of keys) {
+    
+    for (const key of singleKeys) {
         const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const re = new RegExp(escapedKey, 'g');
-        result = result.replace(re, () => selections[key]);
+        prompt = prompt.replace(re, () => selections[key]);
     }
-    return result;
+    
+    return prompt;
 }
 
 // ============================================================
@@ -226,15 +234,68 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
 }
 
 // ============================================================
+// ★ Manual Wildcard 永続化
+// ============================================================
+function loadManualWildcardsForChar(charName) {
+    if (!charName) return { rawText: '', wildcards: {}, selected: {} };
+    try {
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        if (char?.name !== charName) return { rawText: '', wildcards: {}, selected: {} };
+        const ext = char?.data?.extensions?.[MANUAL_NAMESPACE];
+        if (ext && typeof ext === 'object') {
+            return {
+                rawText: typeof ext.rawText === 'string' ? ext.rawText : '',
+                wildcards: (ext.wildcards && typeof ext.wildcards === 'object') ? ext.wildcards : {},
+                selected: (ext.selected && typeof ext.selected === 'object') ? ext.selected : {},
+            };
+        }
+    } catch (e) {
+        console.warn(LOG, 'loadManualWildcardsForChar error:', e);
+    }
+    return { rawText: '', wildcards: {}, selected: {} };
+}
+
+function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
+    if (!charName) return false;
+    try {
+        const ctx = getSTContext();
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        if (char?.name !== charName) {
+            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch');
+            return false;
+        }
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions[MANUAL_NAMESPACE] = { rawText, wildcards, selected };
+        if (window.CharStore?.saveCharacterExtension) {
+            window.CharStore.saveCharacterExtension(
+                MANUAL_NAMESPACE,
+                { rawText, wildcards, selected },
+                { immediate: true }
+            );
+        }
+        return true;
+    } catch (e) {
+        console.warn(LOG, 'saveManualWildcardsForChar error:', e);
+        return false;
+    }
+}
+
+// ============================================================
 // 公開 API（wildcard）
 // ============================================================
 function applyToPrompt(prompt) {
     if (!prompt || typeof prompt !== 'string') return prompt;
     const charName = getCurrentCharName();
     if (!charName) return prompt;
-
+    
+    // 通常のwildcard
     const { wildcards } = loadWildcardsForChar(charName);
-    return applyWildcards(prompt, wildcards);
+    // Manual Wildcard
+    const manualData = loadManualWildcardsForChar(charName);
+    
+    return applyWildcards(prompt, wildcards, manualData.selected);
 }
 
 function getCurrentWildcards() {
@@ -379,7 +440,30 @@ function injectStyle() {
         #${LORA_BUTTON_ID}:hover {
             background-color: #553c9a;
         }
-
+        
+        /* Manual Wildcard モーダル */
+        #${MANUAL_MODAL_ID} {
+            position: fixed;
+            width: 50vw;
+            max-width: calc(100vw - 40px);
+            max-height: calc(100vh - 40px);
+            background-color: #1a202c;
+            border: 2px solid #700;
+            border-radius: 8px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            box-sizing: border-box;
+            z-index: 25001;
+        }
+        #${MANUAL_MODAL_ID}.visible {
+            display: flex;
+        }
+        #${MANUAL_CHANGE_BTN_ID}:hover {
+            background-color: #4299e1;
+        }
+        
         /* モーダル共通 */
         #${MODAL_ID}, #${HELP_MODAL_ID}, #${LORA_MODAL_ID} {
             position: fixed;
@@ -1159,6 +1243,207 @@ function ensureLoraModal() {
 }
 
 // ============================================================
+// ★ Manual Wildcard モーダル
+// ============================================================
+function ensureManualModal() {
+    let modal = document.getElementById(MANUAL_MODAL_ID);
+    if (modal) return modal;
+    
+    modal = document.createElement('div');
+    modal.id = MANUAL_MODAL_ID;
+    
+    const header = document.createElement('div');
+    header.className = 'rpw-header';
+    header.style.backgroundColor = '#700';
+    
+    const headerLeft = document.createElement('div');
+    headerLeft.className = 'rpw-header-left';
+    
+    const title = document.createElement('div');
+    title.className = 'rpw-title';
+    title.textContent = 'Manual Wildcard';
+    headerLeft.appendChild(title);
+    
+    const changeBtn = document.createElement('button');
+    changeBtn.id = MANUAL_CHANGE_BTN_ID;
+    changeBtn.type = 'button';
+    changeBtn.textContent = 'change';
+    changeBtn.title = 'すべての Manual Wildcard をランダムに変更';
+    changeBtn.style.cssText = `
+        padding: 4px 14px;
+        background-color: #2c5282;
+        color: #ffffff;
+        border: 1px solid #63b3ed;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: bold;
+    `;
+    changeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        changeAllManualWildcards();
+    });
+    headerLeft.appendChild(changeBtn);
+    
+    header.appendChild(headerLeft);
+    
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.textContent = '✕';
+    closeBtn.title = '閉じる';
+    closeBtn.style.cssText = `
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        background-color: #e53e3e;
+        color: #ffffff;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 18px;
+        font-weight: bold;
+    `;
+    closeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeManualModal();
+    });
+    header.appendChild(closeBtn);
+    
+    modal.appendChild(header);
+    
+    const body = document.createElement('div');
+    body.id = 'rpw-manual-body';
+    body.style.cssText = `
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 12px;
+        background-color: #0d1117;
+        color: #e2e8f0;
+        font-family: monospace;
+        font-size: 14px;
+        line-height: 1.6;
+    `;
+    modal.appendChild(body);
+    
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeManualModal();
+    });
+    
+    document.body.appendChild(modal);
+    return modal;
+}
+
+function renderManualWildcardList() {
+    const modal = document.getElementById(MANUAL_MODAL_ID);
+    if (!modal) return;
+    const body = modal.querySelector('#rpw-manual-body');
+    if (!body) return;
+    
+    const charName = _currentManualCharName || getCurrentCharName();
+    if (!charName) {
+        body.innerHTML = '<div style="color:#a0aec0;">キャラクターが選択されていません</div>';
+        return;
+    }
+    
+    const manualData = loadManualWildcardsForChar(charName);
+    const wildcards = manualData.wildcards || {};
+    const selected = manualData.selected || {};
+    
+    const keys = Object.keys(wildcards).sort();
+    if (keys.length === 0) {
+        body.innerHTML = '<div style="color:#a0aec0;">Manual Wildcard (??) が定義されていません<br><span style="font-size:12px;color:#718096;">通常 wildcard テキストエリアに <code>key?? = val1, val2, ...</code> の形式で定義してください</span></div>';
+        return;
+    }
+    
+    body.innerHTML = '';
+    for (const key of keys) {
+        const values = wildcards[key] || [];
+        const currentSelected = selected[key] || values[0] || '';
+        
+        const row = document.createElement('div');
+        row.style.cssText = 'margin-bottom: 10px; padding: 8px 10px; background: #1a202c; border-left: 3px solid #d69e2e; border-radius: 4px;';
+        
+        const keyLabel = document.createElement('div');
+        keyLabel.style.cssText = 'color: #90cdf4; font-weight: bold; margin-bottom: 6px; font-size: 13px;';
+        keyLabel.textContent = key;
+        row.appendChild(keyLabel);
+        
+        const valuesDiv = document.createElement('div');
+        valuesDiv.style.cssText = 'color: #e2e8f0; word-break: break-word;';
+        
+        values.forEach((v, idx) => {
+            const span = document.createElement('span');
+            if (v === currentSelected) {
+                span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
+                span.textContent = `[${v}]`;
+            } else {
+                span.style.cssText = 'display: inline-block; margin: 1px 2px;';
+                span.textContent = v;
+            }
+            valuesDiv.appendChild(span);
+            if (idx < values.length - 1) {
+                valuesDiv.appendChild(document.createTextNode(', '));
+            }
+        });
+        
+        row.appendChild(valuesDiv);
+        body.appendChild(row);
+    }
+}
+
+function changeAllManualWildcards() {
+    const charName = _currentManualCharName || getCurrentCharName();
+    if (!charName) return;
+    
+    const manualData = loadManualWildcardsForChar(charName);
+    const wildcards = manualData.wildcards || {};
+    const selected = { ...(manualData.selected || {}) };
+    
+    let changed = false;
+    for (const key of Object.keys(wildcards)) {
+        const values = wildcards[key] || [];
+        if (values.length === 0) continue;
+        
+        // 現在の選択値を除いた候補からランダム選択
+        const current = selected[key] || values[0];
+        let candidates = values.filter(v => v !== current);
+        if (candidates.length === 0) candidates = values;
+        
+        const newSelected = candidates[Math.floor(Math.random() * candidates.length)];
+        if (newSelected !== current || !selected[key]) {
+            selected[key] = newSelected;
+            changed = true;
+        }
+    }
+    
+    if (changed || Object.keys(selected).length > 0) {
+        saveManualWildcardsForChar(charName, manualData.rawText, wildcards, selected);
+        renderManualWildcardList();
+        console.log(LOG, 'Manual Wildcard を変更:', selected);
+    }
+}
+
+function openManualModal() {
+    const charName = getCurrentCharName();
+    if (!charName) {
+        console.warn(LOG, 'Manual Wildcard: キャラクターが選択されていません');
+        return;
+    }
+    _currentManualCharName = charName;
+    const modal = ensureManualModal();
+    renderManualWildcardList();
+    modal.classList.add('visible');
+}
+
+function closeManualModal() {
+    const modal = document.getElementById(MANUAL_MODAL_ID);
+    if (modal) modal.classList.remove('visible');
+    _currentManualCharName = null;
+}
+
+// ============================================================
 // ★ 追加: LoRAエントリ行の生成
 // ============================================================
 function createLoraEntryRow(entry, index) {
@@ -1569,6 +1854,7 @@ function init() {
     ensureModal();
     ensureHelpModal();
     ensureLoraModal();
+    ensureManualModal();
     setupObserver();
 
     try {
@@ -1579,7 +1865,7 @@ function init() {
             const onCharChange = () => {
                 _currentCharName = null;
                 _currentLoraCharName = null;
-                // ★ キャラ切替時にボタンラベルを即座に更新
+                _currentManualCharName = null;  // ★ 追加
                 try { syncButton(); } catch (e) { /* ignore */ }
             };
             ['CHAT_CHANGED', 'CHARACTER_SELECTED', 'CHARACTER_PAGE_LOADED'].forEach(name => {
@@ -1644,6 +1930,16 @@ window.RandomPromptWildcard = {
     parseWildcardText,
     applyWildcards,
     testApply: (prompt) => applyWildcards(prompt, getCurrentWildcards()),
+    // ★ Manual Wildcard API
+    openManualModal,
+    closeManualModal,
+    loadManualWildcardsForChar,
+    saveManualWildcardsForChar,
+    changeAllManualWildcards,
+    getCurrentManualSelections: () => {
+        const charName = getCurrentCharName();
+        return charName ? loadManualWildcardsForChar(charName).selected : {};
+    },
 };
 
 window.CharacterRecommendedLora = {
