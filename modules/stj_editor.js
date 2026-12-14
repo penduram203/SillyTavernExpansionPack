@@ -7621,10 +7621,11 @@ setTimeout(forceCleanGhostDom, 2500);
                 closeBtn.addEventListener('click', (ev) => {
                     ev.preventDefault();
                     ev.stopPropagation();
+                    // ★ 両方のモーダルを同時に閉じる
                     closeWildcardExternalWindow();
                 });
             }
-        }// stj_editor.js 内の openWildcardExternalWindow() 関数内の外側クリックハンドラを以下のように修正
+        }
 
         if (!rpwModal.dataset.stjOutsideCloseBound) {
             rpwModal.dataset.stjOutsideCloseBound = '1';
@@ -7716,7 +7717,7 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.boxShadow = '';
         rpwModal.style.setProperty('display', 'none', 'important');
         
-        // ★ Manual Wildcard モーダルも閉じる
+        // ★ 追加: Manual Wildcard モーダルも閉じる
         try {
             window.RandomPromptWildcard?.closeManualModal?.();
         } catch (_) { /* ignore */ }
