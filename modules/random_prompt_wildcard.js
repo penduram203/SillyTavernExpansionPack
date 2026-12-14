@@ -453,6 +453,25 @@ function injectStyle() {
         #${MANUAL_MODAL_ID}.visible {
             display: flex;
         }
+        .rpw-manual-footer {
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            width: 100%;
+            padding: 10px 16px;
+            background-color: #700;
+            border-top: 1px solid #4a5568;
+            gap: 12px;
+            box-sizing: border-box;
+        }
+        .rpw-manual-footer > div:first-child {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: 1 1 auto;
+            min-width: 0;
+        }
         #rpw-manual-body {
             flex: 1 1 auto;
             width: 100%;
@@ -476,25 +495,6 @@ function injectStyle() {
         #rpw-manual-body::-webkit-scrollbar-thumb {
             background: #4a5568;
             border-radius: 5px;
-        }
-        .rpw-manual-footer {
-            flex: 0 0 auto;
-            display: flex;
-            align-items: center;
-            justify-content: flex-start;
-            width: 100%;
-            padding: 10px 16px;
-            background-color: #700;
-            border-top: 1px solid #4a5568;
-            gap: 12px;
-            box-sizing: border-box;
-        }
-        .rpw-manual-footer > div:first-child {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex: 1 1 auto;
-            min-width: 0;
         }
         .rpw-manual-title {
             font-size: 16px;
