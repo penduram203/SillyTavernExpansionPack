@@ -1269,6 +1269,8 @@ function ensureLoraModal() {
 // ============================================================
 // ★ Manual Wildcard モーダル
 // ============================================================
+// random_prompt_wildcard.js 内の ensureManualModal() 関数を以下のように完全に置き換え
+
 function ensureManualModal() {
     let modal = document.getElementById(MANUAL_MODAL_ID);
     if (modal) return modal;
@@ -1276,67 +1278,7 @@ function ensureManualModal() {
     modal = document.createElement('div');
     modal.id = MANUAL_MODAL_ID;
     
-    const header = document.createElement('div');
-    header.className = 'rpw-header';
-    header.style.backgroundColor = '#700';
-    
-    const headerLeft = document.createElement('div');
-    headerLeft.className = 'rpw-header-left';
-    
-    const title = document.createElement('div');
-    title.className = 'rpw-title';
-    title.textContent = 'Manual Wildcard';
-    headerLeft.appendChild(title);
-    
-    const changeBtn = document.createElement('button');
-    changeBtn.id = MANUAL_CHANGE_BTN_ID;
-    changeBtn.type = 'button';
-    changeBtn.textContent = 'change';
-    changeBtn.title = 'すべての Manual Wildcard をランダムに変更';
-    changeBtn.style.cssText = `
-        padding: 4px 14px;
-        background-color: #2c5282;
-        color: #ffffff;
-        border: 1px solid #63b3ed;
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: bold;
-    `;
-    changeBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        changeAllManualWildcards();
-    });
-    headerLeft.appendChild(changeBtn);
-    
-    header.appendChild(headerLeft);
-    
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.textContent = '✕';
-    closeBtn.title = '閉じる';
-    closeBtn.style.cssText = `
-        width: 32px;
-        height: 32px;
-        padding: 0;
-        background-color: #e53e3e;
-        color: #ffffff;
-        border: none;
-        border-radius: 4px;
-        cursor: pointer;
-        font-size: 18px;
-        font-weight: bold;
-    `;
-    closeBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        closeManualModal();
-    });
-    header.appendChild(closeBtn);
-    
-    modal.appendChild(header);
-    
+    // ★ 本文領域（スクロール可能）
     const body = document.createElement('div');
     body.id = 'rpw-manual-body';
     body.style.cssText = `
@@ -1351,13 +1293,80 @@ function ensureManualModal() {
     `;
     modal.appendChild(body);
     
+    // ★ 下部バー（「Manual Wildcard」タイトル + 「change」ボタン）
+    const footer = document.createElement('div');
+    footer.className = 'rpw-manual-footer';
+    footer.style.cssText = `
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 16px;
+        background-color: #700;
+        border-top: 1px solid #4a5568;
+        gap: 12px;
+    `;
+    
+    const footerLeft = document.createElement('div');
+    footerLeft.style.cssText = `
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
+    `;
+    
+    const title = document.createElement('div');
+    title.className = 'rpw-manual-title';
+    title.textContent = 'Manual Wildcard';
+    title.style.cssText = `
+        font-size: 16px;
+        font-weight: bold;
+        color: #ffffff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    `;
+    footerLeft.appendChild(title);
+    
+    const changeBtn = document.createElement('button');
+    changeBtn.id = MANUAL_CHANGE_BTN_ID;
+    changeBtn.type = 'button';
+    changeBtn.textContent = 'change';
+    changeBtn.title = 'すべての Manual Wildcard をランダムに変更';
+    changeBtn.style.cssText = `
+        flex: 0 0 auto;
+        height: 28px;
+        padding: 0 14px;
+        background-color: #2c5282;
+        color: #ffffff;
+        border: 1px solid #63b3ed;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: bold;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        white-space: nowrap;
+        box-sizing: border-box;
+    `;
+    changeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        changeAllManualWildcards();
+    });
+    footerLeft.appendChild(changeBtn);
+    
+    footer.appendChild(footerLeft);
+    modal.appendChild(footer);
+    
     modal.addEventListener('click', (e) => {
-        // ★ 修正: モーダルの背景部分（modal自体）をクリックした時のみ閉じる
-        //    内部要素（ヘッダー、ボタン、本文など）をクリックした時は閉じない
+        // ★ モーダルの背景部分をクリックした時は閉じない（通常Wildcardモーダルの閉じるボタンに統一）
         if (e.target === modal) {
             e.stopPropagation();
             e.preventDefault();
-            closeManualModal();
         }
     });
     
