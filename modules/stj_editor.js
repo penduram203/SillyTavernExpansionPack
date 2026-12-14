@@ -7562,7 +7562,7 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.classList.add('visible');
         rpwModal.style.setProperty('display', 'block', 'important');
         rpwModal.style.position = 'fixed';
-        rpwModal.style.top = '27vh';
+        rpwModal.style.top = '20vh';
         rpwModal.style.left = '26vw';
         rpwModal.style.right = 'auto';
         rpwModal.style.bottom = 'auto';
@@ -7571,8 +7571,8 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.minWidth = '380px';
         rpwModal.style.maxWidth = '90vw';
         rpwModal.style.height = 'auto';
-        rpwModal.style.minHeight = '320px';
-        rpwModal.style.maxHeight = '76vh';
+        rpwModal.style.minHeight = '450px';
+        rpwModal.style.maxHeight = '85vh';
         rpwModal.style.zIndex = '26000';
         rpwModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
 
@@ -7590,22 +7590,20 @@ setTimeout(forceCleanGhostDom, 2500);
             manualModal.style.setProperty('display', 'flex', 'important');
             manualModal.style.position = 'fixed';
             
-            // ★ 位置: 通常ウィンドウの真下
-            manualModal.style.top = `${rpwRect.bottom + 4}px`;
+            // ★ 位置: 通常ウィンドウの真下（間隔を少し空ける）
+            manualModal.style.top = `${rpwRect.bottom + 8}px`;
             manualModal.style.left = `${rpwRect.left}px`;
             manualModal.style.right = 'auto';
             manualModal.style.bottom = 'auto';
             manualModal.style.transform = 'none';
             
-            // ★ サイズ: 通常ウィンドウと同一の幅、高さは半分か固定値など
-            // ここでは「同じサイズ」という要望なので、高さを揃えます。
-            // ただし、画面からはみ出さないように max-height などで調整が必要な場合があります。
+            // ★ サイズ: 通常ウィンドウと同一の幅、高さも揃える
             manualModal.style.width = `${rpwRect.width}px`;
             manualModal.style.height = `${rpwRect.height}px`; 
             manualModal.style.minWidth = `${rpwRect.width}px`;
             manualModal.style.minHeight = `${rpwRect.height}px`;
             
-            manualModal.style.zIndex = '26001'; // 通常ウィンドウより少し高く
+            manualModal.style.zIndex = '26001';
             manualModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
             manualModal.style.borderRadius = '8px';
             manualModal.style.border = '2px solid #4a5568';
