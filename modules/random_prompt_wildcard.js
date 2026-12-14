@@ -1575,8 +1575,13 @@ function changeAllManualWildcards() {
     if (changed) {
         saveManualWildcardsForChar(charName, rawText, wildcards, newSelected);
         console.log(LOG, 'Manual Wildcard を変更:', newSelected);
-        // 必要に応じて UI 更新
     }
+    
+    // ★ 追加: UI を再描画して新しい選択値を強調表示
+    //   saveManualWildcardsForChar で保存した新しい selected が
+    //   renderManualWildcardList 内で loadManualWildcardsForChar により
+    //   読み込まれ、黄色背景で強調表示される
+    renderManualWildcardList();
 }
 
 function openManualModal() {
