@@ -1382,6 +1382,7 @@ function ensureManualModal() {
     changeBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        console.log(LOG, 'change ボタンがクリックされました');
         changeAllManualWildcards();
     });
     headerLeft.appendChild(changeBtn);
@@ -1417,6 +1418,7 @@ function ensureManualModal() {
     });
     
     document.body.appendChild(modal);
+    console.log(LOG, 'Manual Wildcard モーダルを生成しました');
     return modal;
 }
 
@@ -1657,11 +1659,22 @@ function rebuildManualRawText(rawText, changedKey, newValues) {
 
 function changeAllManualWildcards() {
     const charName = _currentManualCharName || getCurrentCharName();
-    if (!charName) return;
+    if (!charName) {
+        console.warn(LOG, 'Manual Wildcard: キャラクターが選択されていません');
+        return;
+    }
     
     const manualModal = document.getElementById(MANUAL_MODAL_ID);
-    const textarea = manualModal?.querySelector('#rpw-manual-textarea');
-    if (!textarea) return;
+    if (!manualModal) {
+        console.warn(LOG, 'Manual Wildcard: モーダルが見つかりません');
+        return;
+    }
+    
+    const textarea = manualModal.querySelector('#rpw-manual-textarea');
+    if (!textarea) {
+        console.warn(LOG, 'Manual Wildcard: textarea が見つかりません');
+        return;
+    }
     
     const rawText = textarea.value;
     const wildcards = parseWildcardText(rawText);
@@ -1685,6 +1698,7 @@ function changeAllManualWildcards() {
             if (newVal !== currentVal) {
                 newSelected[key] = newVal;
                 changed = true;
+                console.log(LOG, `Manual Wildcard 変更: ${key} = ${newVal}`);
             }
         }
     }
@@ -1694,10 +1708,7 @@ function changeAllManualWildcards() {
         console.log(LOG, 'Manual Wildcard を変更:', newSelected);
     }
     
-    // ★ 追加: UI を再描画して新しい選択値を強調表示
-    //   saveManualWildcardsForChar で保存した新しい selected が
-    //   renderManualWildcardList 内で loadManualWildcardsForChar により
-    //   読み込まれ、黄色背景で強調表示される
+    // ★ 重要: UI を再描画して新しい選択値を強調表示
     renderManualWildcardList();
 }
 
