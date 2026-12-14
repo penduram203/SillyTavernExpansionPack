@@ -1314,28 +1314,41 @@ function ensureManualModal() {
     modal = document.createElement('div');
     modal.id = MANUAL_MODAL_ID;
     
-    // ★ ヘッダー（タイトルとchangeボタン）
+    // ★ ヘッダー（タイトル + changeボタン、❌ボタンは親モーダルに統一）
     const header = document.createElement('div');
     header.className = 'rpw-manual-header';
     header.style.cssText = `
+        flex: 0 0 auto;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 8px 16px;
-        background-color: #700; /* 通常wildcardと同じ色 */
+        padding: 10px 16px;
+        background-color: #700;
         border-bottom: 1px solid #4a5568;
-        flex: 0 0 auto;
+        gap: 12px;
+    `;
+    
+    const headerLeft = document.createElement('div');
+    headerLeft.style.cssText = `
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        flex: 1 1 auto;
     `;
     
     const title = document.createElement('div');
     title.className = 'rpw-manual-title';
     title.textContent = 'Manual Wildcard';
     title.style.cssText = `
-        font-size: 14px;
+        font-size: 16px;
         font-weight: bold;
         color: #ffffff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
     `;
-    header.appendChild(title);
+    headerLeft.appendChild(title);
     
     const changeBtn = document.createElement('button');
     changeBtn.id = MANUAL_CHANGE_BTN_ID;
@@ -1343,37 +1356,64 @@ function ensureManualModal() {
     changeBtn.textContent = 'change';
     changeBtn.title = 'すべての Manual Wildcard をランダムに変更';
     changeBtn.style.cssText = `
-        padding: 4px 12px;
+        flex: 0 0 auto;
+        height: 28px;
+        padding: 0 14px;
         background-color: #2c5282;
         color: #ffffff;
         border: 1px solid #63b3ed;
         border-radius: 4px;
         cursor: pointer;
-        font-size: 12px;
+        font-size: 13px;
         font-weight: bold;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        white-space: nowrap;
+        box-sizing: border-box;
     `;
+    changeBtn.addEventListener('mouseenter', () => {
+        changeBtn.style.backgroundColor = '#4299e1';
+    });
+    changeBtn.addEventListener('mouseleave', () => {
+        changeBtn.style.backgroundColor = '#2c5282';
+    });
     changeBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         changeAllManualWildcards();
     });
-    header.appendChild(changeBtn);
+    headerLeft.appendChild(changeBtn);
     
+    header.appendChild(headerLeft);
     modal.appendChild(header);
     
-    // ★ テキストエリア（編集可能）
+    // ★ 本文コンテナ（textarea + リスト表示を縦に並べる）
+    const bodyContainer = document.createElement('div');
+    bodyContainer.className = 'rpw-manual-body-container';
+    bodyContainer.style.cssText = `
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        min-height: 0;
+    `;
+    
+    // ★ 上半分: テキストエリア（編集用）
     const textarea = document.createElement('textarea');
     textarea.id = 'rpw-manual-textarea';
-    textarea.placeholder = "Manual Wildcard 定義:\n例: color1?? = red, blue, green";
+    textarea.placeholder = "Manual Wildcard 定義:\n例: color1?? = red, orange, yellow, green, blue, purple";
     textarea.spellcheck = false;
     textarea.style.cssText = `
-        flex: 1 1 auto;
+        flex: 1 1 50%;
         width: 100%;
-        height: 100%;
+        min-height: 120px;
         padding: 12px;
         background-color: #0d1117;
         color: #e2e8f0;
         border: none;
+        border-bottom: 1px solid #4a5568;
         outline: none;
         resize: none;
         font-family: monospace;
@@ -1381,39 +1421,42 @@ function ensureManualModal() {
         line-height: 1.6;
         box-sizing: border-box;
         overflow-y: auto;
+        white-space: pre;
+        tab-size: 4;
     `;
     
-    // ★ 入力イベントハンドラ
+    // ★ textarea の入力時にリスト表示をリアルタイム更新
     textarea.addEventListener('input', () => {
-        const charName = _currentManualCharName || getCurrentCharName();
-        if (!charName) return;
-        
-        const rawText = textarea.value;
-        const wildcards = parseWildcardText(rawText); // ??を含むキーを抽出
-        
-        // 現在の選択状態を保持しつつ保存
-        const currentData = loadManualWildcardsForChar(charName);
-        const newSelected = {};
-        
-        for (const key of Object.keys(wildcards)) {
-            if (key.endsWith('??')) {
-                // 既存の選択があれば維持、なければ先頭
-                newSelected[key] = currentData.selected[key] || wildcards[key][0];
-            }
-        }
-        
-        saveManualWildcardsForChar(charName, rawText, wildcards, newSelected);
-        renderManualWildcardList(); // 表示を更新
+        renderManualWildcardList();
     });
     
-    modal.appendChild(textarea);
+    bodyContainer.appendChild(textarea);
     
-    // ★ クリックハンドラ（背景クリックで閉じないよう、内部要素では stopPropagation しない）
-    //    注意: stj_editor.js 側の外側クリックハンドラで制御するため、ここでは何もしないか、
-    //    モーダル自体のクリックイベントを伝播させる。
+    // ★ 下半分: 選択中の単語を強調表示するリスト
+    const list = document.createElement('div');
+    list.id = 'rpw-manual-body';
+    list.style.cssText = `
+        flex: 1 1 50%;
+        overflow-y: auto;
+        padding: 12px;
+        background-color: #1a202c;
+        color: #e2e8f0;
+        font-family: monospace;
+        font-size: 14px;
+        line-height: 1.6;
+        min-height: 120px;
+        box-sizing: border-box;
+    `;
+    bodyContainer.appendChild(list);
+    
+    modal.appendChild(bodyContainer);
+    
+    // ★ モーダル背景クリックでは閉じない（親の❌ボタンで閉じる）
     modal.addEventListener('click', (e) => {
-        // e.stopPropagation(); // ← これがあると親のハンドラに届かないのでコメントアウト
-        // 内部要素クリック時は特に処理しない
+        if (e.target === modal) {
+            e.stopPropagation();
+            e.preventDefault();
+        }
     });
     
     document.body.appendChild(modal);
@@ -1432,23 +1475,39 @@ function renderManualWildcardList() {
         return;
     }
     
-    const manualData = loadManualWildcardsForChar(charName);
-    const wildcards = manualData.wildcards || {};
-    const selected = manualData.selected || {};
+    // ★ textarea の内容を優先して使用（編集中のデータも即座に反映）
+    const textarea = modal.querySelector('#rpw-manual-textarea');
+    const rawText = textarea ? textarea.value : '';
+    const wildcards = parseWildcardText(rawText);
     
-    const keys = Object.keys(wildcards).sort();
+    // ?? キーのみ抽出
+    const manualWildcards = {};
+    for (const [key, values] of Object.entries(wildcards)) {
+        if (key.endsWith('??')) {
+            manualWildcards[key] = values;
+        }
+    }
+    
+    const keys = Object.keys(manualWildcards).sort();
     if (keys.length === 0) {
-        body.innerHTML = '<div style="color:#a0aec0;">Manual Wildcard (??) が定義されていません<br><span style="font-size:12px;color:#718096;">通常 wildcard テキストエリアに <code>key?? = val1, val2, ...</code> の形式で定義してください</span></div>';
+        body.innerHTML = '<div style="color:#a0aec0;">Manual Wildcard (??) が定義されていません<br><span style="font-size:12px;color:#718096;">上のテキストエリアに <code>key?? = val1, val2, ...</code> の形式で定義してください</span></div>';
         return;
     }
     
+    // ★ 現在の選択値を取得
+    const manualData = loadManualWildcardsForChar(charName);
+    const selected = manualData.selected || {};
+    
+    // ★ textarea の内容を保存（?? キーのみ）
+    saveManualWildcardsForChar(charName, rawText, wildcards, selected);
+    
     body.innerHTML = '';
     for (const key of keys) {
-        const values = wildcards[key] || [];
+        const values = manualWildcards[key] || [];
         const currentSelected = selected[key] || values[0] || '';
         
         const row = document.createElement('div');
-        row.style.cssText = 'margin-bottom: 10px; padding: 8px 10px; background: #1a202c; border-left: 3px solid #d69e2e; border-radius: 4px;';
+        row.style.cssText = 'margin-bottom: 10px; padding: 8px 10px; background: #2d3748; border-left: 3px solid #d69e2e; border-radius: 4px;';
         
         const keyLabel = document.createElement('div');
         keyLabel.style.cssText = 'color: #90cdf4; font-weight: bold; margin-bottom: 6px; font-size: 13px;';
@@ -1461,6 +1520,7 @@ function renderManualWildcardList() {
         values.forEach((v, idx) => {
             const span = document.createElement('span');
             if (v === currentSelected) {
+                // ★ 選択中の単語を黄色背景で強調
                 span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
                 span.textContent = `[${v}]`;
             } else {
@@ -1527,7 +1587,17 @@ function openManualModal() {
     }
     _currentManualCharName = charName;
     const modal = ensureManualModal();
+    
+    // ★ textarea に現在の Manual Wildcard 定義を読み込む
+    const textarea = modal.querySelector('#rpw-manual-textarea');
+    if (textarea) {
+        const manualData = loadManualWildcardsForChar(charName);
+        textarea.value = manualData.rawText || '';
+    }
+    
+    // ★ リスト表示を更新
     renderManualWildcardList();
+    
     modal.classList.add('visible');
 }
 
