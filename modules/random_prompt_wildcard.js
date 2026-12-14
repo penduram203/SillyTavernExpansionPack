@@ -441,24 +441,62 @@ function injectStyle() {
             background-color: #553c9a;
         }
         
-        #${MANUAL_MODAL_ID} .rpw-header {
+        /* ============================================================
+           Manual Wildcard モーダル専用レイアウト
+           ============================================================ */
+        #${MANUAL_MODAL_ID} {
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            box-sizing: border-box;
+        }
+        #${MANUAL_MODAL_ID}.visible {
+            display: flex;
+        }
+        #rpw-manual-body {
+            flex: 1 1 auto;
+            width: 100%;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 12px;
+            background-color: #0d1117;
+            color: #e2e8f0;
+            font-family: monospace;
+            font-size: 14px;
+            line-height: 1.6;
+            box-sizing: border-box;
+        }
+        #rpw-manual-body::-webkit-scrollbar {
+            width: 10px;
+        }
+        #rpw-manual-body::-webkit-scrollbar-track {
+            background: #0d1117;
+        }
+        #rpw-manual-body::-webkit-scrollbar-thumb {
+            background: #4a5568;
+            border-radius: 5px;
+        }
+        .rpw-manual-footer {
+            flex: 0 0 auto;
             display: flex;
             align-items: center;
-            justify-content: space-between;
+            justify-content: flex-start;
+            width: 100%;
             padding: 10px 16px;
             background-color: #700;
-            border-bottom: 1px solid #4a5568;
-            flex: 0 0 auto;
+            border-top: 1px solid #4a5568;
             gap: 12px;
+            box-sizing: border-box;
         }
-        #${MANUAL_MODAL_ID} .rpw-header-left {
+        .rpw-manual-footer > div:first-child {
             display: flex;
             align-items: center;
             gap: 8px;
-            min-width: 0;
             flex: 1 1 auto;
+            min-width: 0;
         }
-        #${MANUAL_MODAL_ID} .rpw-title {
+        .rpw-manual-title {
             font-size: 16px;
             font-weight: bold;
             color: #ffffff;
