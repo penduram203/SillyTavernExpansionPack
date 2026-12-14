@@ -441,24 +441,48 @@ function injectStyle() {
             background-color: #553c9a;
         }
         
-        /* Manual Wildcard モーダル */
-        #${MANUAL_MODAL_ID} {
-            position: fixed;
-            width: 50vw;
-            max-width: calc(100vw - 40px);
-            max-height: calc(100vh - 40px);
-            background-color: #1a202c;
-            border: 2px solid #700;
-            border-radius: 8px;
-            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
-            display: none;
-            flex-direction: column;
-            overflow: hidden;
-            box-sizing: border-box;
-            z-index: 25001;
-        }
-        #${MANUAL_MODAL_ID}.visible {
+        #${MANUAL_MODAL_ID} .rpw-header {
             display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 16px;
+            background-color: #700;
+            border-bottom: 1px solid #4a5568;
+            flex: 0 0 auto;
+            gap: 12px;
+        }
+        #${MANUAL_MODAL_ID} .rpw-header-left {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+            flex: 1 1 auto;
+        }
+        #${MANUAL_MODAL_ID} .rpw-title {
+            font-size: 16px;
+            font-weight: bold;
+            color: #ffffff;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #${MANUAL_CHANGE_BTN_ID} {
+            flex: 0 0 auto;
+            height: 28px;
+            padding: 0 14px;
+            background-color: #2c5282;
+            color: #ffffff;
+            border: 1px solid #63b3ed;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: bold;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+            white-space: nowrap;
+            box-sizing: border-box;
         }
         #${MANUAL_CHANGE_BTN_ID}:hover {
             background-color: #4299e1;
@@ -1328,7 +1352,13 @@ function ensureManualModal() {
     modal.appendChild(body);
     
     modal.addEventListener('click', (e) => {
-        if (e.target === modal) closeManualModal();
+        // ★ 修正: モーダルの背景部分（modal自体）をクリックした時のみ閉じる
+        //    内部要素（ヘッダー、ボタン、本文など）をクリックした時は閉じない
+        if (e.target === modal) {
+            e.stopPropagation();
+            e.preventDefault();
+            closeManualModal();
+        }
     });
     
     document.body.appendChild(modal);
