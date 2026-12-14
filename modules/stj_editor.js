@@ -7562,7 +7562,7 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.classList.add('visible');
         rpwModal.style.setProperty('display', 'block', 'important');
         rpwModal.style.position = 'fixed';
-        rpwModal.style.top = '20vh';
+        rpwModal.style.top = '10vh';
         rpwModal.style.left = '26vw';
         rpwModal.style.right = 'auto';
         rpwModal.style.bottom = 'auto';
