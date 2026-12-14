@@ -4201,7 +4201,7 @@ async function generateImageThumbnailBlob(imageUrl, size = getThumbnailSize(IMG_
     });
 }
 
-// 1024px プレビューを生成する。正方形にせず、元のアスペクト比を維持する。
+// 1280px プレビューを生成する。正方形にせず、元のアスペクト比を維持する。
 async function generatePreviewBlob(imageUrl, maxSize = 1024) {
     return new Promise((resolve) => {
         const img = new Image();
@@ -4236,7 +4236,7 @@ async function generatePreviewBlob(imageUrl, maxSize = 1024) {
 
 function ensurePreviewUrl(imageFileName, charName) {
     if (!imageFileName || !charName) return Promise.resolve(null);
-    const key = `${charName}:${imageFileName}:preview1024`;
+    const key = `${charName}:${imageFileName}:preview1280`;
     if (_previewUrlCache.has(key)) return _ensurePreviewUrlImpl(imageFileName, charName);
     if (_previewInflight.has(key)) return _previewInflight.get(key);
     const p = _ensurePreviewUrlImpl(imageFileName, charName)
@@ -4251,7 +4251,7 @@ async function _ensurePreviewUrlImpl(imageFileName, charName) {
     const knownFiles = _gicKnownFilesByChar.get(charName);
     if (knownFiles && !knownFiles.has(imageFileName)) return null;
 
-    const cacheKey = `${charName}:${imageFileName}:preview1024`;
+    const cacheKey = `${charName}:${imageFileName}:preview1280`;
     if (_previewUrlCache.has(cacheKey)) {
         const url = _previewUrlCache.get(cacheKey);
         _previewUrlCache.delete(cacheKey);
@@ -4264,7 +4264,7 @@ async function _ensurePreviewUrlImpl(imageFileName, charName) {
     if (!blob) {
         const sourceUrl = _imgBlobUrlCache.get(`${charName}:${imageFileName}`)
             || ('/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(imageFileName));
-        blob = await generatePreviewBlob(sourceUrl, 1024);
+        blob = await generatePreviewBlob(sourceUrl, 1280);
         if (blob) {
             try { await putImgInDB(cacheKey, blob); } catch (e) { /* ignore */ }
         }
@@ -5483,7 +5483,7 @@ function prefetchVisibleOriginalPreviews() {
         if (!orig || seen.has(orig)) return;
         if (!/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(orig)) return;
         if (knownFiles && !knownFiles.has(orig)) return;
-        if (_previewUrlCache.has(`${charName}:${orig}:preview1024`)) return;
+        if (_previewUrlCache.has(`${charName}:${orig}:preview1280`)) return;
         seen.add(orig);
         queue.push(orig);
     });
@@ -5520,10 +5520,10 @@ function setupHoverPreload() {
         const charName = getCurrentCharacterName();
         if (!charName) return;
 
-        // 既に1024pxプレビューがあればスキップ
-        if (_previewUrlCache.has(`${charName}:${orig}:preview1024`)) return;
+        // 既に1280pxプレビューがあればスキップ
+        if (_previewUrlCache.has(`${charName}:${orig}:preview1280`)) return;
 
-        // フル解像度は保持せず、1024pxプレビューだけを先に作る
+        // フル解像度は保持せず、1280pxプレビューだけを先に作る
         ensurePreviewUrl(orig, charName).catch(() => {});
     }, { passive: true });
 
@@ -7505,8 +7505,8 @@ function fitPreviewToViewport(panel) {
             img.dataset.gicPreviewOriginal = '1';
             img.dataset.gicFitBound = '';
 
-            // 1024pxプレビューを即表示候補にする。フル解像度PNGは使わない。
-            const previewKey = `${charName}:${origFile}:preview1024`;
+            // 1280pxプレビューを即表示候補にする。フル解像度PNGは使わない。
+            const previewKey = `${charName}:${origFile}:preview1280`;
             const cachedPreview = _previewUrlCache.get(previewKey);
 
             const applyPreview = (url) => {
