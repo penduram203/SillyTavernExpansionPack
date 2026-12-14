@@ -5944,6 +5944,10 @@ setTimeout(forceCleanGhostDom, 2500);
         newItem.className = 'stj-keyword-item';
         newItem.setAttribute('data-image-list', '[]');
         newItem.setAttribute('data-keyword', '');
+        
+        // ★ 追加: 新規作成時はキーワードが空なので即座に非表示
+        newItem.style.setProperty('display', 'none', 'important');
+        
         newItem.innerHTML = `
             <div class="stj-image-preview" id="stj_preview_${itemCount}" style="position: relative;">
                 <div class="stj-preview-text">${_t('stj.preview.placeholder', 'プレビュー')}</div>
@@ -7413,7 +7417,15 @@ setTimeout(forceCleanGhostDom, 2500);
         newItem.className = 'stj-keyword-item';
         const images = data.images || [];
         newItem.setAttribute('data-image-list', JSON.stringify(images));
-        newItem.setAttribute('data-keyword', data.keyword || '');
+        
+        const kw = String(data.keyword || '').trim();
+        newItem.setAttribute('data-keyword', kw);
+        
+        // ★ 追加: キーワードが空の場合は即座に非表示にする（CSSよりも確実）
+        if (!kw) {
+            newItem.style.setProperty('display', 'none', 'important');
+        }
+        
         if (data.uid !== undefined && data.uid !== null && String(data.uid).trim() !== '') {
             newItem.setAttribute('data-entry-uid', String(data.uid).trim());
         }
@@ -7424,11 +7436,9 @@ setTimeout(forceCleanGhostDom, 2500);
             <div class="stj-keyword-display"></div>
         `;
         container.appendChild(newItem);
-
-        setCellKeyword(newItem, data.keyword || '');
+        setCellKeyword(newItem, kw);
         attachKeywordRowListeners(newItem, index);
         setupCellDropTargets(newItem);
-
         const previewEl = newItem.querySelector('.stj-image-preview');
         if (previewEl) {
             const charName = document.getElementById('stj_char_name_display')?.textContent || '';
@@ -8644,7 +8654,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 </div>
             </div>
             <div id="stj_keywords_container" class="stj-grid-container">
-                <div class="stj-keyword-item" data-image-list='[]' data-keyword=''>
+                <div class="stj-keyword-item" data-image-list='[]' data-keyword='' style="display: none !important;">
                     <div class="stj-image-preview" id="stj_preview_0" style="position: relative;">
                         <div class="stj-preview-text">${_t('stj.preview.placeholder', 'プレビュー')}</div>
                     </div>
