@@ -7568,11 +7568,11 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.bottom = 'auto';
         rpwModal.style.transform = 'none';
         rpwModal.style.width = '46vw';
-        rpwModal.style.minWidth = '380px';
-        rpwModal.style.maxWidth = '90vw';
-        rpwModal.style.height = 'auto';
-        rpwModal.style.minHeight = '450px';
-        rpwModal.style.maxHeight = '85vh';
+        rpwModal.style.minWidth = '46vw';
+        rpwModal.style.maxWidth = '46vw';
+        rpwModal.style.height = '40vh';
+        rpwModal.style.minHeight = '40vh';
+        rpwModal.style.maxHeight = '40vh';
         rpwModal.style.zIndex = '26000';
         rpwModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
 
