@@ -1309,7 +1309,8 @@ let _thumbDbPromise = null;
 let _imgDbPromise = null;
 const _imgBlobUrlCache = new Map();
 const _previewUrlCache = new Map();
-const MAX_PREVIEW_BLOB_CACHE = 6;
+const MAX_PREVIEW_BLOB_CACHE = 12;
+const _previewInflight = new Map();
 let _imgPreloading = false;
 
 // ★ ギャラリーの開閉状態追跡
@@ -4233,7 +4234,18 @@ async function generatePreviewBlob(imageUrl, maxSize = 1024) {
     });
 }
 
-async function ensurePreviewUrl(imageFileName, charName) {
+function ensurePreviewUrl(imageFileName, charName) {
+    if (!imageFileName || !charName) return Promise.resolve(null);
+    const key = `${charName}:${imageFileName}:preview1024`;
+    if (_previewUrlCache.has(key)) return _ensurePreviewUrlImpl(imageFileName, charName);
+    if (_previewInflight.has(key)) return _previewInflight.get(key);
+    const p = _ensurePreviewUrlImpl(imageFileName, charName)
+        .finally(() => { _previewInflight.delete(key); });
+    _previewInflight.set(key, p);
+    return p;
+}
+
+async function _ensurePreviewUrlImpl(imageFileName, charName) {
     if (!imageFileName || !charName) return null;
     const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
     const knownFiles = _gicKnownFilesByChar.get(charName);
@@ -5393,6 +5405,67 @@ function setupImmediateThumbCacheInterceptor() {
 // ============================================================
 let _lastHoverThumb = null;
 
+// 拡大ビュー(.galleryImageDraggable)は #gallery の外(body直下)に作られるため、
+// #gallery だけを監視する既存オブザーバでは検知できず、3秒ポーリングまで待たされていた。
+// body 直下の追加を直接検知して、その場でレイアウトとプレビュー差し替えを行う。
+function gicHandleNewPreview(panel) {
+    if (!panel || !panel.isConnected) return;
+    if (panel.dataset.gicFastHandled === '1') return;
+    panel.dataset.gicFastHandled = '1';
+
+    for (const el of getAllPreviews()) {
+        if (el !== panel) closePreviewElement(el);
+    }
+    currentPreviewEl = panel;
+
+    try { fitPreviewToViewport(panel); } catch (e) { /* ignore */ }
+    try { updatePromptOverlay(panel); } catch (e) { /* ignore */ }
+}
+
+function installFastPreviewOpen() {
+    if (window.__gicFastPreviewInstalled) return;
+    window.__gicFastPreviewInstalled = true;
+
+    const PREVIEW_CLASS = 'galleryImageDraggable';
+    const THUMB_SEL = '.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item';
+
+    const mo = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+            for (const n of m.addedNodes) {
+                if (n.nodeType !== 1) continue;
+                if (n.classList && n.classList.contains(PREVIEW_CLASS)) {
+                    gicHandleNewPreview(n);
+                } else if (m.target === document.body && n.querySelector) {
+                    const p = n.querySelector('.' + PREVIEW_CLASS);
+                    if (p) gicHandleNewPreview(p);
+                }
+            }
+        }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+
+    // 実クリックの起点を記録し、念のためフレーム単位で新規プレビューを探す（最大1.5秒）
+    let pollToken = 0;
+    const startPoll = () => {
+        const token = ++pollToken;
+        const t0 = performance.now();
+        const tick = () => {
+            if (token !== pollToken) return;
+            const fresh = getAllPreviews().find(el => el.dataset.gicFastHandled !== '1');
+            if (fresh) { gicHandleNewPreview(fresh); return; }
+            if (performance.now() - t0 < 1500) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    };
+
+    document.addEventListener('pointerdown', (e) => {
+        if (e.target?.closest?.(THUMB_SEL)) window.__gicPreviewT0 = performance.now();
+    }, true);
+    document.addEventListener('click', (e) => {
+        if (e.target?.closest?.(THUMB_SEL)) startPoll();
+    }, true);
+}
+
 function prefetchVisibleOriginalPreviews() {
     const charName = getCurrentCharacterName();
     const gallery = document.getElementById('gallery');
@@ -5447,11 +5520,11 @@ function setupHoverPreload() {
         const charName = getCurrentCharacterName();
         if (!charName) return;
 
-        // 既にメモリキャッシュ済みならスキップ
-        if (_imgBlobUrlCache.has(`${charName}:${orig}`)) return;
+        // 既に1024pxプレビューがあればスキップ
+        if (_previewUrlCache.has(`${charName}:${orig}:preview1024`)) return;
 
-        // バックグラウンドで元画像取得（失敗しても無視）
-        fetchAndCacheImage(charName, orig).catch(() => {});
+        // フル解像度は保持せず、1024pxプレビューだけを先に作る
+        ensurePreviewUrl(orig, charName).catch(() => {});
     }, { passive: true });
 
     console.log('[GIC] 🖱️ サムネ hover 時の元画像先読みを開始しました');
@@ -7438,6 +7511,7 @@ function fitPreviewToViewport(panel) {
 
             const applyPreview = (url) => {
                 if (!panel.isConnected || !url) return;
+                delete panel.dataset.gicPreviewPending;
                 img.src = url;
                 if (typeof img.decode === 'function') {
                     img.decode().catch(() => {});
@@ -7448,13 +7522,29 @@ function fitPreviewToViewport(panel) {
             if (cachedPreview) {
                 applyPreview(cachedPreview);
             } else {
-                // まずサムネイルを即表示し、1024pxプレビュー完成後に差し替える
-                ensurePreviewUrl(origFile, charName).then(applyPreview).catch(() => {});
+                // 260pxの黒枠付き正方形サムネイルは見せない。
+                // プレビュー完成まで最大450msだけ非表示で待ち、間に合わなければサムネイルで表示する。
+                panel.dataset.gicPreviewPending = '1';
+                panel.style.setProperty('visibility', 'hidden', 'important');
+                const release = () => {
+                    if (panel.dataset.gicPreviewPending !== '1') return;
+                    delete panel.dataset.gicPreviewPending;
+                    if (panel.isConnected) fitPreviewToViewport(panel);
+                };
+                const holdTimer = setTimeout(release, 450);
+                ensurePreviewUrl(origFile, charName).then((url) => {
+                    clearTimeout(holdTimer);
+                    if (url) applyPreview(url);
+                    else release();
+                }).catch(() => { clearTimeout(holdTimer); release(); });
             }
         });
     } catch (e) {
         console.warn('[GIC] fitPreviewToViewport img差し替えエラー:', e);
     }
+
+    // プレビュー生成待ち中は、サムネイルのサイズでレイアウトしない
+    if (panel.dataset.gicPreviewPending === '1') return;
 
     if (window.__gicPendingPreview) {
         fitVideoPreview(panel, window.__gicPendingPreview);
@@ -7565,6 +7655,11 @@ function fitPreviewToViewport(panel) {
             closeBtn.style.setProperty('transform-origin', 'left center', 'important');
             closeBtn.style.setProperty('margin', '0', 'important');
             closeBtn.style.setProperty('z-index', '15001', 'important');
+        }
+
+        if (window.__gicPreviewT0 && panel.dataset.gicTimed !== '1') {
+            panel.dataset.gicTimed = '1';
+            console.log(`[GIC] ⏱ 拡大ビュー表示まで ${Math.round(performance.now() - window.__gicPreviewT0)}ms`);
         }
     };
 
@@ -9489,6 +9584,9 @@ async function handlePageSwitchAsync() {
         } catch (_) { /* ignore */ }
 
         await new Promise(r => requestAnimationFrame(r));
+        setTimeout(() => {
+            try { prefetchVisibleOriginalPreviews(); } catch (e) { /* ignore */ }
+        }, 100);
     } finally {
         if (thumbContainer) {
             if (origVisibility) {
@@ -11567,6 +11665,7 @@ function initializeGIC() {
     createDeleteImageButton();   // ★ 追加
     setupListeners();
     setupGalleryObserverForGic();
+    installFastPreviewOpen();
     exposeGicApi();
 
     validatePersistedState().catch(e => console.warn('[GIC] 永続化状態の検証に失敗:', e));
@@ -12012,6 +12111,7 @@ export async function activate() {
         setupGalleryDragToJson();
         if (!document.getElementById(GALLERY_BUTTON_ID)) createGalleryButton();
         setupGalleryObserverForGic();
+        installFastPreviewOpen();
         exposeGicApi();
         applyGalleryLayout();
     }
