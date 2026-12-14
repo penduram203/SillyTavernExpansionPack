@@ -1422,49 +1422,6 @@ function ensureManualModal() {
     return modal;
 }
 
-function updateValuesDisplayOnly() {
-    const modal = document.getElementById(MANUAL_MODAL_ID);
-    if (!modal) return;
-    const charName = _currentManualCharName || getCurrentCharName();
-    if (!charName) return;
-    
-    const manualData = loadManualWildcardsForChar(charName);
-    const wildcards = manualData.wildcards || {};
-    const selected = manualData.selected || {};
-    
-    const cards = modal.querySelectorAll('.rpw-manual-card');
-    cards.forEach(card => {
-        const keyLabel = card.querySelector('.rpw-manual-key');
-        if (!keyLabel) return;
-        const key = keyLabel.textContent;
-        const values = wildcards[key] || [];
-        const currentSelected = selected[key] || values[0] || '';
-        
-        const valuesDiv = card.querySelector('.rpw-manual-values');
-        if (!valuesDiv) return;
-        
-        valuesDiv.innerHTML = '';
-        if (values.length === 0) {
-            valuesDiv.innerHTML = '<span style="color:#718096;font-style:italic;">(値が未設定)</span>';
-        } else {
-            values.forEach((v, idx) => {
-                const span = document.createElement('span');
-                if (v === currentSelected) {
-                    span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
-                    span.textContent = `[${v}]`;
-                } else {
-                    span.style.cssText = 'display: inline-block; margin: 1px 2px;';
-                    span.textContent = v;
-                }
-                valuesDiv.appendChild(span);
-                if (idx < values.length - 1) {
-                    valuesDiv.appendChild(document.createTextNode(', '));
-                }
-            });
-        }
-    });
-}
-
 // ============================================================
 // ★ rawText から指定キーの行を削除するヘルパー
 // ============================================================
