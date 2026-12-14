@@ -7598,10 +7598,10 @@ setTimeout(forceCleanGhostDom, 2500);
             manualModal.style.transform = 'none';
             
             // ★ サイズ: 通常ウィンドウと同一の幅、高さも揃える
-            manualModal.style.width = `${rpwRect.width}px`;
-            manualModal.style.height = `${rpwRect.height}px`; 
-            manualModal.style.minWidth = `${rpwRect.width}px`;
-            manualModal.style.minHeight = `${rpwRect.height}px`;
+            manualModal.style.width = `46vw`;
+            manualModal.style.height = `40vh`; 
+            manualModal.style.minWidth = `46vw`;
+            manualModal.style.minHeight = `40vh`;
             
             manualModal.style.zIndex = '26001';
             manualModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
