@@ -5321,6 +5321,39 @@ function setupImmediateThumbCacheInterceptor() {
 // ============================================================
 let _lastHoverThumb = null;
 
+function prefetchVisibleOriginalPreviews() {
+    const charName = getCurrentCharacterName();
+    const gallery = document.getElementById('gallery');
+    if (!charName || !gallery) return;
+
+    const knownFiles = _gicKnownFilesByChar.get(charName);
+    const queue = [];
+    const seen = new Set();
+
+    gallery.querySelectorAll('.nGY2GThumbnail, .nGY2GThumbnail_l1, .nGY2Item').forEach((thumb) => {
+        if (queue.length >= 12) return;
+        const title = (thumb.getAttribute('title') || '').trim();
+        if (!title || isVideoFile(title)) return;
+        const orig = resolveOriginalFileName(title);
+        if (!orig || seen.has(orig)) return;
+        if (!/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(orig)) return;
+        if (knownFiles && !knownFiles.has(orig)) return;
+        if (_imgBlobUrlCache.has(`${charName}:${orig}`)) return;
+        seen.add(orig);
+        queue.push(orig);
+    });
+
+    if (!queue.length) return;
+    let index = 0;
+    const worker = async () => {
+        while (index < queue.length) {
+            const orig = queue[index++];
+            try { await fetchAndCacheImage(charName, orig); } catch (e) { /* ignore */ }
+        }
+    };
+    Promise.all([worker(), worker(), worker()]).catch(() => {});
+}
+
 function setupHoverPreload() {
     if (window.__gicHoverPreloadInstalled) return;
     window.__gicHoverPreloadInstalled = true;
@@ -7323,10 +7356,30 @@ function fitPreviewToViewport(panel) {
                 (cachedBlobUrl ? ' (cache)' : '')
             );
 
-            // 二重差し替え防止フラグを立ててから src を更新
+            // 二重差し替え防止フラグを立てる
             img.dataset.gicPreviewOriginal = '1';
-            img.src = origSrc;
             img.dataset.gicFitBound = '';
+
+            const applyOriginal = () => {
+                if (!panel.isConnected) return;
+                img.src = origSrc;
+                if (typeof img.decode === 'function') {
+                    img.decode().catch(() => {});
+                }
+                requestAnimationFrame(() => fitPreviewToViewport(panel));
+            };
+
+            if (cachedBlobUrl) {
+                // メモリキャッシュ済みなら即座に高解像度へ差し替え
+                img.src = origSrc;
+            } else {
+                // まずサムネイルを即表示し、元画像は読み込み完了後に差し替える
+                const preloader = new Image();
+                preloader.decoding = 'async';
+                preloader.onload = applyOriginal;
+                preloader.onerror = () => { /* サムネイル表示のまま維持 */ };
+                preloader.src = origSrc;
+            }
         });
     } catch (e) {
         console.warn('[GIC] fitPreviewToViewport img差し替えエラー:', e);
@@ -9631,15 +9684,6 @@ function setupGalleryObserverForGic() {
 }
 
 function openGalleryFromGic(force = false) {
-    // ★ 追加: 現在のキャラクター名を取得し、有効かどうかをチェック
-    // 起動直後などでキャラクターが未確定の場合は、ここで処理を中断してエラーを防ぐ
-    const ctx = typeof window.SillyTavern !== 'undefined' ? window.SillyTavern.getContext() : null;
-    const charName = ctx?.characters?.[ctx?.characterId]?.name || '';
-    
-    if (!charName || typeof charName !== 'string' || charName.trim() === '') {
-        console.warn('[GIC] キャラクター名が無効なため、ギャラリーの初期化/表示をスキップします');
-        return;
-    }
     if (isGalleryOpen()) { clearGalleryOpenInFlight(); return true; }
 
     // ★ force=true の場合は in-flight ガードを無視して強制オープン
@@ -9656,6 +9700,10 @@ function openGalleryFromGic(force = false) {
             dedupeGalleryElements();
             syncGalleryButtonVisibility();
             applyGalleryLayout();
+            // 表示中サムネイルの元画像を裏で先読みし、クリック時の待ちをなくす
+            setTimeout(() => {
+                try { prefetchVisibleOriginalPreviews(); } catch (e) { /* ignore */ }
+            }, 200);
         }, 50);
     };
 
