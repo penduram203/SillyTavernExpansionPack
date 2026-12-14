@@ -1422,6 +1422,66 @@ function ensureManualModal() {
     return modal;
 }
 
+function updateValuesDisplayOnly() {
+    const modal = document.getElementById(MANUAL_MODAL_ID);
+    if (!modal) return;
+    const charName = _currentManualCharName || getCurrentCharName();
+    if (!charName) return;
+    
+    const manualData = loadManualWildcardsForChar(charName);
+    const wildcards = manualData.wildcards || {};
+    const selected = manualData.selected || {};
+    
+    const cards = modal.querySelectorAll('.rpw-manual-card');
+    cards.forEach(card => {
+        const keyLabel = card.querySelector('.rpw-manual-key');
+        if (!keyLabel) return;
+        const key = keyLabel.textContent;
+        const values = wildcards[key] || [];
+        const currentSelected = selected[key] || values[0] || '';
+        
+        const valuesDiv = card.querySelector('.rpw-manual-values');
+        if (!valuesDiv) return;
+        
+        valuesDiv.innerHTML = '';
+        if (values.length === 0) {
+            valuesDiv.innerHTML = '<span style="color:#718096;font-style:italic;">(値が未設定)</span>';
+        } else {
+            values.forEach((v, idx) => {
+                const span = document.createElement('span');
+                if (v === currentSelected) {
+                    span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
+                    span.textContent = `[${v}]`;
+                } else {
+                    span.style.cssText = 'display: inline-block; margin: 1px 2px;';
+                    span.textContent = v;
+                }
+                valuesDiv.appendChild(span);
+                if (idx < values.length - 1) {
+                    valuesDiv.appendChild(document.createTextNode(', '));
+                }
+            });
+        }
+    });
+}
+
+// ============================================================
+// ★ rawText から指定キーの行を削除するヘルパー
+// ============================================================
+function removeLineFromRawText(rawText, keyToRemove) {
+    const lines = (rawText || '').split(/\r?\n/);
+    const newLines = lines.filter(line => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) return true;
+        const m = trimmed.match(/^([^=]+?)\s*=\s*(.*)$/);
+        if (m && m[1].trim() === keyToRemove) return false;
+        return true;
+    });
+    return newLines.join('\n');
+}
+
+// random_prompt_wildcard.js 内の renderManualWildcardList() を以下のように完全に置き換え
+
 function renderManualWildcardList() {
     const modal = document.getElementById(MANUAL_MODAL_ID);
     if (!modal) return;
@@ -1457,20 +1517,26 @@ function renderManualWildcardList() {
         const values = wildcards[key] || [];
         const currentSelected = selected[key] || values[0] || '';
         
-        const row = document.createElement('div');
-        row.style.cssText = `
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 0px;
-            padding: 0px 12px;
+        const card = document.createElement('div');
+        card.className = 'rpw-manual-card';
+        card.style.cssText = `
+            margin-bottom: 12px;
+            padding: 10px 12px;
             background: #1a202c;
             border: 1px solid #4a5568;
             border-left: 3px solid #d69e2e;
             border-radius: 4px;
         `;
         
-        // キー名
+        // ── 1行目: キー名 + 編集用input + ❌ボタン ──
+        const cardHeader = document.createElement('div');
+        cardHeader.style.cssText = `
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        `;
+        
         const keyLabel = document.createElement('span');
         keyLabel.className = 'rpw-manual-key';
         keyLabel.textContent = key;
@@ -1481,109 +1547,140 @@ function renderManualWildcardList() {
             white-space: nowrap;
             min-width: 80px;
         `;
-        row.appendChild(keyLabel);
+        cardHeader.appendChild(keyLabel);
         
-        // 値の表示（クリックで編集）
-        const valuesDisplay = document.createElement('span');
-        valuesDisplay.className = 'rpw-manual-values-display';
-        valuesDisplay.style.cssText = `
-            flex: 1;
+        const editInput = document.createElement('input');
+        editInput.type = 'text';
+        editInput.className = 'rpw-manual-edit';
+        editInput.value = values.join(', ');
+        editInput.placeholder = 'red, orange, yellow, ...';
+        editInput.style.cssText = `
+            flex: 1 1 auto;
+            min-width: 0;
+            padding: 4px 8px;
+            background-color: #0d1117;
+            color: #e2e8f0;
+            border: 1px solid #4a5568;
+            border-radius: 3px;
+            font-family: monospace;
+            font-size: 13px;
+            outline: none;
+            box-sizing: border-box;
+        `;
+        editInput.addEventListener('focus', () => {
+            editInput.style.borderColor = '#63b3ed';
+        });
+        editInput.addEventListener('blur', () => {
+            editInput.style.borderColor = '#4a5568';
+        });
+        
+        // ★ 修正: input イベントでは DOM を再構築せず、値の表示だけを更新
+        editInput.addEventListener('input', () => {
+            const newValues = editInput.value.split(',').map(v => v.trim()).filter(Boolean);
+            const currentData = loadManualWildcardsForChar(charName);
+            const newWildcards = { ...currentData.wildcards, [key]: newValues };
+            const newSelected = { ...currentData.selected };
+            // 選択値が新しい値のリストに存在しない場合は先頭にリセット
+            if (newValues.length === 0 || !newValues.includes(newSelected[key])) {
+                newSelected[key] = newValues[0] || '';
+            }
+            const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
+            saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            // ★ 重要: DOM を再構築せず、値の表示部分だけを更新
+            //   これによりフォーカスが失われず、他の Manual Wildcard に
+            //   影響を与えない
+            updateValuesDisplayOnly();
+        });
+        
+        // ★ blur 時にも保存（念のため）
+        editInput.addEventListener('blur', () => {
+            const newValues = editInput.value.split(',').map(v => v.trim()).filter(Boolean);
+            const currentData = loadManualWildcardsForChar(charName);
+            const newWildcards = { ...currentData.wildcards, [key]: newValues };
+            const newSelected = { ...currentData.selected };
+            if (newValues.length === 0 || !newValues.includes(newSelected[key])) {
+                newSelected[key] = newValues[0] || '';
+            }
+            const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
+            saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+        });
+        
+        cardHeader.appendChild(editInput);
+        
+        // ★ 追加: ❌削除ボタン
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.textContent = '✕';
+        deleteBtn.title = `Manual Wildcard "${key}" を削除`;
+        deleteBtn.style.cssText = `
+            flex: 0 0 auto;
+            width: 28px;
+            height: 28px;
+            padding: 0;
+            background-color: #e53e3e;
+            color: #ffffff;
+            border: 1px solid #c53030;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        `;
+        deleteBtn.addEventListener('mouseenter', () => {
+            deleteBtn.style.backgroundColor = '#c53030';
+        });
+        deleteBtn.addEventListener('mouseleave', () => {
+            deleteBtn.style.backgroundColor = '#e53e3e';
+        });
+        deleteBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!confirm(`Manual Wildcard "${key}" を削除しますか？\nこの操作は取り消せません。`)) return;
+            const currentData = loadManualWildcardsForChar(charName);
+            const newWildcards = { ...currentData.wildcards };
+            delete newWildcards[key];
+            const newSelected = { ...currentData.selected };
+            delete newSelected[key];
+            const newRawText = removeLineFromRawText(currentData.rawText, key);
+            saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            renderManualWildcardList();
+        });
+        cardHeader.appendChild(deleteBtn);
+        
+        card.appendChild(cardHeader);
+        
+        // ── 2行目: 値の表示（選択中を強調） ──
+        const valuesDiv = document.createElement('div');
+        valuesDiv.className = 'rpw-manual-values';
+        valuesDiv.style.cssText = `
             color: #e2e8f0;
             word-break: break-word;
-            cursor: pointer;
-            padding: 4px 8px;
-            border-radius: 3px;
-            transition: background-color 0.15s ease;
+            padding-left: 4px;
         `;
-        valuesDisplay.title = 'クリックして編集';
         
-        // ホバー効果
-        valuesDisplay.addEventListener('mouseenter', () => {
-            valuesDisplay.style.backgroundColor = '#2d3748';
-        });
-        valuesDisplay.addEventListener('mouseleave', () => {
-            valuesDisplay.style.backgroundColor = 'transparent';
-        });
-        
-        // 値を強調表示付きで表示
         if (values.length === 0) {
-            valuesDisplay.innerHTML = '<span style="color:#718096;font-style:italic;">(値が未設定)</span>';
+            valuesDiv.innerHTML = '<span style="color:#718096;font-style:italic;">(値が未設定)</span>';
         } else {
             values.forEach((v, idx) => {
                 const span = document.createElement('span');
                 if (v === currentSelected) {
-                    // 選択中の単語を黄色背景で強調
                     span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
                     span.textContent = `[${v}]`;
                 } else {
                     span.style.cssText = 'display: inline-block; margin: 1px 2px;';
                     span.textContent = v;
                 }
-                valuesDisplay.appendChild(span);
+                valuesDiv.appendChild(span);
                 if (idx < values.length - 1) {
-                    valuesDisplay.appendChild(document.createTextNode(', '));
+                    valuesDiv.appendChild(document.createTextNode(', '));
                 }
             });
         }
         
-        // クリックで編集モード
-        valuesDisplay.addEventListener('click', () => {
-            // input[type="text"]に置き換え
-            const editInput = document.createElement('input');
-            editInput.type = 'text';
-            editInput.className = 'rpw-manual-edit-input';
-            editInput.value = values.join(', ');
-            editInput.style.cssText = `
-                flex: 1;
-                padding: 4px 8px;
-                background-color: #0d1117;
-                color: #e2e8f0;
-                border: 1px solid #63b3ed;
-                border-radius: 3px;
-                font-family: monospace;
-                font-size: 14px;
-                outline: none;
-                box-sizing: border-box;
-            `;
-            
-            valuesDisplay.replaceWith(editInput);
-            editInput.focus();
-            editInput.select();
-            
-            // blurで保存
-            const saveAndRestore = () => {
-                const newValues = editInput.value.split(',').map(v => v.trim()).filter(Boolean);
-                const currentData = loadManualWildcardsForChar(charName);
-                const newWildcards = { ...currentData.wildcards, [key]: newValues };
-                const newSelected = { ...currentData.selected };
-                
-                // 選択値が新しい値のリストに存在しない場合は先頭にリセット
-                if (newValues.length === 0 || !newValues.includes(newSelected[key])) {
-                    newSelected[key] = newValues[0] || '';
-                }
-                
-                // rawText を再構築
-                const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
-                saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
-                renderManualWildcardList();
-            };
-            
-            editInput.addEventListener('blur', saveAndRestore);
-            
-            // Enterで保存
-            editInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    editInput.blur();
-                } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    renderManualWildcardList(); // 編集をキャンセル
-                }
-            });
-        });
-        
-        row.appendChild(valuesDisplay);
-        body.appendChild(row);
+        card.appendChild(valuesDiv);
+        body.appendChild(card);
     }
     
     // ★ 新規キー追加ボタン
@@ -1664,51 +1761,37 @@ function changeAllManualWildcards() {
         return;
     }
     
-    const manualModal = document.getElementById(MANUAL_MODAL_ID);
-    if (!manualModal) {
-        console.warn(LOG, 'Manual Wildcard: モーダルが見つかりません');
-        return;
-    }
-    
-    const textarea = manualModal.querySelector('#rpw-manual-textarea');
-    if (!textarea) {
-        console.warn(LOG, 'Manual Wildcard: textarea が見つかりません');
-        return;
-    }
-    
-    const rawText = textarea.value;
-    const wildcards = parseWildcardText(rawText);
-    
-    // 現在のデータを読み込み
-    const currentData = loadManualWildcardsForChar(charName);
-    const newSelected = { ...currentData.selected };
+    // ★ 修正: textarea を参照せず、loadManualWildcardsForChar() から直接読み込む
+    const manualData = loadManualWildcardsForChar(charName);
+    const wildcards = manualData.wildcards || {};
+    const newSelected = { ...manualData.selected };
     
     let changed = false;
     for (const key of Object.keys(wildcards)) {
-        if (key.endsWith('??')) {
-            const values = wildcards[key];
-            if (values.length === 0) continue;
-            
-            const currentVal = newSelected[key] || values[0];
-            // 現在の値を除いた候補からランダム選択
-            let candidates = values.filter(v => v !== currentVal);
-            if (candidates.length === 0) candidates = values;
-            
-            const newVal = candidates[Math.floor(Math.random() * candidates.length)];
-            if (newVal !== currentVal) {
-                newSelected[key] = newVal;
-                changed = true;
-                console.log(LOG, `Manual Wildcard 変更: ${key} = ${newVal}`);
-            }
+        if (!key.endsWith('??')) continue;
+        
+        const values = wildcards[key];
+        if (values.length === 0) continue;
+        
+        const currentVal = newSelected[key] || values[0];
+        // 現在の値を除いた候補からランダム選択
+        let candidates = values.filter(v => v !== currentVal);
+        if (candidates.length === 0) candidates = values;
+        
+        const newVal = candidates[Math.floor(Math.random() * candidates.length)];
+        if (newVal !== currentVal) {
+            newSelected[key] = newVal;
+            changed = true;
+            console.log(LOG, `Manual Wildcard 変更: ${key} = ${newVal}`);
         }
     }
     
     if (changed) {
-        saveManualWildcardsForChar(charName, rawText, wildcards, newSelected);
+        saveManualWildcardsForChar(charName, manualData.rawText, wildcards, newSelected);
         console.log(LOG, 'Manual Wildcard を変更:', newSelected);
     }
     
-    // ★ 重要: UI を再描画して新しい選択値を強調表示
+    // ★ 重要: 完全な再描画で新しい選択値を強調表示
     renderManualWildcardList();
 }
 
