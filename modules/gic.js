@@ -9631,6 +9631,15 @@ function setupGalleryObserverForGic() {
 }
 
 function openGalleryFromGic(force = false) {
+    // ★ 追加: 現在のキャラクター名を取得し、有効かどうかをチェック
+    // 起動直後などでキャラクターが未確定の場合は、ここで処理を中断してエラーを防ぐ
+    const ctx = typeof window.SillyTavern !== 'undefined' ? window.SillyTavern.getContext() : null;
+    const charName = ctx?.characters?.[ctx?.characterId]?.name || '';
+    
+    if (!charName || typeof charName !== 'string' || charName.trim() === '') {
+        console.warn('[GIC] キャラクター名が無効なため、ギャラリーの初期化/表示をスキップします');
+        return;
+    }
     if (isGalleryOpen()) { clearGalleryOpenInFlight(); return true; }
 
     // ★ force=true の場合は in-flight ガードを無視して強制オープン
