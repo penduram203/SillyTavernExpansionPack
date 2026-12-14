@@ -1481,21 +1481,6 @@ function removeLineFromRawText(rawText, keyToRemove) {
 }
 
 // ============================================================
-// ★ rawText から指定キーの行を削除するヘルパー
-// ============================================================
-function removeLineFromRawText(rawText, keyToRemove) {
-    const lines = (rawText || '').split(/\r?\n/);
-    const newLines = lines.filter(line => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) return true;
-        const m = trimmed.match(/^([^=]+?)\s*=\s*(.*)$/);
-        if (m && m[1].trim() === keyToRemove) return false;
-        return true;
-    });
-    return newLines.join('\n');
-}
-
-// ============================================================
 // ★ 値の表示部分だけを更新（DOM 再構築なし）
 //   input 入力中にフォーカスを維持するため、完全再描画を避ける
 // ============================================================
