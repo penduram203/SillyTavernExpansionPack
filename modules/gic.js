@@ -1308,6 +1308,8 @@ let _thumbDbPromise = null;
 // ★ 画像 blob キャッシュ状態
 let _imgDbPromise = null;
 const _imgBlobUrlCache = new Map();
+const _previewUrlCache = new Map();
+const MAX_PREVIEW_BLOB_CACHE = 6;
 let _imgPreloading = false;
 
 // ★ ギャラリーの開閉状態追跡
@@ -4198,6 +4200,76 @@ async function generateImageThumbnailBlob(imageUrl, size = getThumbnailSize(IMG_
     });
 }
 
+// 1024px プレビューを生成する。正方形にせず、元のアスペクト比を維持する。
+async function generatePreviewBlob(imageUrl, maxSize = 1024) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const vw = img.naturalWidth;
+                const vh = img.naturalHeight;
+                if (!vw || !vh) return resolve(null);
+                const scale = Math.min(1, maxSize / Math.max(vw, vh));
+                const w = Math.max(1, Math.round(vw * scale));
+                const h = Math.max(1, Math.round(vh * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) return resolve(null);
+                ctx.drawImage(img, 0, 0, w, h);
+                const finish = (blob) => resolve(blob || null);
+                canvas.toBlob((blob) => {
+                    if (blob) return finish(blob);
+                    canvas.toBlob(finish, 'image/png');
+                }, 'image/webp', 0.82);
+            } catch (e) {
+                resolve(null);
+            }
+        };
+        img.onerror = () => resolve(null);
+        img.decoding = 'async';
+        img.src = imageUrl;
+    });
+}
+
+async function ensurePreviewUrl(imageFileName, charName) {
+    if (!imageFileName || !charName) return null;
+    const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
+    const knownFiles = _gicKnownFilesByChar.get(charName);
+    if (knownFiles && !knownFiles.has(imageFileName)) return null;
+
+    const cacheKey = `${charName}:${imageFileName}:preview1024`;
+    if (_previewUrlCache.has(cacheKey)) {
+        const url = _previewUrlCache.get(cacheKey);
+        _previewUrlCache.delete(cacheKey);
+        _previewUrlCache.set(cacheKey, url);
+        return url;
+    }
+
+    let blob = null;
+    try { blob = await getImgFromDB(cacheKey); } catch (e) { /* ignore */ }
+    if (!blob) {
+        const sourceUrl = _imgBlobUrlCache.get(`${charName}:${imageFileName}`)
+            || ('/user/images/' + encodeURIComponent(charName) + '/' + encodeURIComponent(imageFileName));
+        blob = await generatePreviewBlob(sourceUrl, 1024);
+        if (blob) {
+            try { await putImgInDB(cacheKey, blob); } catch (e) { /* ignore */ }
+        }
+    }
+    if (!blob || !isGicCharStillCurrent(charName, startGen)) return null;
+
+    const url = URL.createObjectURL(blob);
+    _previewUrlCache.set(cacheKey, url);
+    while (_previewUrlCache.size > MAX_PREVIEW_BLOB_CACHE) {
+        const oldestKey = _previewUrlCache.keys().next().value;
+        const oldUrl = _previewUrlCache.get(oldestKey);
+        _previewUrlCache.delete(oldestKey);
+        if (oldUrl) revokeTrackedBlobUrl(oldUrl, 1000);
+    }
+    return url;
+}
+
 async function ensureImageThumbnail(imageFileName, charName) {
     if (!imageFileName || !charName) return null;
     const startGen = typeof getGicSwitchGeneration === 'function' ? getGicSwitchGeneration() : null;
@@ -5338,7 +5410,7 @@ function prefetchVisibleOriginalPreviews() {
         if (!orig || seen.has(orig)) return;
         if (!/\.(png|jpe?g|webp|gif|avif|bmp)$/i.test(orig)) return;
         if (knownFiles && !knownFiles.has(orig)) return;
-        if (_imgBlobUrlCache.has(`${charName}:${orig}`)) return;
+        if (_previewUrlCache.has(`${charName}:${orig}:preview1024`)) return;
         seen.add(orig);
         queue.push(orig);
     });
@@ -5348,10 +5420,10 @@ function prefetchVisibleOriginalPreviews() {
     const worker = async () => {
         while (index < queue.length) {
             const orig = queue[index++];
-            try { await fetchAndCacheImage(charName, orig); } catch (e) { /* ignore */ }
+            try { await ensurePreviewUrl(orig, charName); } catch (e) { /* ignore */ }
         }
     };
-    Promise.all([worker(), worker(), worker()]).catch(() => {});
+    Promise.all([worker(), worker(), worker(), worker()]).catch(() => {});
 }
 
 function setupHoverPreload() {
@@ -7360,25 +7432,24 @@ function fitPreviewToViewport(panel) {
             img.dataset.gicPreviewOriginal = '1';
             img.dataset.gicFitBound = '';
 
-            const applyOriginal = () => {
-                if (!panel.isConnected) return;
-                img.src = origSrc;
+            // 1024pxプレビューを即表示候補にする。フル解像度PNGは使わない。
+            const previewKey = `${charName}:${origFile}:preview1024`;
+            const cachedPreview = _previewUrlCache.get(previewKey);
+
+            const applyPreview = (url) => {
+                if (!panel.isConnected || !url) return;
+                img.src = url;
                 if (typeof img.decode === 'function') {
                     img.decode().catch(() => {});
                 }
                 requestAnimationFrame(() => fitPreviewToViewport(panel));
             };
 
-            if (cachedBlobUrl) {
-                // メモリキャッシュ済みなら即座に高解像度へ差し替え
-                img.src = origSrc;
+            if (cachedPreview) {
+                applyPreview(cachedPreview);
             } else {
-                // まずサムネイルを即表示し、元画像は読み込み完了後に差し替える
-                const preloader = new Image();
-                preloader.decoding = 'async';
-                preloader.onload = applyOriginal;
-                preloader.onerror = () => { /* サムネイル表示のまま維持 */ };
-                preloader.src = origSrc;
+                // まずサムネイルを即表示し、1024pxプレビュー完成後に差し替える
+                ensurePreviewUrl(origFile, charName).then(applyPreview).catch(() => {});
             }
         });
     } catch (e) {
@@ -7740,6 +7811,12 @@ function releaseGicMemoryForChar(charName) {
 
     for (const key of [..._animatedMediaCache.keys()]) {
         if (key.startsWith(prefix)) _animatedMediaCache.delete(key);
+    }
+
+    for (const [key, url] of [..._previewUrlCache.entries()]) {
+        if (!key.startsWith(prefix)) continue;
+        revokeTrackedBlobUrl(url, 500);
+        _previewUrlCache.delete(key);
     }
 
     if (window.__gicCacheWarmedFor === charName) window.__gicCacheWarmedFor = '';
