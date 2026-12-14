@@ -7624,35 +7624,33 @@ setTimeout(forceCleanGhostDom, 2500);
                     closeWildcardExternalWindow();
                 });
             }
-        }
+        }// stj_editor.js 内の openWildcardExternalWindow() 関数内の外側クリックハンドラを以下のように修正
 
         if (!rpwModal.dataset.stjOutsideCloseBound) {
             rpwModal.dataset.stjOutsideCloseBound = '1';
-        
             document.addEventListener(
                 'pointerdown',
                 (event) => {
                     if (!rpwModal.isConnected) return;
-        
                     if (rpwModal.dataset.stjExternalWindow !== '1') return;
-        
                     if (window.getComputedStyle(rpwModal).display === 'none') {
                         return;
                     }
-        
                     if (rpwModal.contains(event.target)) {
                         return;
                     }
-        
+                    // ★ 追加: Manual Wildcardモーダル内をクリックした時も除外
+                    const manualModal = document.getElementById('rpw-manual-modal');
+                    if (manualModal && manualModal.contains(event.target)) {
+                        return;
+                    }
                     const wcBtn = document.getElementById('stj_cell_wildcard_btn');
-        
                     if (
                         wcBtn &&
                         (wcBtn === event.target || wcBtn.contains(event.target))
                     ) {
                         return;
                     }
-        
                     closeWildcardExternalWindow();
                 },
                 true
