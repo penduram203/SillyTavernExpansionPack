@@ -4385,6 +4385,18 @@ setTimeout(forceCleanGhostDom, 2500);
             const s = document.createElement('style');
             s.id = 'stj-cell-keyword-style';
             s.textContent = `
+                /* ★ 追加: 空のキーワードを持つセルを非表示・クリック不能にする */
+                #stj_keywords_container .stj-keyword-item[data-keyword=""],
+                #stj_keywords_container .stj-keyword-item:not([data-keyword]) {
+                    display: none !important;
+                    pointer-events: none !important;
+                    visibility: hidden !important;
+                }
+                
+                #stj_keywords_container.stj-tree-mode {
+                    --stj-tree-scale: var(--exp-scale, 1);
+                    position: relative;
+                }
                 #stj_keywords_container.stj-tree-mode {
                     --stj-tree-scale: var(--exp-scale, 1);
                     position: relative;
