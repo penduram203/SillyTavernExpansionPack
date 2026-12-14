@@ -7543,29 +7543,23 @@ setTimeout(forceCleanGhostDom, 2500);
         const ctx = getSTContext();
         const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
         if (!char) return;
-    
         const wcBtn = document.getElementById('stj_cell_wildcard_btn');
         const inlineHost = document.getElementById('stj_cell_wildcard_inline_host');
         if (inlineHost) {
             inlineHost.innerHTML = '';
             inlineHost.style.display = 'none';
         }
-    
         try {
             window.RandomPromptWildcard?.openModal?.();
         } catch (_) { /* ignore */ }
-    
         const rpwModal = document.getElementById('rpw-modal');
         if (!rpwModal) return;
-    
         if (rpwModal.parentElement !== document.body) {
             document.body.appendChild(rpwModal);
         }
-    
         delete rpwModal.dataset.stjDocked;
         rpwModal.dataset.stjExternalWindow = '1';
         rpwModal.classList.add('visible');
-    
         rpwModal.style.setProperty('display', 'block', 'important');
         rpwModal.style.position = 'fixed';
         rpwModal.style.top = '27vh';
@@ -7581,7 +7575,12 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.maxHeight = '76vh';
         rpwModal.style.zIndex = '26000';
         rpwModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
-    
+        
+        // ★ 追加: タイトルを「（キャラクター名） Wildcard」に更新
+        if (typeof updateWildcardPanelCharTitle === 'function') {
+            updateWildcardPanelCharTitle(rpwModal, char.name);
+        }
+        
         const closeBtn = rpwModal.querySelector('#rpw-close-button');
         if (closeBtn) {
             closeBtn.style.display = '';
