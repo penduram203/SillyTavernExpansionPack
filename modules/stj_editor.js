@@ -7591,8 +7591,8 @@ setTimeout(forceCleanGhostDom, 2500);
             manualModal.style.position = 'fixed';
             
             // ★ 位置: 通常ウィンドウの真下（間隔を少し空ける）
-            manualModal.style.top = `${rpwRect.bottom + 8}px`;
-            manualModal.style.left = `${rpwRect.left}px`;
+            manualModal.style.top = `50vh`;
+            manualModal.style.left = `26vw`;
             manualModal.style.right = 'auto';
             manualModal.style.bottom = 'auto';
             manualModal.style.transform = 'none';
