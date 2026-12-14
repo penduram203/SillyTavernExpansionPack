@@ -7575,38 +7575,44 @@ setTimeout(forceCleanGhostDom, 2500);
         rpwModal.style.maxHeight = '76vh';
         rpwModal.style.zIndex = '26000';
         rpwModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
-        
-        // ★ Manual Wildcard モーダルも開く
+
+        // ★ Manual Wildcard モーダルを開き、位置・サイズを同期
         try {
             window.RandomPromptWildcard?.openManualModal?.();
         } catch (_) { /* ignore */ }
         
         const manualModal = document.getElementById('rpw-manual-modal');
-        if (manualModal) {
-            if (manualModal.parentElement !== document.body) {
-                document.body.appendChild(manualModal);
-            }
-            // rpwModal のサイズ・位置を取得して真下に配置
-            requestAnimationFrame(() => {
-                const rpwRect = rpwModal.getBoundingClientRect();
-                manualModal.dataset.stjExternalWindow = '1';
-                manualModal.classList.add('visible');
-                manualModal.style.setProperty('display', 'flex', 'important');
-                manualModal.style.position = 'fixed';
-                manualModal.style.top = `${rpwRect.bottom + 4}px`;
-                manualModal.style.left = `${rpwRect.left}px`;
-                manualModal.style.right = 'auto';
-                manualModal.style.bottom = 'auto';
-                manualModal.style.transform = 'none';
-                manualModal.style.width = `${rpwRect.width}px`;
-                manualModal.style.minWidth = `${rpwRect.width}px`;
-                manualModal.style.maxWidth = `${rpwRect.width}px`;
-                manualModal.style.height = `${rpwRect.height}px`;
-                manualModal.style.minHeight = `${rpwRect.height}px`;
-                manualModal.style.maxHeight = `${rpwRect.height}px`;
-                manualModal.style.zIndex = '26001';
-                manualModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
-            });
+        if (manualModal && rpwModal) {
+            // 通常ウィンドウの矩形を取得
+            const rpwRect = rpwModal.getBoundingClientRect();
+            
+            manualModal.classList.add('visible');
+            manualModal.style.setProperty('display', 'flex', 'important');
+            manualModal.style.position = 'fixed';
+            
+            // ★ 位置: 通常ウィンドウの真下
+            manualModal.style.top = `${rpwRect.bottom + 4}px`;
+            manualModal.style.left = `${rpwRect.left}px`;
+            manualModal.style.right = 'auto';
+            manualModal.style.bottom = 'auto';
+            manualModal.style.transform = 'none';
+            
+            // ★ サイズ: 通常ウィンドウと同一の幅、高さは半分か固定値など
+            // ここでは「同じサイズ」という要望なので、高さを揃えます。
+            // ただし、画面からはみ出さないように max-height などで調整が必要な場合があります。
+            manualModal.style.width = `${rpwRect.width}px`;
+            manualModal.style.height = `${rpwRect.height}px`; 
+            manualModal.style.minWidth = `${rpwRect.width}px`;
+            manualModal.style.minHeight = `${rpwRect.height}px`;
+            
+            manualModal.style.zIndex = '26001'; // 通常ウィンドウより少し高く
+            manualModal.style.boxShadow = '0 14px 36px rgba(0, 0, 0, 0.75)';
+            manualModal.style.borderRadius = '8px';
+            manualModal.style.border = '2px solid #4a5568';
+            manualModal.style.backgroundColor = '#1a202c';
+            manualModal.style.flexDirection = 'column';
+            manualModal.style.overflow = 'hidden';
+            manualModal.style.boxSizing = 'border-box';
         }
         // ★ 追加: タイトルを「（キャラクター名） Wildcard」に更新
         if (typeof updateWildcardPanelCharTitle === 'function') {
@@ -7637,14 +7643,18 @@ setTimeout(forceCleanGhostDom, 2500);
                     if (window.getComputedStyle(rpwModal).display === 'none') {
                         return;
                     }
+                    
+                    // ★ 修正: 通常 Wildcard モーダル内なら OK
                     if (rpwModal.contains(event.target)) {
                         return;
                     }
-                    // ★ 追加: Manual Wildcardモーダル内をクリックした時も除外
+                    
+                    // ★ 修正: Manual Wildcard モーダル内なら OK
                     const manualModal = document.getElementById('rpw-manual-modal');
                     if (manualModal && manualModal.contains(event.target)) {
                         return;
                     }
+                    
                     const wcBtn = document.getElementById('stj_cell_wildcard_btn');
                     if (
                         wcBtn &&
@@ -7652,6 +7662,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     ) {
                         return;
                     }
+                    
                     closeWildcardExternalWindow();
                 },
                 true
