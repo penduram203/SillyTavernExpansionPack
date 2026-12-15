@@ -4409,6 +4409,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 #stj_keywords_container .stj-keyword-item:not([data-keyword]) {
                     display: none !important;
                     pointer-events: none !important;
+                    visibility: collapse !important;
                 }
                 
                 #stj_keywords_container.stj-tree-mode {
