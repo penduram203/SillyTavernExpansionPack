@@ -1290,12 +1290,52 @@
         }, 300);
     }
 
+    const INVALID_BAG_KEYS_LS = 'image_display_invalid_bag_keys_v1';
+
+    function isPlaceholderCharacterName(name) {
+        const n = String(name || '').trim();
+        return !n || n === 'Assistant' || n === 'SillyTavern';
+    }
+
+    function _loadInvalidBagKeySet() {
+        try {
+            const raw = localStorage.getItem(INVALID_BAG_KEYS_LS);
+            const arr = raw ? JSON.parse(raw) : [];
+            return new Set(Array.isArray(arr) ? arr.map(String) : []);
+        } catch (e) {
+            return new Set();
+        }
+    }
+
+    function _saveInvalidBagKeySet(set) {
+        try {
+            localStorage.setItem(INVALID_BAG_KEYS_LS, JSON.stringify([...set]));
+        } catch (e) { /* ignore */ }
+    }
+
+    function _rememberInvalidBagKey(key) {
+        const set = _loadInvalidBagKeySet();
+        if (set.has(String(key))) return false;
+        set.add(String(key));
+        _saveInvalidBagKeySet(set);
+        return true;
+    }
+
     function _loadBagStateFromChar() {
         _bagState.clear();
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
             const char = ctx?.characters?.[ctx?.characterId];
             if (!char) return;
+
+            // ★ Assistant は実キャラカードではないため、バッグ状態の保存先にしない。
+            //   ここに残った旧データを毎回クリーニングすると、保存できず
+            //   再起動のたびに同じログと削除処理が繰り返される。
+            if (isPlaceholderCharacterName(char.name)) {
+                console.debug('[ImageDisplay] Assistant のバッグ状態は読み込みません');
+                return;
+            }
+
             const serialized = char?.data?.extensions?.[BAG_STATE_NS];
             if (!serialized || typeof serialized !== 'object') {
                 console.debug('[ImageDisplay] 保存済みバッグ状態なし');
@@ -1323,7 +1363,11 @@
                 
                 // ★ 有効なキーワードでないキーはスキップ
                 if (!validKeywords.has(key)) {
-                    console.log(`[ImageDisplay] 🧹 _loadBagStateFromChar: 無効なバッグキーをスキップ: "${key}"`);
+                    // 同じ不正キーを毎回ログに出さない。初回だけ警告し、
+                    // 以降は localStorage の記録で静かに除外する。
+                    if (_rememberInvalidBagKey(key)) {
+                        console.warn(`[ImageDisplay] 🧹 無効なバッグキーを恒久除外: "${String(key).slice(0, 80)}..."`);
+                    }
                     removed++;
                     continue;
                 }
