@@ -1645,8 +1645,23 @@ function renderManualWildcardList() {
                 
                 const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
                 saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+                
+                // ★ 重要: DOM を再構築せず、値の表示部分だけを更新
+                updateValuesDisplayOnly();
             });
-            editInput.addEventListener('blur', saveAndRestore);
+    
+            // ★ blur 時にも保存（念のため）
+            editInput.addEventListener('blur', () => {
+                const newValues = editInput.value.split(',').map(v => v.trim()).filter(Boolean);
+                const currentData = loadManualWildcardsForChar(charName);
+                const newWildcards = { ...currentData.wildcards, [key]: newValues };
+                const newSelected = { ...currentData.selected };
+                if (newValues.length === 0 || !newValues.includes(newSelected[key])) {
+                    newSelected[key] = newValues[0] || '';
+                }
+                const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
+                saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            });
             
             // Enterで保存、Escapeでキャンセル
             editInput.addEventListener('keydown', (e) => {
