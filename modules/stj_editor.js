@@ -4409,7 +4409,6 @@ setTimeout(forceCleanGhostDom, 2500);
                 #stj_keywords_container .stj-keyword-item:not([data-keyword]) {
                     display: none !important;
                     pointer-events: none !important;
-                    visibility: collapse !important;
                 }
                 
                 #stj_keywords_container.stj-tree-mode {
@@ -9027,18 +9026,18 @@ setTimeout(forceCleanGhostDom, 2500);
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
                     background: #888 !important
                 }
+                #crl-modal .crl-top-header {
+                  visibility: collapse;
+                }
             `;
             document.head.appendChild(s);
         }
-
         document.body.appendChild(modal);
-
         function syncFixedTopHeaderOffset() {
             const modalEl = document.getElementById('stj_export_modal');
             const barEl = document.getElementById('stj_top_header_bar');
             const secEl = document.getElementById('stj_test_section');
             if (!modalEl || !barEl || !secEl) return;
-        
             const barH = barEl.getBoundingClientRect().height || 0;
             const secH = secEl.getBoundingClientRect().height || 0;
             const totalOffset = Math.ceil(barH + secH + 8);
@@ -9047,7 +9046,6 @@ setTimeout(forceCleanGhostDom, 2500);
                 secEl.style.top = `${Math.ceil(barH)}px`;
             }
         }
-
         if (!window.__stjFixedTopObserverInstalled) {
             window.__stjFixedTopObserverInstalled = true;
             const ro = new ResizeObserver(() => requestAnimationFrame(syncFixedTopHeaderOffset));
@@ -9058,22 +9056,17 @@ setTimeout(forceCleanGhostDom, 2500);
             window.addEventListener('resize', () => requestAnimationFrame(syncFixedTopHeaderOffset));
         }
         requestAnimationFrame(syncFixedTopHeaderOffset);
-        
         stjModalEl = modal;
         syncStandaloneContainerTopState();
-
         createConfirmDialog();
         createMessageDialog();
-
         modal.addEventListener('click', (e) => e.stopPropagation());
-
         // ★ ヘッダーのトグルボタン一括設定
         const TOP_PANEL_CONFIGS = [
             { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
             { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
             { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
         ];
-        
         function closeTopPanel(cfg) {
             const body = document.getElementById(cfg.bodyId);
             const btn = modal.querySelector(`#${cfg.btnId}`);
