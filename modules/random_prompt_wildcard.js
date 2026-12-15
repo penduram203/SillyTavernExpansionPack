@@ -1577,7 +1577,7 @@ function ensureManualModal() {
         align-items: center;
         justify-content: space-between;
         padding: 10px 16px;
-        background-color: #700;
+        background-color: #a00;
         border-bottom: 1px solid #4a5568;
         gap: 12px;
     `;
