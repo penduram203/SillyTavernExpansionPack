@@ -1806,9 +1806,8 @@ function renderManualWildcardList() {
                 // ★ 重要: DOM を再構築せず、値の表示部分だけを更新
                 updateValuesDisplayOnly();
             });
-    
-            // ★ blur 時にも保存（念のため）
-            editInput.addEventListener('blur', () => {
+
+            editInput.addEventListener('blur', async () => {
                 const newValues = editInput.value.split(',').map(v => v.trim()).filter(Boolean);
                 const currentData = loadManualWildcardsForChar(charName);
                 const newWildcards = { ...currentData.wildcards, [key]: newValues };
@@ -1817,7 +1816,7 @@ function renderManualWildcardList() {
                     newSelected[key] = newValues[0] || '';
                 }
                 const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
-                saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+                await saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
             });
             
             // Enterで保存、Escapeでキャンセル
@@ -1862,7 +1861,7 @@ function renderManualWildcardList() {
             deleteBtn.style.backgroundColor = '#e53e3e';
         });
 
-        deleteBtn.addEventListener('click', (e) => {
+        deleteBtn.addEventListener('click', async (e) => {
             e.preventDefault();
             e.stopPropagation();
             if (!confirm(`Manual Wildcard "${key}" を削除しますか？\nこの操作は取り消せません。`)) return;
@@ -1871,7 +1870,6 @@ function renderManualWildcardList() {
             const charFromList = ctx?.characters?.[ctx?.characterId];
             const charFromContext = ctx?.character;
             
-            // ★ デバッグログ: 削除前の状態
             console.log(LOG, `🗑️ Manual Wildcard 削除開始: "${key}"`, {
                 charFromList_data: charFromList?.data?.extensions?.[MANUAL_NAMESPACE],
                 charFromContext_data: charFromContext?.data?.extensions?.[MANUAL_NAMESPACE],
@@ -1887,14 +1885,14 @@ function renderManualWildcardList() {
             const newRawText = removeLineFromRawText(currentData.rawText, key);
             console.log(LOG, `📝 新しい rawText:`, newRawText);
             
-            const success = saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            // ★ async/await を使用
+            const success = await saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
             if (success) {
                 console.log(LOG, `✅ 削除と保存に成功しました`);
             } else {
                 console.warn(LOG, `❌ 削除または保存に失敗しました`);
             }
             
-            // ★ デバッグログ: 削除後の状態
             console.log(LOG, `🔍 削除後の状態:`, {
                 charFromList_data: charFromList?.data?.extensions?.[MANUAL_NAMESPACE],
                 charFromContext_data: charFromContext?.data?.extensions?.[MANUAL_NAMESPACE],
