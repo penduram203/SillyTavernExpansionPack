@@ -1687,7 +1687,7 @@ function updateValuesDisplayOnly() {
                 const span = document.createElement('span');
                 if (v === currentSelected) {
                     span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
-                    span.textContent = `[${v}]`;
+                    span.textContent = v;
                 } else {
                     span.style.cssText = 'display: inline-block; margin: 1px 2px;';
                     span.textContent = v;
@@ -1740,11 +1740,17 @@ function renderManualWildcardList() {
     const wildcards = manualData.wildcards || {};
     const selected = manualData.selected || {};
     
-    // ?? キーのみ抽出してソート
-    const manualKeys = Object.keys(wildcards)
-        .map(k => k.replace(/[？]/g, '?')) // ★ 正規化
-        .filter(k => k.endsWith('??'))
-        .sort();
+    // ?? キーのみ抽出し、全角/半角の正規化後に重複を排除する。
+    // 同じ表示名のキーが複数あってもカードは1枚だけにする。
+    const manualKeyMap = new Map();
+    for (const rawKey of Object.keys(wildcards)) {
+        const canonical = String(rawKey).replace(/[？]/g, '?').trim();
+        if (!canonical.endsWith('??')) continue;
+        if (!manualKeyMap.has(canonical)) {
+            manualKeyMap.set(canonical, rawKey);
+        }
+    }
+    const manualKeys = [...manualKeyMap.keys()].sort();
     
     body.innerHTML = '';
     
@@ -1757,8 +1763,9 @@ function renderManualWildcardList() {
     
     // ★ 各 ?? キーごとに1行のカードを生成
     for (const key of manualKeys) {
-        const values = wildcards[key] || [];
-        const currentSelected = selected[key] || values[0] || '';
+        const actualKey = manualKeyMap.get(key) || key;
+        const values = wildcards[actualKey] || [];
+        const currentSelected = selected[actualKey] || values[0] || '';
         
         const row = document.createElement('div');
         row.style.cssText = `
@@ -1819,7 +1826,7 @@ function renderManualWildcardList() {
                 if (v === currentSelected) {
                     // 選択中の単語を黄色背景で強調
                     span.style.cssText = 'background-color: #d69e2e; color: #000; padding: 2px 6px; border-radius: 3px; font-weight: bold; display: inline-block; margin: 1px 2px;';
-                    span.textContent = `[${v}]`;
+                    span.textContent = v;
                 } else {
                     span.style.cssText = 'display: inline-block; margin: 1px 2px;';
                     span.textContent = v;
@@ -1962,12 +1969,19 @@ function renderManualWildcardList() {
             
             const currentData = loadManualWildcardsForChar(charName);
             const newWildcards = { ...currentData.wildcards };
-            delete newWildcards[key];
             const newSelected = { ...currentData.selected };
-            delete newSelected[key];
-            _markManualKeyDeleted(charName, key);
-            
-            const newRawText = removeLineFromRawText(currentData.rawText, key);
+
+            const canonicalToDelete = String(key).replace(/[？]/g, '?').trim();
+            for (const actualKey of Object.keys(newWildcards)) {
+                if (String(actualKey).replace(/[？]/g, '?').trim() === canonicalToDelete) {
+                    delete newWildcards[actualKey];
+                    delete newSelected[actualKey];
+                    _markManualKeyDeleted(charName, actualKey);
+                }
+            }
+            _markManualKeyDeleted(charName, canonicalToDelete);
+
+            const newRawText = removeLineFromRawText(currentData.rawText, canonicalToDelete);
             console.log(LOG, `📝 新しい rawText:`, newRawText);
             
             // ★ async/await を使用
@@ -2015,14 +2029,19 @@ function renderManualWildcardList() {
     addBtn.addEventListener('click', () => {
         const keyName = prompt('新しい Manual Wildcard のキー名を入力してください\n(例: color2??)');
         if (!keyName) return;
-        const trimmed = keyName.trim();
+        const trimmed = keyName.trim().replace(/[？]/g, '?');
         if (!trimmed) return;
         if (!trimmed.endsWith('??')) {
             alert('キー名は ?? で終わる必要があります\n例: color2??');
             return;
         }
         const currentData = loadManualWildcardsForChar(charName);
-        if (currentData.wildcards[trimmed]) {
+
+        // ★ 全角/半角を正規化した上で同名キーを禁止する
+        const exists = Object.keys(currentData.wildcards || {}).some(
+            k => String(k).replace(/[？]/g, '?').trim() === trimmed
+        );
+        if (exists) {
             alert(`キー "${trimmed}" は既に存在します`);
             return;
         }
