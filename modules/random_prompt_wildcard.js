@@ -1786,26 +1786,26 @@ function renderManualWildcardList() {
         empty.innerHTML = 'Manual Wildcard (??) が定義されていません<br><span style="font-size:12px;color:#718096;">下の「＋ 新しい Manual Wildcard を追加」ボタンから追加してください</span>';
         body.appendChild(empty);
     }
-    
+
     // ★ 各 ?? キーごとに1行のカードを生成
     for (const key of manualKeys) {
         const actualKey = manualKeyMap.get(key) || key;
         const values = wildcards[actualKey] || [];
         const currentSelected = selected[actualKey] || values[0] || '';
-        
+
         const row = document.createElement('div');
         row.style.cssText = `
             display: flex;
             align-items: center;
             gap: 8px;
-            margin-bottom: 10px;
-            padding: 8px 12px;
+            margin-bottom: 0px;
+            padding: 0px 12px;
             background: #1a202c;
             border: 1px solid #4a5568;
             border-left: 3px solid #d69e2e;
             border-radius: 4px;
         `;
-        
+
         // キー名
         const keyLabel = document.createElement('span');
         keyLabel.className = 'rpw-manual-key';
