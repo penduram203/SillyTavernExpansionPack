@@ -9027,9 +9027,6 @@ setTimeout(forceCleanGhostDom, 2500);
                 #stj_export_modal #stj_top_header_bar #stj_special_toggle:hover {
                     background: #888 !important
                 }
-                #crl-modal .crl-top-header {
-                  visibility: collapse;
-                }
             `;
             document.head.appendChild(s);
         }
