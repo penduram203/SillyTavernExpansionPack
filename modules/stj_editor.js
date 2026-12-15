@@ -1436,7 +1436,21 @@ async function loadWorldInfoEntries(worldName) {
         }
 
         const gap = Math.ceil(16 * scale);
-        const neededH = Math.max(Math.ceil(120 * scale), Math.ceil(treeActualBottom + gap));
+
+        // ★ 独立セルパネル（上部プレビュー）が入る最低高さを確保する。
+        //   セルが standalone だけの場合、treeActualBottom が 40 程度になり
+        //   高さ120pxまで縮んで上部パネルがクリップされるのを防ぐ。
+        const storedBaseMinH = parseFloat(containerEl.dataset.stjBaseMinH || '0') || 0;
+        const standaloneFloor = Math.max(
+            Math.ceil(240 * scale),
+            storedBaseMinH
+        );
+
+        const neededH = Math.max(
+            Math.ceil(120 * scale),
+            standaloneFloor,
+            Math.ceil(treeActualBottom + gap)
+        );
 
         containerEl.style.setProperty('min-height', `${neededH}px`);
         containerEl.style.setProperty('height', `${neededH}px`);
@@ -1656,6 +1670,8 @@ async function loadWorldInfoEntries(worldName) {
         );
         const minNeededH = Math.max(
             Math.ceil(120 * scale),
+            Math.ceil(240 * scale),
+            parseFloat(containerEl.dataset.stjBaseMinH || '0') || 0,
             Math.ceil(requiredBottom + areaPad)
         );
         const baseMinH = Math.max(
@@ -4404,7 +4420,13 @@ setTimeout(forceCleanGhostDom, 2500);
             const s = document.createElement('style');
             s.id = 'stj-cell-keyword-style';
             s.textContent = `
-
+                /* ★ 追加: 空のキーワードを持つセルを非表示・クリック不能にする */
+                #stj_keywords_container .stj-keyword-item[data-keyword=""],
+                #stj_keywords_container .stj-keyword-item:not([data-keyword]) {
+                    display: none !important;
+                    pointer-events: none !important;
+                    visibility: collapse !important;
+                }
                 
                 #stj_keywords_container.stj-tree-mode {
                     --stj-tree-scale: var(--exp-scale, 1);
@@ -9027,12 +9049,15 @@ setTimeout(forceCleanGhostDom, 2500);
             `;
             document.head.appendChild(s);
         }
+
         document.body.appendChild(modal);
+
         function syncFixedTopHeaderOffset() {
             const modalEl = document.getElementById('stj_export_modal');
             const barEl = document.getElementById('stj_top_header_bar');
             const secEl = document.getElementById('stj_test_section');
             if (!modalEl || !barEl || !secEl) return;
+        
             const barH = barEl.getBoundingClientRect().height || 0;
             const secH = secEl.getBoundingClientRect().height || 0;
             const totalOffset = Math.ceil(barH + secH + 8);
@@ -9041,6 +9066,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 secEl.style.top = `${Math.ceil(barH)}px`;
             }
         }
+
         if (!window.__stjFixedTopObserverInstalled) {
             window.__stjFixedTopObserverInstalled = true;
             const ro = new ResizeObserver(() => requestAnimationFrame(syncFixedTopHeaderOffset));
@@ -9051,17 +9077,22 @@ setTimeout(forceCleanGhostDom, 2500);
             window.addEventListener('resize', () => requestAnimationFrame(syncFixedTopHeaderOffset));
         }
         requestAnimationFrame(syncFixedTopHeaderOffset);
+        
         stjModalEl = modal;
         syncStandaloneContainerTopState();
+
         createConfirmDialog();
         createMessageDialog();
+
         modal.addEventListener('click', (e) => e.stopPropagation());
+
         // ★ ヘッダーのトグルボタン一括設定
         const TOP_PANEL_CONFIGS = [
             { btnId: 'stj_special_toggle',  bodyId: 'stj_special_body',  baseKey: 'stj.special.toggle_label', baseFb: 'デフォルト＆サムネ' },
             { btnId: 'stj_lora_toggle',     bodyId: 'stj_lora_body',     baseKey: 'stj.header.lora',            baseFb: 'LoRA' },
             { btnId: 'stj_test_toggle',     bodyId: 'stj_test_body',     baseKey: 'stj.header.title',           baseFb: '🔍 リアルタイムキーワード反応テスト' },
         ];
+        
         function closeTopPanel(cfg) {
             const body = document.getElementById(cfg.bodyId);
             const btn = modal.querySelector(`#${cfg.btnId}`);
