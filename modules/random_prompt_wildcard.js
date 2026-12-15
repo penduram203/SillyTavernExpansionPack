@@ -2496,6 +2496,36 @@ function closeHelpModal() {
 }
 
 // ============================================================
+// ★ ヘルプモーダル用 外側クリック遮断ガード
+//   window の capture 段階で止めるため、document 側の
+//   outside-close ハンドラより先に必ず実行される。
+// ============================================================
+if (!window._rpwHelpClickGuardInstalled) {
+    window._rpwHelpClickGuardInstalled = true;
+
+    const guardHelpEvent = (e) => {
+        const helpModal = document.getElementById(HELP_MODAL_ID);
+        if (!helpModal || !helpModal.classList.contains('visible')) return;
+
+        const target = e.target;
+        if (!target || !helpModal.contains(target)) return;
+
+        // ヘルプ内のイベントを外側クリック判定へ渡さない
+        e.stopImmediatePropagation();
+
+        // ❌ボタンはガードで止まるため、ここで明示的に閉じる
+        if (target.closest && target.closest('#' + HELP_CLOSE_BTN_ID)) {
+            e.preventDefault();
+            closeHelpModal();
+        }
+    };
+
+    ['pointerdown', 'mousedown', 'click'].forEach((evtName) => {
+        window.addEventListener(evtName, guardHelpEvent, true);
+    });
+}
+
+// ============================================================
 // ★ 追加: キャラ推奨LoRA モーダル 開閉
 // ============================================================
 function openLoraModal() {
