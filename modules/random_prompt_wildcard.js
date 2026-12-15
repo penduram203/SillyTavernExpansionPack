@@ -1661,7 +1661,7 @@ function ensureManualModal() {
         color: #e2e8f0;
         font-family: monospace;
         font-size: 14px;
-        line-height: 1.6;
+        line-height: 1.0;
         min-height: 0;
         box-sizing: border-box;
     `;
