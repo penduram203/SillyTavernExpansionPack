@@ -9881,6 +9881,41 @@ if (addBtn) {
             console.warn('[STJ Editor] lorebook_expansion クリーニング委譲エラー:', e);
         }
         
+        // ★ 追加: char.data.extensions.lorebook_expansion から無効なキーを delete する
+        try {
+            const lex = char.data?.extensions?.lorebook_expansion;
+            if (lex && typeof lex === 'object') {
+                let removed = 0;
+                for (const [key, val] of Object.entries(lex)) {
+                    const sepIdx = key.indexOf('\x1f');
+                    if (sepIdx > 0) {
+                        const keyWorld = key.slice(0, sepIdx);
+                        const charKey = key.slice(sepIdx + 1);
+                        if (keyWorld === worldName && !validKeywords.has(charKey)) {
+                            console.log(`[STJ Editor] 🧹 lorebook_expansion から残骸削除: "${key}"`);
+                            delete lex[key]; // ★ null ではなく delete を使用
+                            removed++;
+                        }
+                    } else {
+                        // 旧形式キーの場合もチェック
+                        if (worldName && !validKeywords.has(key)) {
+                             console.log(`[STJ Editor] 🧹 lorebook_expansion から残骸削除 (旧形式): "${key}"`);
+                             delete lex[key]; // ★ null ではなく delete を使用
+                             removed++;
+                        }
+                    }
+                }
+                if (removed > 0) {
+                    if (window.CharStore?.saveCharacterExtension) {
+                        await window.CharStore.saveCharacterExtension('lorebook_expansion', lex, { immediate: true });
+                    }
+                    totalRemoved += removed;
+                }
+            }
+        } catch (e) {
+            console.warn('[STJ Editor] lorebook_expansion delete クリーニングエラー:', e);
+        }
+        
         // 4. キャラクター本体の保存を確実に完了させる
         try {
             if (typeof window.CharStore?.flushAll === 'function') {
