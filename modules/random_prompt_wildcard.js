@@ -737,7 +737,7 @@ function injectStyle() {
             border-radius: 5px;
         }
         .rpw-manual-title {
-            font-size: 16px;
+            font-size: calc(var(--exp-scale, 1) * 16px);
             font-weight: bold;
             color: #ffffff;
             white-space: nowrap;
@@ -746,14 +746,14 @@ function injectStyle() {
         }
         #${MANUAL_CHANGE_BTN_ID} {
             flex: 0 0 auto;
-            height: 28px;
+            height: calc(var(--exp-scale, 1) * 28px);
             padding: 0 14px;
             background-color: #4299e1;
             color: #ffffff;
             border: 1px solid #63b3ed;
             border-radius: 4px;
             cursor: pointer;
-            font-size: 13px;
+            font-size: calc(var(--exp-scale, 1) * 14px);
             font-weight: bold;
             display: inline-flex;
             align-items: center;
@@ -858,8 +858,8 @@ function injectStyle() {
         #${HELP_CLOSE_BTN_ID},
         #${LORA_CLOSE_BTN_ID} {
             flex: 0 0 auto;
-            width: 28px;
-            height: 28px;
+            width: calc(var(--exp-scale, 1) * 28px);
+            height: calc(var(--exp-scale, 1) * 28px);
             padding: 0;
             background-color: #e53e3e;
             color: #ffffff;
@@ -1597,7 +1597,7 @@ function ensureManualModal() {
     title.className = 'rpw-manual-title';
     title.textContent = 'Manual Wildcard';
     title.style.cssText = `
-        font-size: 16px;
+        font-size: calc(var(--exp-scale, 1) * 16px);
         font-weight: bold;
         color: #ffffff;
         white-space: nowrap;
@@ -1613,14 +1613,14 @@ function ensureManualModal() {
     changeBtn.title = 'すべての Manual Wildcard をランダムに変更';
     changeBtn.style.cssText = `
         flex: 0 0 auto;
-        height: 28px;
+        height: calc(var(--exp-scale, 1) * 28px);
         padding: 0 14px;
         background-color: #4299e1;
         color: #ffffff;
         border: 1px solid #63b3ed;
         border-radius: 4px;
         cursor: pointer;
-        font-size: 13px;
+        font-size: calc(var(--exp-scale, 1) * 14px);
         font-weight: bold;
         display: inline-flex;
         align-items: center;
@@ -1660,7 +1660,7 @@ function ensureManualModal() {
         background-color: #0d1117;
         color: #e2e8f0;
         font-family: monospace;
-        font-size: 14px;
+        font-size: calc(var(--exp-scale, 1) * 14px);
         line-height: 1.0;
         min-height: 0;
         box-sizing: border-box;
@@ -1812,7 +1812,7 @@ function renderManualWildcardList() {
         keyLabel.style.cssText = `
             color: #90cdf4;
             font-weight: bold;
-            font-size: 14px;
+            font-size: calc(var(--exp-scale, 1) * 14px);
             white-space: nowrap;
             min-width: 80px;
             flex: 0 0 auto;
@@ -1831,6 +1831,7 @@ function renderManualWildcardList() {
             border-radius: 3px;
             transition: background-color 0.15s ease;
             min-width: 0;
+            font-size: calc(var(--exp-scale, 1) * 14px);
         `;
         valuesDisplay.title = 'クリックして編集';
         
