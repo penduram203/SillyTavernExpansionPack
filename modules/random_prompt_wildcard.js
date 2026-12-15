@@ -1656,7 +1656,7 @@ function ensureManualModal() {
         flex: 1 1 auto;
         overflow-y: auto;
         overflow-x: hidden;
-        padding: 12px;
+        padding: 6px;
         background-color: #0d1117;
         color: #e2e8f0;
         font-family: monospace;
