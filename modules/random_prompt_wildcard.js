@@ -1783,8 +1783,8 @@ function renderManualWildcardList() {
             margin-bottom: 0px;
             padding: 0px 12px;
             background: #1a202c;
-            border: 0px solid #4a5568;
-            border-left: 3px solid #d69e2e;
+            border: 1px solid #4a5568;
+            border-left: 1px solid #4a5568;
             border-radius: 0px;
         `;
         
