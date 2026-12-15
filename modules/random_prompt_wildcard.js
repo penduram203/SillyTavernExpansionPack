@@ -1429,6 +1429,13 @@ function ensureHelpModal() {
     modal = document.createElement('div');
     modal.id = HELP_MODAL_ID;
 
+    // ★ ヘルプは通常Wildcardの子ウィンドウとして扱う。
+    //   外部の「外側クリックで閉じる」処理から見ても
+    //   独立した有効ウィンドウになるように属性を付与する。
+    modal.setAttribute('data-stj-external-window', '1');
+    modal.setAttribute('data-stj-outside-close-bound', '1');
+    modal.setAttribute('data-stj-child-modal', '1');
+
     const header = document.createElement('div');
     header.className = 'rpw-header';
 
@@ -1459,6 +1466,13 @@ function ensureHelpModal() {
 
     modal.addEventListener('click', (e) => {
         if (e.target === modal) closeHelpModal();
+    });
+
+    // ★ ヘルプ内のクリックを外側クリック判定へ伝播させない。
+    ['pointerdown', 'mousedown', 'click'].forEach(evtName => {
+        modal.addEventListener(evtName, (e) => {
+            e.stopPropagation();
+        }, false);
     });
 
     document.body.appendChild(modal);
@@ -1563,7 +1577,7 @@ function ensureManualModal() {
         align-items: center;
         justify-content: space-between;
         padding: 10px 16px;
-        background-color: #a00;
+        background-color: #700;
         border-bottom: 1px solid #4a5568;
         gap: 12px;
     `;
@@ -1599,7 +1613,7 @@ function ensureManualModal() {
         flex: 0 0 auto;
         height: 28px;
         padding: 0 14px;
-        background-color: #22c;
+        background-color: #2c5282;
         color: #ffffff;
         border: 1px solid #63b3ed;
         border-radius: 4px;
@@ -1614,10 +1628,10 @@ function ensureManualModal() {
         box-sizing: border-box;
     `;
     changeBtn.addEventListener('mouseenter', () => {
-        changeBtn.style.backgroundColor = '#55f';
+        changeBtn.style.backgroundColor = '#4299e1';
     });
     changeBtn.addEventListener('mouseleave', () => {
-        changeBtn.style.backgroundColor = '#22c';
+        changeBtn.style.backgroundColor = '#2c5282';
     });
     changeBtn.addEventListener('click', (e) => {
         e.preventDefault();
@@ -1643,7 +1657,7 @@ function ensureManualModal() {
         color: #e2e8f0;
         font-family: monospace;
         font-size: 14px;
-        line-height: 1.0;
+        line-height: 1.6;
         min-height: 0;
         box-sizing: border-box;
     `;
@@ -1780,12 +1794,12 @@ function renderManualWildcardList() {
             display: flex;
             align-items: center;
             gap: 8px;
-            margin-bottom: 0px;
-            padding: 0px 12px;
+            margin-bottom: 10px;
+            padding: 8px 12px;
             background: #1a202c;
             border: 1px solid #4a5568;
-            border-left: 1px solid #4a5568;
-            border-radius: 0px;
+            border-left: 3px solid #d69e2e;
+            border-radius: 4px;
         `;
         
         // キー名
@@ -2448,6 +2462,19 @@ function closeModal() {
 
 function openHelpModal() {
     const helpModal = ensureHelpModal();
+
+    // ★ ヘルプ表示中は通常Wildcard側の outside-close を一時解除する。
+    //   これをしないと、ヘルプ内クリックや❌クリックが
+    //   「Wildcardの外側クリック」と判定されて親が閉じる。
+    const parentModal = document.getElementById(MODAL_ID);
+    if (parentModal) {
+        parentModal.dataset.stjHelpParent = '1';
+        if (parentModal.hasAttribute('data-stj-outside-close-bound')) {
+            parentModal.dataset.stjOutsideCloseBoundBackup = '1';
+            parentModal.removeAttribute('data-stj-outside-close-bound');
+        }
+    }
+
     helpModal.classList.add('visible');
     const body = helpModal.querySelector('.rpw-help-body');
     if (body) body.scrollTop = 0;
@@ -2456,6 +2483,16 @@ function openHelpModal() {
 function closeHelpModal() {
     const helpModal = document.getElementById(HELP_MODAL_ID);
     if (helpModal) helpModal.classList.remove('visible');
+
+    // ★ ヘルプを閉じたら通常Wildcardの outside-close を元に戻す。
+    const parentModal = document.getElementById(MODAL_ID);
+    if (parentModal) {
+        delete parentModal.dataset.stjHelpParent;
+        if (parentModal.dataset.stjOutsideCloseBoundBackup === '1') {
+            parentModal.setAttribute('data-stj-outside-close-bound', '1');
+            delete parentModal.dataset.stjOutsideCloseBoundBackup;
+        }
+    }
 }
 
 // ============================================================
