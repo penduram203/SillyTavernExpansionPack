@@ -2525,7 +2525,7 @@ function injectSplitOverlayStyle() {
             box-sizing: border-box !important;
         }
         .gic-split-host > .gic-prompt-overlay .gic-keyword-text {
-            font-size: 15px !important;
+            font-size: calc(var(--exp-scale, 1) * 14px) !important;
             word-break: break-word !important;
         }
         .gic-split-host > .gic-prompt-overlay .gic-prompt-panel,
@@ -6217,7 +6217,7 @@ function createPromptOverlay(container) {
             'color: rgb(255, 255, 255);',
             'border: 1px solid rgb(102, 102, 102);',
             'border-radius: 4px;',
-            'font-size: 12px;',
+            'font-size: calc(var(--exp-scale, 1) * 12px);',
             'font-family: inherit;',
             'pointer-events: none;',
             'user-select: none;',
@@ -6263,7 +6263,7 @@ function createPromptOverlay(container) {
         'color: rgb(220, 240, 255);',
         'border: 1px solid rgb(85, 85, 85);',
         'border-radius: 4px;',
-        'font-size: 13px;',
+        'font-size: calc(var(--exp-scale, 1) * 14px);',
         'font-weight: bold;',
         'font-family: monospace;',
         'pointer-events: none;',
@@ -6287,7 +6287,7 @@ function createPromptOverlay(container) {
         'color: rgb(220, 240, 255);',
         'border: 1px solid rgb(85, 85, 85);',
         'border-radius: 4px;',
-        'font-size: 13px;',
+        'font-size: calc(var(--exp-scale, 1) * 14px);',
         'font-weight: bold;',
         'font-family: monospace;',
         'pointer-events: none;',
@@ -6325,7 +6325,7 @@ function createPromptOverlay(container) {
             'border: 1px solid rgb(102, 102, 102);',
             'border-radius: 4px;',
             'cursor: pointer;',
-            'font-size: 12px;',
+            'font-size: calc(var(--exp-scale, 1) * 12px);',
             'font-family: inherit;',
             'pointer-events: auto;',
         ].join(' ');
