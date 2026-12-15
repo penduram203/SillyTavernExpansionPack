@@ -858,8 +858,8 @@ function injectStyle() {
         #${HELP_CLOSE_BTN_ID},
         #${LORA_CLOSE_BTN_ID} {
             flex: 0 0 auto;
-            width: 32px;
-            height: 32px;
+            width: 28px;
+            height: 28px;
             padding: 0;
             background-color: #e53e3e;
             color: #ffffff;
@@ -1578,7 +1578,7 @@ function ensureManualModal() {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 10px 16px;
+        padding: 0px 16px;
         background-color: #a00;
         border-bottom: 1px solid #4a5568;
         gap: 12px;
