@@ -2052,12 +2052,12 @@ function renderManualWildcardList() {
         addBtn.style.backgroundColor = '#38a169';
     });
     addBtn.addEventListener('click', () => {
-        const keyName = prompt('新しい Manual Wildcard のキー名を入力してください\n(例: color2??)');
+        const keyName = prompt('Enter New Manual Wildcard Name\n(for example: color2??)');
         if (!keyName) return;
         const trimmed = keyName.trim().replace(/[？]/g, '?');
         if (!trimmed) return;
         if (!trimmed.endsWith('??')) {
-            alert('キー名は ?? で終わる必要があります\n例: color2??');
+            alert('Name must ends with ??\nfor example: color2??');
             return;
         }
         const currentData = loadManualWildcardsForChar(charName);
