@@ -76,7 +76,8 @@ function parseWildcardText(text) {
         if (line.startsWith('#')) continue;
         const m = line.match(/^([^=]+?)\s*=\s*(.*)$/);
         if (!m) continue;
-        const name = m[1].trim();
+        // ★ 追加: 全角の「？」を半角の「?」に正規化
+        let name = m[1].trim().replace(/[？]/g, '?');
         const valuesStr = m[2].trim();
         if (!name || !valuesStr) continue;
         
@@ -211,6 +212,8 @@ function loadWildcardsForChar(charName) {
     return { rawText: '', wildcards: {} };
 }
 
+// random_prompt_wildcard.js 内の saveWildcardsForChar 関数を以下のように置き換え
+
 function saveWildcardsForChar(charName, rawText, wildcards) {
     if (!charName) return false;
     try {
@@ -226,16 +229,26 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
             return false;
         }
         
+        // ★ 追加: rawText を正規化（全角「？」→半角「?」）
+        const normalizedRawText = (rawText || '').replace(/[？]/g, '?');
+        
+        // ★ 追加: wildcards のキーを正規化
+        const normalizedWildcards = {};
+        for (const [key, values] of Object.entries(wildcards || {})) {
+            const normalizedKey = key.replace(/[？]/g, '?');
+            normalizedWildcards[normalizedKey] = values;
+        }
+        
         // ★ 追加: wildcards から ?? キーを除外
         const filteredWildcards = {};
-        for (const [key, values] of Object.entries(wildcards || {})) {
+        for (const [key, values] of Object.entries(normalizedWildcards)) {
             if (!key.endsWith('??')) {
                 filteredWildcards[key] = values;
             }
         }
         
         // ★ 追加: rawText から ?? 行を削除
-        const filteredRawText = (rawText || '').split(/\r?\n/)
+        const filteredRawText = normalizedRawText.split(/\r?\n/)
             .filter(line => {
                 const trimmed = line.trim();
                 if (!trimmed || trimmed.startsWith('#')) return true;
@@ -268,7 +281,7 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
         console.log(LOG, `✅ 通常 wildcard を保存 (?? 行を除去): ${charName}`, {
             originalRawTextLength: (rawText || '').length,
             filteredRawTextLength: filteredRawText.length,
-            removedLines: (rawText || '').split(/\r?\n/).length - filteredRawText.split(/\r?\n/).length,
+            removedLines: normalizedRawText.split(/\r?\n/).length - filteredRawText.split(/\r?\n/).length,
         });
         
         return true;
@@ -1629,13 +1642,21 @@ function updateValuesDisplayOnly() {
 // ============================================================
 // ★ rawText から指定キーの行を削除するヘルパー
 // ============================================================
+// random_prompt_wildcard.js 内の removeLineFromRawText 関数を以下のように置き換え
+
 function removeLineFromRawText(rawText, keyToRemove) {
     const lines = (rawText || '').split(/\r?\n/);
+    // ★ 追加: 削除対象のキーも正規化
+    const normalizedKeyToRemove = keyToRemove.replace(/[？]/g, '?');
     const newLines = lines.filter(line => {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) return true;
         const m = trimmed.match(/^([^=]+?)\s*=\s*(.*)$/);
-        if (m && m[1].trim() === keyToRemove) return false;
+        if (m) {
+            // ★ 追加: キー名を正規化して比較
+            const normalizedKey = m[1].trim().replace(/[？]/g, '?');
+            if (normalizedKey === normalizedKeyToRemove) return false;
+        }
         return true;
     });
     return newLines.join('\n');
@@ -1659,6 +1680,7 @@ function renderManualWildcardList() {
     
     // ?? キーのみ抽出してソート
     const manualKeys = Object.keys(wildcards)
+        .map(k => k.replace(/[？]/g, '?')) // ★ 正規化
         .filter(k => k.endsWith('??'))
         .sort();
     
@@ -1951,11 +1973,13 @@ function renderManualWildcardList() {
     body.appendChild(addBtn);
 }
 
-// ★ rawText を再構築するヘルパー
 function rebuildManualRawText(rawText, changedKey, newValues) {
     const lines = (rawText || '').split(/\r?\n/);
     const newLines = [];
     let found = false;
+    // ★ 追加: 変更対象のキーも正規化
+    const normalizedChangedKey = changedKey.replace(/[？]/g, '?');
+    
     for (const line of lines) {
         const trimmed = line.trim();
         if (!trimmed || trimmed.startsWith('#')) {
@@ -1963,15 +1987,19 @@ function rebuildManualRawText(rawText, changedKey, newValues) {
             continue;
         }
         const m = trimmed.match(/^([^=]+?)\s*=\s*(.*)$/);
-        if (m && m[1].trim() === changedKey) {
-            newLines.push(`${changedKey} = ${newValues.join(', ')}`);
-            found = true;
-        } else {
-            newLines.push(line);
+        if (m) {
+            // ★ 追加: キー名を正規化して比較
+            const normalizedKey = m[1].trim().replace(/[？]/g, '?');
+            if (normalizedKey === normalizedChangedKey) {
+                newLines.push(`${normalizedChangedKey} = ${newValues.join(', ')}`);
+                found = true;
+                continue;
+            }
         }
+        newLines.push(line);
     }
     if (!found) {
-        newLines.push(`${changedKey} = ${newValues.join(', ')}`);
+        newLines.push(`${normalizedChangedKey} = ${newValues.join(', ')}`);
     }
     return newLines.join('\n');
 }
