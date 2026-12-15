@@ -69,23 +69,26 @@ function getCurrentCharName() {
 function parseWildcardText(text) {
     const result = {};
     if (typeof text !== 'string') return result;
-
     const lines = text.split(/\r?\n/);
     for (const rawLine of lines) {
         const line = rawLine.trim();
         if (!line) continue;
         if (line.startsWith('#')) continue;
-
         const m = line.match(/^([^=]+?)\s*=\s*(.*)$/);
         if (!m) continue;
-
         const name = m[1].trim();
         const valuesStr = m[2].trim();
         if (!name || !valuesStr) continue;
-
+        
+        // ★ 追加: ?? で終わるキーは Manual Wildcard 用なので除外
+        //   これにより、通常の wildcard テキストエリアに ?? の定義が残っていても
+        //   通常の wildcard としては処理されなくなる
+        if (name.endsWith('??')) {
+            continue;
+        }
+        
         const values = splitValues(valuesStr);
         if (values.length === 0) continue;
-
         result[name] = values;
     }
     return result;
@@ -210,12 +213,14 @@ function loadWildcardsForChar(charName) {
     return { rawText: '', wildcards: {} };
 }
 
+// random_prompt_wildcard.js 内の saveWildcardsForChar 関数を以下のように置き換え
+
 function saveWildcardsForChar(charName, rawText, wildcards) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
         
-        // ★ 修正: 両方の char オブジェクトを更新
+        // ★ 両方の char オブジェクトを更新
         const charFromList = ctx?.characters?.[ctx?.characterId];
         const charFromContext = ctx?.character;
         
@@ -225,7 +230,26 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
             return false;
         }
         
-        const newData = { rawText, wildcards };
+        // ★ 追加: wildcards から ?? キーを除外
+        const filteredWildcards = {};
+        for (const [key, values] of Object.entries(wildcards || {})) {
+            if (!key.endsWith('??')) {
+                filteredWildcards[key] = values;
+            }
+        }
+        
+        // ★ 追加: rawText から ?? 行を削除
+        const filteredRawText = (rawText || '').split(/\r?\n/)
+            .filter(line => {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed.startsWith('#')) return true;
+                const m = trimmed.match(/^([^=]+?)\s*=/);
+                if (m && m[1].trim().endsWith('??')) return false;
+                return true;
+            })
+            .join('\n');
+        
+        const newData = { rawText: filteredRawText, wildcards: filteredWildcards };
         
         // ★ 両方の char オブジェクトを更新
         if (charFromList) {
@@ -288,17 +312,13 @@ function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
     try {
         const ctx = getSTContext();
         
-        // ★ 修正: 両方の char オブジェクトを更新
+        // ★ 両方の char オブジェクトを更新
         const charFromList = ctx?.characters?.[ctx?.characterId];
         const charFromContext = ctx?.character;
         
-        // 少なくとも片方が存在し、名前が一致することを確認
         const charForCheck = charFromList || charFromContext;
         if (!charForCheck || charForCheck.name !== charName) {
-            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { 
-                expected: charName, 
-                actual: charForCheck?.name 
-            });
+            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { expected: charName, actual: charForCheck?.name });
             return false;
         }
         
@@ -325,6 +345,37 @@ function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
             );
         }
         
+        // ★ 追加: 通常の wildcard テキストからも ?? 行を削除
+        //   これにより、再起動時に通常の wildcard テキストから ?? が復元されるのを防止
+        try {
+            const normalData = charFromList?.data?.extensions?.[NAMESPACE];
+            if (normalData && typeof normalData === 'object') {
+                const normalRawText = normalData.rawText || '';
+                const filteredRawText = normalRawText.split(/\r?\n/)
+                    .filter(line => {
+                        const trimmed = line.trim();
+                        if (!trimmed || trimmed.startsWith('#')) return true;
+                        const m = trimmed.match(/^([^=]+?)\s*=/);
+                        if (m && m[1].trim().endsWith('??')) return false;
+                        return true;
+                    })
+                    .join('\n');
+                
+                if (filteredRawText !== normalRawText) {
+                    normalData.rawText = filteredRawText;
+                    // wildcards も再構築
+                    normalData.wildcards = parseWildcardText(filteredRawText);
+                    
+                    if (window.CharStore?.saveCharacterExtension) {
+                        window.CharStore.saveCharacterExtension(NAMESPACE, normalData, { immediate: true });
+                    }
+                    console.log(LOG, '通常の wildcard テキストから ?? 行を削除しました');
+                }
+            }
+        } catch (e) {
+            console.warn(LOG, '通常の wildcard テキストのクリーニングに失敗:', e);
+        }
+        
         if (window.CharStore?.flushAll) {
             window.CharStore.flushAll().catch(e => console.warn(LOG, 'flushAll error:', e));
         } else if (typeof window.saveCharacterDebounced === 'function') {
@@ -338,6 +389,7 @@ function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
         return false;
     }
 }
+
 // ============================================================
 // 公開 API（wildcard）
 // ============================================================
