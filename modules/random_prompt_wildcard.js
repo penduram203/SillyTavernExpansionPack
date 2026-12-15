@@ -1423,21 +1423,6 @@ function ensureManualModal() {
 }
 
 // ============================================================
-// ★ rawText から指定キーの行を削除するヘルパー
-// ============================================================
-function removeLineFromRawText(rawText, keyToRemove) {
-    const lines = (rawText || '').split(/\r?\n/);
-    const newLines = lines.filter(line => {
-        const trimmed = line.trim();
-        if (!trimmed || trimmed.startsWith('#')) return true;
-        const m = trimmed.match(/^([^=]+?)\s*=\s*(.*)$/);
-        if (m && m[1].trim() === keyToRemove) return false;
-        return true;
-    });
-    return newLines.join('\n');
-}
-
-// ============================================================
 // ★ 値の表示部分だけを更新（DOM 再構築なし）
 //   input 入力中にフォーカスを維持するため、完全再描画を避ける
 // ============================================================
@@ -1482,6 +1467,21 @@ function updateValuesDisplayOnly() {
             });
         }
     });
+}
+
+// ============================================================
+// ★ rawText から指定キーの行を削除するヘルパー
+// ============================================================
+function removeLineFromRawText(rawText, keyToRemove) {
+    const lines = (rawText || '').split(/\r?\n/);
+    const newLines = lines.filter(line => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) return true;
+        const m = trimmed.match(/^([^=]+?)\s*=\s*(.*)$/);
+        if (m && m[1].trim() === keyToRemove) return false;
+        return true;
+    });
+    return newLines.join('\n');
 }
 
 function renderManualWildcardList() {
@@ -1633,7 +1633,19 @@ function renderManualWildcardList() {
                 saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
                 renderManualWildcardList();
             };
-            
+            editInput.addEventListener('input', () => {
+                const newValues = editInput.value.split(',').map(v => v.trim()).filter(Boolean);
+                const currentData = loadManualWildcardsForChar(charName);
+                const newWildcards = { ...currentData.wildcards, [key]: newValues };
+                const newSelected = { ...currentData.selected };
+                
+                if (newValues.length === 0 || !newValues.includes(newSelected[key])) {
+                    newSelected[key] = newValues[0] || '';
+                }
+                
+                const newRawText = rebuildManualRawText(currentData.rawText, key, newValues);
+                saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            });
             editInput.addEventListener('blur', saveAndRestore);
             
             // Enterで保存、Escapeでキャンセル
@@ -1681,14 +1693,19 @@ function renderManualWildcardList() {
             e.preventDefault();
             e.stopPropagation();
             if (!confirm(`Manual Wildcard "${key}" を削除しますか？\nこの操作は取り消せません。`)) return;
+            
             const currentData = loadManualWildcardsForChar(charName);
             const newWildcards = { ...currentData.wildcards };
             delete newWildcards[key];
             const newSelected = { ...currentData.selected };
             delete newSelected[key];
-            // ★ 重要: rawText から削除したキーの行を削除
-            //    これにより再起動後も復活しない
+            
+            // ★ rawText から該当行を削除
             const newRawText = removeLineFromRawText(currentData.rawText, key);
+            
+            // ★ 削除が正しく行われたかコンソールで確認できるログを追加
+            console.log(LOG, `Manual Wildcard "${key}" を削除。新しいrawText:`, newRawText);
+            
             saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
             renderManualWildcardList();
         });
