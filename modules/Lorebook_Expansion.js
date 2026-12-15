@@ -533,9 +533,7 @@ function migrateCharacterLexDataToWorldStore() {
     //   - migrateCharacterLexDataToWorldStore と異なり、フラグで
     //     1回限りに制限せず、キャラロード毎に実行される。
     // ============================================================
-    // Lorebook_Expansion.js 内の migrateCurrentCharacterToWorldStore 関数の冒頭を以下のように修正
-    
-    function migrateCurrentCharacterToWorldStore() {
+    async function migrateCurrentCharacterToWorldStore() {
         try {
             const ctx = getContext();
             const char = ctx?.characters?.[ctx?.characterId];
@@ -548,20 +546,40 @@ function migrateCharacterLexDataToWorldStore() {
                 '';
             const ownWorld = assocWorld || charName;
             
-            // ★ 追加: 移行前に per-world store と char.data の孤立データをクリーニング
+            // ★ 追加: 移行前に per-world store と char.data の孤立データをクリーニング（await で確実に完了を待つ）
             if (ownWorld && typeof window.LorebookExpansion?.cleanupOrphanedLexData === 'function') {
-                // 非同期だが、移行前にクリーンな状態にする
-                window.LorebookExpansion.cleanupOrphanedLexData(ownWorld).catch(() => {});
+                await window.LorebookExpansion.cleanupOrphanedLexData(ownWorld);
             }
             
             const charLex = char?.data?.extensions?.lorebook_expansion;
             if (!charLex || typeof charLex !== 'object') return;
             
+            // ★ 追加: 現在の有効なエントリの charKey リストを取得して、移行対象をフィルタリング
+            let validCharKeys = new Set();
+            if (ownWorld) {
+                try {
+                    const entries = await loadWorldInfoEntriesByName(ownWorld);
+                    if (entries && typeof entries === 'object') {
+                        for (const entry of Object.values(entries)) {
+                            if (!entry) continue;
+                            const ck = getCharKey(entry, entry.uid);
+                            if (ck) {
+                                validCharKeys.add(ck);
+                                validCharKeys.add(normalizeEntryComment(ck));
+                            }
+                        }
+                    }
+                } catch (e) { /* ignore */ }
+            }
+            
             const store = getLexStore();
             let migrated = 0;
             let skipped = 0;
+            let orphanSkipped = 0;
+            
             for (const [key, value] of Object.entries(charLex)) {
                 if (!value || typeof value !== 'object') continue;
+                
                 let worldName, charKey;
                 if (key.includes(STORAGE_KEY_SEPARATOR)) {
                     const idx = key.indexOf(STORAGE_KEY_SEPARATOR);
@@ -572,10 +590,20 @@ function migrateCharacterLexDataToWorldStore() {
                     worldName = ownWorld;
                     charKey = key;
                 }
+                
                 if (!worldName || !charKey) continue;
+                
+                // ★ 重要: 現在のロアブックエントリに存在しないキーは移行しない
+                if (validCharKeys.size > 0 && !validCharKeys.has(charKey)) {
+                    console.log(`${LOG} 🚫 孤立したキー "${charKey}" の移行をスキップ (world="${worldName}")`);
+                    orphanSkipped++;
+                    continue;
+                }
+                
                 if (!store[worldName] || typeof store[worldName] !== 'object') {
                     store[worldName] = {};
                 }
+                
                 // ★ additive: per-world store にデータが無い場合のみ追加
                 if (!store[worldName][charKey]) {
                     store[worldName][charKey] = normalizeLexData(value);
@@ -584,13 +612,15 @@ function migrateCharacterLexDataToWorldStore() {
                     skipped++;
                 }
             }
+            
             if (migrated > 0) {
                 saveLexStore();
                 debugLog(
                     `character.data → per-world store: ${migrated} 件移行 ` +
-                    `(char="${charName}", 既存優先で ${skipped} 件スキップ)`
+                    `(char="${charName}", 既存優先で ${skipped} 件スキップ, 孤立キー ${orphanSkipped} 件除外)`
                 );
             }
+            
             // ★ 重複キーをクリーンアップ
             cleanupLexDuplicateKeys();
             if (typeof saveSettingsDebounced === 'function') {
@@ -600,7 +630,6 @@ function migrateCharacterLexDataToWorldStore() {
             console.warn(LOG, 'migrateCurrentCharacterToWorldStore エラー:', e);
         }
     }
-
 // ============================================================
 // ★ per-world store と char.data の重複キーをクリーンアップ
 //   - 正規化後のキー（"00_共通ルール"）が存在する場合、
