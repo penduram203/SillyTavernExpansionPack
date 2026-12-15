@@ -256,32 +256,45 @@ function loadManualWildcardsForChar(charName) {
     return { rawText: '', wildcards: {}, selected: {} };
 }
 
+// random_prompt_wildcard.js 内の saveManualWildcardsForChar 関数を以下のように完全に置き換え
+
 function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
         const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
         if (char?.name !== charName) {
-            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch');
+            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { expected: charName, actual: char?.name });
             return false;
         }
         if (!char.data) char.data = {};
         if (!char.data.extensions) char.data.extensions = {};
-        char.data.extensions[MANUAL_NAMESPACE] = { rawText, wildcards, selected };
+        
+        const newData = { rawText, wildcards, selected };
+        char.data.extensions[MANUAL_NAMESPACE] = newData;
+        
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension(
                 MANUAL_NAMESPACE,
-                { rawText, wildcards, selected },
+                newData,
                 { immediate: true }
             );
         }
+        
+        // ★ 追加: 確実に保存キューをフラッシュし、サーバーとの同期を完了させる
+        if (window.CharStore?.flushAll) {
+            window.CharStore.flushAll().catch(e => console.warn(LOG, 'flushAll error:', e));
+        } else if (typeof window.saveCharacterDebounced === 'function') {
+            window.saveCharacterDebounced();
+        }
+        
+        console.log(LOG, `Manual Wildcard を保存しました: ${charName}`);
         return true;
     } catch (e) {
         console.warn(LOG, 'saveManualWildcardsForChar error:', e);
         return false;
     }
 }
-
 // ============================================================
 // 公開 API（wildcard）
 // ============================================================
@@ -1704,6 +1717,7 @@ function renderManualWildcardList() {
         deleteBtn.addEventListener('mouseleave', () => {
             deleteBtn.style.backgroundColor = '#e53e3e';
         });
+
         deleteBtn.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -1715,13 +1729,17 @@ function renderManualWildcardList() {
             const newSelected = { ...currentData.selected };
             delete newSelected[key];
             
-            // ★ rawText から該当行を削除
             const newRawText = removeLineFromRawText(currentData.rawText, key);
-            
-            // ★ 削除が正しく行われたかコンソールで確認できるログを追加
             console.log(LOG, `Manual Wildcard "${key}" を削除。新しいrawText:`, newRawText);
             
-            saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            // ★ 追加: 保存の成否を確認
+            const success = saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
+            if (success) {
+                console.log(LOG, `✅ 削除と保存に成功しました`);
+            } else {
+                console.warn(LOG, `❌ 削除または保存に失敗しました`);
+            }
+            
             renderManualWildcardList();
         });
         row.appendChild(deleteBtn);
