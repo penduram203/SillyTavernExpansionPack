@@ -3885,7 +3885,7 @@ setTimeout(forceCleanGhostDom, 2500);
             #stj_cell_modal #stj_cell_wildcard_btn {
                 height: calc(var(--exp-scale, 1) * 28px);
                 padding: 0 10px;
-                background: #700;
+                background: #f00;
                 color: #fff;
                 border: 1px solid #fff;
                 border-radius: 4px;
@@ -3896,7 +3896,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
             }
             #stj_cell_modal #stj_cell_wildcard_btn:hover {
-                background: #b91c1c !important;
+                background: #f66 !important;
                 color: #fef08a !important;
                 border-color: #fef08a !important;
             }
@@ -8983,7 +8983,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
                 #rpw-modal .rpw-header {
-                    background-color: #700;
+                    background-color: #a00;
                     padding: 1px 16px;
                 }
                 #crl-modal {
@@ -9493,6 +9493,16 @@ if (addBtn) {
 
     function saveImageMapToCharData(charName, imageMap) {
         try {
+            // ★ 削除済みキーは、どの経路から渡されても保存しない
+            const deletedKeys = _stjLoadDeletedImageKeys(charName);
+            if (imageMap && typeof imageMap === 'object' && deletedKeys.size > 0) {
+                for (const key of Object.keys(imageMap)) {
+                    if (deletedKeys.has(String(key).trim())) {
+                        delete imageMap[key];
+                    }
+                }
+            }
+
             const ctx = getSTContext();
             const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
             if (!char || char.name !== charName) {
@@ -9764,6 +9774,47 @@ if (addBtn) {
     //   - image_display_bag_state は独立した関数で処理
     //   - image_display_extension のキーも有効とみなす
     // ============================================================
+
+    // ============================================================
+    // ★ 画像キー削除の恒久記録（localStorage）
+    //   キャラカード保存が失敗しても、一度削除したキーを
+    //   再び有効キーとして扱わないための最終防衛線。
+    // ============================================================
+    const STJ_DELETED_IMG_KEYS_LS = 'stj_deleted_image_keys_v1';
+
+    function _stjLoadDeletedImageKeys(charName) {
+        try {
+            const raw = localStorage.getItem(STJ_DELETED_IMG_KEYS_LS);
+            const all = raw ? JSON.parse(raw) : {};
+            const arr = all && Array.isArray(all[charName]) ? all[charName] : [];
+            return new Set(arr.map(String));
+        } catch (e) {
+            return new Set();
+        }
+    }
+
+    function _stjSaveDeletedImageKeys(charName, keySet) {
+        try {
+            const raw = localStorage.getItem(STJ_DELETED_IMG_KEYS_LS);
+            const all = raw ? JSON.parse(raw) : {};
+            all[charName] = [...keySet];
+            localStorage.setItem(STJ_DELETED_IMG_KEYS_LS, JSON.stringify(all));
+        } catch (e) { /* ignore */ }
+    }
+
+    function _stjMarkDeletedImageKeys(charName, keys) {
+        if (!charName || !Array.isArray(keys) || keys.length === 0) return;
+        const set = _stjLoadDeletedImageKeys(charName);
+        let changed = false;
+        for (const k of keys) {
+            const trimmed = String(k || '').trim();
+            if (!trimmed || set.has(trimmed)) continue;
+            set.add(trimmed);
+            changed = true;
+        }
+        if (changed) _stjSaveDeletedImageKeys(charName, set);
+    }
+
     async function forceCleanAllDataSourcesOnLoad(charName) {
         if (!charName) return { ok: false, reason: 'no_char' };
         console.log(`[STJ Editor] 🧹 起動時/切替時 全データソースクリーニング開始: ${charName}`);
@@ -9773,6 +9824,9 @@ if (addBtn) {
         if (!char || char.name !== charName) {
             return { ok: false, reason: 'char_mismatch' };
         }
+
+        const deletedImageKeys = _stjLoadDeletedImageKeys(charName);
+
         
         const worldName = getCharacterWorldInfoName();
         let validKeywords = new Set(['default', 'thumbnail']);
@@ -9817,6 +9871,12 @@ if (addBtn) {
                 for (const [key, val] of Object.entries(ext)) {
                     if (key === 'default' || key === 'thumbnail') continue;
                     const trimmedKey = String(key).trim();
+
+                    if (deletedImageKeys.has(trimmedKey) || deletedImageKeys.has(String(key))) {
+                        delete ext[key];
+                        changed = true;
+                        continue;
+                    }
                     const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
                     const hasValidPart = parts.length > 0 
                         ? parts.some(p => validKeywords.has(p))
@@ -9824,6 +9884,8 @@ if (addBtn) {
                     
                     if (!hasValidPart) {
                         console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
+                        _stjMarkDeletedImageKeys(charName, [trimmedKey]);
+                        deletedImageKeys.add(trimmedKey);
                         delete ext[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
@@ -9854,8 +9916,15 @@ if (addBtn) {
                         continue;
                     }
                     const kw = match[1];
+                    if (deletedImageKeys.has(kw)) {
+                        delete bagState[key];
+                        changed = true;
+                        continue;
+                    }
                     if (!validKeywords.has(kw)) {
                         console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
+                        _stjMarkDeletedImageKeys(charName, [kw]);
+                        deletedImageKeys.add(kw);
                         delete bagState[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
