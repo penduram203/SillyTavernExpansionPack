@@ -183,23 +183,25 @@ function applyWildcards(prompt, wildcards, manualSelections = {}) {
 // ============================================================
 function loadWildcardsForChar(charName) {
     if (!charName) return { rawText: '', wildcards: {} };
-
     try {
         const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (char?.name !== charName) return { rawText: '', wildcards: {} };
-
+        
+        // ★ 修正: 両方の char オブジェクトから読み込む
+        const charFromList = ctx?.characters?.[ctx?.characterId];
+        const charFromContext = ctx?.character;
+        
+        const char = charFromList || charFromContext;
+        if (!char || char.name !== charName) return { rawText: '', wildcards: {} };
+        
         const ext = char?.data?.extensions?.[NAMESPACE];
         if (ext && typeof ext === 'object') {
             let rawText = typeof ext.rawText === 'string' ? ext.rawText : '';
             const wildcards = (ext.wildcards && typeof ext.wildcards === 'object') ? ext.wildcards : {};
-
             if (!rawText && Object.keys(wildcards).length > 0) {
                 rawText = Object.entries(wildcards)
                     .map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(',') : v}`)
                     .join('\n');
             }
-
             return { rawText, wildcards };
         }
     } catch (e) {
@@ -210,22 +212,38 @@ function loadWildcardsForChar(charName) {
 
 function saveWildcardsForChar(charName, rawText, wildcards) {
     if (!charName) return false;
-
     try {
         const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (char?.name !== charName) {
+        
+        // ★ 修正: 両方の char オブジェクトを更新
+        const charFromList = ctx?.characters?.[ctx?.characterId];
+        const charFromContext = ctx?.character;
+        
+        const charForCheck = charFromList || charFromContext;
+        if (!charForCheck || charForCheck.name !== charName) {
             console.warn(LOG, 'saveWildcardsForChar: char mismatch');
             return false;
         }
-
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
-        char.data.extensions[NAMESPACE] = { rawText, wildcards };
-
-        if (window.CharStore?.saveCharacterExtension) {
-            window.CharStore.saveCharacterExtension(NAMESPACE, { rawText, wildcards }, { immediate: true });
+        
+        const newData = { rawText, wildcards };
+        
+        // ★ 両方の char オブジェクトを更新
+        if (charFromList) {
+            if (!charFromList.data) charFromList.data = {};
+            if (!charFromList.data.extensions) charFromList.data.extensions = {};
+            charFromList.data.extensions[NAMESPACE] = newData;
         }
+        
+        if (charFromContext && charFromContext !== charFromList) {
+            if (!charFromContext.data) charFromContext.data = {};
+            if (!charFromContext.data.extensions) charFromContext.data.extensions = {};
+            charFromContext.data.extensions[NAMESPACE] = newData;
+        }
+        
+        if (window.CharStore?.saveCharacterExtension) {
+            window.CharStore.saveCharacterExtension(NAMESPACE, newData, { immediate: true });
+        }
+        
         return true;
     } catch (e) {
         console.warn(LOG, 'saveWildcardsForChar error:', e);
@@ -240,8 +258,15 @@ function loadManualWildcardsForChar(charName) {
     if (!charName) return { rawText: '', wildcards: {}, selected: {} };
     try {
         const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (char?.name !== charName) return { rawText: '', wildcards: {}, selected: {} };
+        
+        // ★ 修正: 両方の char オブジェクトから読み込む
+        const charFromList = ctx?.characters?.[ctx?.characterId];
+        const charFromContext = ctx?.character;
+        
+        // charFromList を優先
+        const char = charFromList || charFromContext;
+        if (!char || char.name !== charName) return { rawText: '', wildcards: {}, selected: {} };
+        
         const ext = char?.data?.extensions?.[MANUAL_NAMESPACE];
         if (ext && typeof ext === 'object') {
             return {
@@ -256,22 +281,41 @@ function loadManualWildcardsForChar(charName) {
     return { rawText: '', wildcards: {}, selected: {} };
 }
 
-// random_prompt_wildcard.js 内の saveManualWildcardsForChar 関数を以下のように完全に置き換え
+// random_prompt_wildcard.js 内の saveManualWildcardsForChar 関数を以下のように置き換え
 
 function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (char?.name !== charName) {
-            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { expected: charName, actual: char?.name });
+        
+        // ★ 修正: 両方の char オブジェクトを更新
+        const charFromList = ctx?.characters?.[ctx?.characterId];
+        const charFromContext = ctx?.character;
+        
+        // 少なくとも片方が存在し、名前が一致することを確認
+        const charForCheck = charFromList || charFromContext;
+        if (!charForCheck || charForCheck.name !== charName) {
+            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { 
+                expected: charName, 
+                actual: charForCheck?.name 
+            });
             return false;
         }
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
         
         const newData = { rawText, wildcards, selected };
-        char.data.extensions[MANUAL_NAMESPACE] = newData;
+        
+        // ★ 両方の char オブジェクトを更新
+        if (charFromList) {
+            if (!charFromList.data) charFromList.data = {};
+            if (!charFromList.data.extensions) charFromList.data.extensions = {};
+            charFromList.data.extensions[MANUAL_NAMESPACE] = newData;
+        }
+        
+        if (charFromContext && charFromContext !== charFromList) {
+            if (!charFromContext.data) charFromContext.data = {};
+            if (!charFromContext.data.extensions) charFromContext.data.extensions = {};
+            charFromContext.data.extensions[MANUAL_NAMESPACE] = newData;
+        }
         
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension(
@@ -281,7 +325,6 @@ function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
             );
         }
         
-        // ★ 追加: 確実に保存キューをフラッシュし、サーバーとの同期を完了させる
         if (window.CharStore?.flushAll) {
             window.CharStore.flushAll().catch(e => console.warn(LOG, 'flushAll error:', e));
         } else if (typeof window.saveCharacterDebounced === 'function') {
