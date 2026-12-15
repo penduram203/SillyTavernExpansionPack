@@ -648,6 +648,7 @@ function injectStyle() {
             margin: 6px 0;
             width: 100%;
             box-sizing: border-box;
+            visibility: collapse;
         }
 
         /* Random_Prompt_Wildcard ボタン */
