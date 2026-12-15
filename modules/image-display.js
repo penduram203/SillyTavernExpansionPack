@@ -1210,6 +1210,46 @@
         return out;
     }
 
+
+    function _writeBagStateToAll(charName, payload, immediate = false) {
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const refs = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && (!charName || c.name === charName));
+
+            for (const char of [...new Set(refs)]) {
+                if (!char.data) char.data = {};
+                if (!char.data.extensions) char.data.extensions = {};
+                char.data.extensions[BAG_STATE_NS] = payload;
+            }
+
+            // CharStore のバックアップに旧バッグ状態が残っていると
+            // 次回起動時にそれが復元されるため、対象キャラの分を消す。
+            const backup = window.CharStore?._backup;
+            if (backup && charName) {
+                for (const key of Object.keys(backup)) {
+                    if (key !== charName && !key.startsWith(charName + '.')) continue;
+                    if (backup[key] && typeof backup[key] === 'object') {
+                        delete backup[key][BAG_STATE_NS];
+                    }
+                }
+            }
+
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension(
+                    BAG_STATE_NS,
+                    payload,
+                    { immediate: !!immediate, charName }
+                );
+            }
+            return true;
+        } catch (e) {
+            console.warn('[ImageDisplay] バッグ状態の全参照保存エラー:', e);
+            return false;
+        }
+    }
     function _persistBagState() {
         if (_bagStateSaveTimer) {
             clearTimeout(_bagStateSaveTimer);
@@ -1219,17 +1259,11 @@
 
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const char = ctx?.characters?.[ctx?.characterId];
+            const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
             if (!char) return;
 
             const payload = _serializeBagState();
-            if (!char.data) char.data = {};
-            if (!char.data.extensions) char.data.extensions = {};
-            char.data.extensions[BAG_STATE_NS] = payload;
-
-            if (window.CharStore?.saveCharacterExtension) {
-                window.CharStore.saveCharacterExtension(BAG_STATE_NS, payload);
-            }
+            _writeBagStateToAll(char.name, payload, true);
             console.debug(`[ImageDisplay] 💾 バッグ状態を保存: ${Object.keys(payload).length} キー`);
         } catch (e) {
             console.warn('[ImageDisplay] バッグ状態保存エラー:', e);
@@ -1242,12 +1276,9 @@
         // ★ 即時 in-memory 更新（キャラ切替直後でも正しいデータが残る）
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const char = ctx?.characters?.[ctx?.characterId];
+            const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
             if (char) {
-                const payload = _serializeBagState();
-                if (!char.data) char.data = {};
-                if (!char.data.extensions) char.data.extensions = {};
-                char.data.extensions[BAG_STATE_NS] = payload;
+                _writeBagStateToAll(char.name, _serializeBagState(), false);
             }
         } catch (e) { /* ignore */ }
 
@@ -1309,11 +1340,11 @@
             if (removed > 0) {
                 console.log(`[ImageDisplay] 🧹 起動時バッグ状態クリーニング: ${removed} 件の無効キーを除外`);
                 try {
-                    if (!char.data) char.data = {};
-                    if (!char.data.extensions) char.data.extensions = {};
-                    char.data.extensions[BAG_STATE_NS] = cleanedSerialized;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        window.CharStore.saveCharacterExtension(BAG_STATE_NS, cleanedSerialized, { immediate: true });
+                    // ★ 片方のキャラ参照だけでなく、ctx.characters と ctx.character の
+                    //   両方へ書き込み、CharStore の旧バックアップも消す。
+                    _writeBagStateToAll(char.name, cleanedSerialized, true);
+                    if (window.CharStore?.flushAll) {
+                        window.CharStore.flushAll();
                     }
                 } catch (e) {
                     console.warn('[ImageDisplay] バッグ状態永続化エラー:', e);
