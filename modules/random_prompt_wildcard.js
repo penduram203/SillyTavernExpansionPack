@@ -831,14 +831,14 @@ function injectStyle() {
         /* ヘルプボタン */
         #${HELP_BTN_ID} {
             flex: 0 0 auto;
-            height: 28px;
+            height: calc(var(--exp-scale, 1) * 28px);
             padding: 0 14px;
             background-color: #4299e1;
             color: #ffffff;
             border: 1px solid #63b3ed;
             border-radius: 4px;
             cursor: pointer;
-            font-size: 13px;
+            font-size: calc(var(--exp-scale, 1) * 16px);
             font-weight: bold;
             display: inline-flex;
             align-items: center;
@@ -890,7 +890,7 @@ function injectStyle() {
             outline: none;
             resize: none;
             font-family: monospace;
-            font-size: 14px;
+            font-size: calc(var(--exp-scale, 1) * 14px);
             line-height: 1.6;
             box-sizing: border-box;
             overflow-y: scroll;
