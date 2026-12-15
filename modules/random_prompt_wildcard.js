@@ -1798,7 +1798,7 @@ function renderManualWildcardList() {
             display: flex;
             align-items: center;
             gap: 8px;
-            margin-bottom: 0px;
+            margin-bottom: -6px;
             padding: 0px 12px;
             border: 0px solid #4a5568;
             border-left: 0px solid #d69e2e;
