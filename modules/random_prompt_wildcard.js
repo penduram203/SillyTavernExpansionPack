@@ -2032,7 +2032,7 @@ function renderManualWildcardList() {
     // ★ 新規キー追加ボタン
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
-    addBtn.textContent = '＋ 新しい Manual Wildcard を追加';
+    addBtn.textContent = '＋ New Manual Wildcard Add';
     addBtn.style.cssText = `
         display: block;
         margin: 16px auto 8px auto;
