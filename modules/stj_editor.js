@@ -1424,17 +1424,10 @@ async function loadWorldInfoEntries(worldName) {
             const h = parseFloat(node.style.height) || (STJ_TREE_CELL_H * scale);
             if (t + h > treeActualBottom) treeActualBottom = t + h;
         });
-        const storedTreeBottom = parseFloat(containerEl.dataset.stjTreeBottom || '0') || 0;
-
-        // ★ DOM上のセル位置が一時的に未更新でも、既に確定している
-        //   ツリー最下端（data-stj-tree-bottom）を必ず下限として使う。
-        if (storedTreeBottom > treeActualBottom) {
-            treeActualBottom = storedTreeBottom;
-        }
         if (treeActualBottom <= 0) {
-            treeActualBottom = storedTreeBottom || (120 * scale);
+            treeActualBottom = parseFloat(containerEl.dataset.stjTreeBottom || '0') || (120 * scale);
         }
-
+ 
         const gap = Math.ceil(16 * scale);
         const neededH = Math.max(Math.ceil(120 * scale), Math.ceil(treeActualBottom + gap));
 
@@ -1647,21 +1640,9 @@ async function loadWorldInfoEntries(worldName) {
             }
         }
  
-        const storedBottomForFinal = parseFloat(containerEl.dataset.stjTreeBottom || '0') || 0;
-        const requiredBottom = Math.max(
-            contentBottom,
-            rawTreeBottom,
-            storedBottomForFinal,
-            maxBottom
-        );
-        const minNeededH = Math.max(
-            Math.ceil(120 * scale),
-            Math.ceil(requiredBottom + areaPad)
-        );
-        const baseMinH = Math.max(
-            Math.ceil(100 * scale),
-            Math.ceil(requiredBottom + areaPad)
-        );
+        const minNeededH = Math.max(Math.ceil(120 * scale), Math.ceil(contentBottom + areaPad));
+        const baseMinH = Math.max(Math.ceil(100 * scale), Math.ceil(rawTreeBottom + areaPad));
+        const baseMinW = Math.max(Math.ceil(180 * scale), Math.ceil(finalW - areaPad));
 
         containerEl.dataset.stjBaseMinW = String(baseMinW);
         containerEl.dataset.stjBaseMinH = String(baseMinH);
@@ -3904,7 +3885,7 @@ setTimeout(forceCleanGhostDom, 2500);
             #stj_cell_modal #stj_cell_wildcard_btn {
                 height: calc(var(--exp-scale, 1) * 28px);
                 padding: 0 10px;
-                background: #700;
+                background: #f00;
                 color: #fff;
                 border: 1px solid #fff;
                 border-radius: 4px;
@@ -3915,7 +3896,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
             }
             #stj_cell_modal #stj_cell_wildcard_btn:hover {
-                background: #b91c1c !important;
+                background: #f66 !important;
                 color: #fef08a !important;
                 border-color: #fef08a !important;
             }
@@ -9002,8 +8983,8 @@ setTimeout(forceCleanGhostDom, 2500);
                     width: calc(var(--exp-scale, 1) * 50px)
                 }
                 #rpw-modal .rpw-header {
-                    background-color: #700;
-                    padding: 1px 16px;
+                    background-color: #a00;
+                    padding: 0px 16px;
                 }
                 #crl-modal {
                   border-color: #eee;
