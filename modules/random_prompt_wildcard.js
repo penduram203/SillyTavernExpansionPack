@@ -314,6 +314,14 @@ function _loadDeletedManualKeys(charName) {
     } catch (e) { return new Set(); }
 }
 
+function _unmarkManualKeyDeleted(charName, key) {
+    try {
+        const set = _loadDeletedManualKeys(charName);
+        set.delete(String(key));
+        localStorage.setItem(MANUAL_DELETED_LS_PREFIX + charName, JSON.stringify([...set]));
+    } catch (e) { /* ignore */ }
+}
+
 function _markManualKeyDeleted(charName, key) {
     try {
         const set = _loadDeletedManualKeys(charName);
@@ -2049,6 +2057,12 @@ function renderManualWildcardList() {
         const newWildcards = { ...currentData.wildcards, [trimmed]: defaultValues };
         const newSelected = { ...currentData.selected, [trimmed]: defaultValues[0] };
         const newRawText = rebuildManualRawText(currentData.rawText, trimmed, defaultValues);
+
+        // ★ 過去に削除した同名キーのトゥームストーンを解除する。
+        //   これをしないと、新規作成したキーが削除済みとして除外され、
+        //   保存は成功しているのに一覧へ表示されない。
+        _unmarkManualKeyDeleted(charName, trimmed);
+
         saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
         renderManualWildcardList();
     });
