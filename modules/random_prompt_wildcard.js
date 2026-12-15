@@ -2043,7 +2043,7 @@ function renderManualWildcardList() {
         border: 1px solid #2f855a;
         border-radius: 4px;
         cursor: pointer;
-        font-size: 13px;
+        font-size: calc(var(--exp-scale, 1) * 14px);
         font-weight: bold;
     `;
     addBtn.addEventListener('mouseenter', () => {
