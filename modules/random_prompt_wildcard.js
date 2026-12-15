@@ -281,7 +281,7 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
 // ============================================================
 // ★ Manual Wildcard 永続化
 // ============================================================
-function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
+async function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
