@@ -1599,7 +1599,7 @@ function ensureManualModal() {
         flex: 0 0 auto;
         height: 28px;
         padding: 0 14px;
-        background-color: #00b;
+        background-color: #22c;
         color: #ffffff;
         border: 1px solid #63b3ed;
         border-radius: 4px;
@@ -1614,10 +1614,10 @@ function ensureManualModal() {
         box-sizing: border-box;
     `;
     changeBtn.addEventListener('mouseenter', () => {
-        changeBtn.style.backgroundColor = '#33f';
+        changeBtn.style.backgroundColor = '#55f';
     });
     changeBtn.addEventListener('mouseleave', () => {
-        changeBtn.style.backgroundColor = '#00b';
+        changeBtn.style.backgroundColor = '#22c';
     });
     changeBtn.addEventListener('click', (e) => {
         e.preventDefault();
