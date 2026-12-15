@@ -1197,6 +1197,7 @@
     //   - キャラ切替時に新キャラの状態を復元
     // ============================================================
     const BAG_STATE_NS = 'image_display_bag_state';
+    const BAG_STATE_LS_PREFIX = 'image_display_bag_state_v2:';
     let _bagStateSaveTimer = null;
 
     function _serializeBagState() {
@@ -1213,43 +1214,35 @@
 
     function _writeBagStateToAll(charName, payload, immediate = false) {
         try {
+            if (!charName) return false;
+
+            // ★ バッグ状態はキャラカードではなく localStorage を正本にする。
+            //   キャラカード側の旧データや CharStore バックアップから
+            //   復元される経路を完全に遮断する。
+            localStorage.setItem(
+                BAG_STATE_LS_PREFIX + charName,
+                JSON.stringify(payload || {})
+            );
+
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
             const refs = [
                 ctx?.characters?.[ctx?.characterId],
                 ctx?.character,
-            ].filter(c => c && (!charName || c.name === charName));
+            ].filter(c => c && c.name === charName);
 
             for (const char of [...new Set(refs)]) {
-                if (!char.data) char.data = {};
-                if (!char.data.extensions) char.data.extensions = {};
-                char.data.extensions[BAG_STATE_NS] = payload;
-            }
-
-            // CharStore のバックアップに旧バッグ状態が残っていると
-            // 次回起動時にそれが復元されるため、対象キャラの分を消す。
-            const backup = window.CharStore?._backup;
-            if (backup && charName) {
-                for (const key of Object.keys(backup)) {
-                    if (key !== charName && !key.startsWith(charName + '.')) continue;
-                    if (backup[key] && typeof backup[key] === 'object') {
-                        delete backup[key][BAG_STATE_NS];
-                    }
+                if (char.data?.extensions?.[BAG_STATE_NS] !== undefined) {
+                    delete char.data.extensions[BAG_STATE_NS];
                 }
             }
 
-            if (window.CharStore?.saveCharacterExtension) {
-                window.CharStore.saveCharacterExtension(
-                    BAG_STATE_NS,
-                    payload,
-                    { immediate: !!immediate, charName }
-                );
-            }
             return true;
         } catch (e) {
-            console.warn('[ImageDisplay] バッグ状態の全参照保存エラー:', e);
+            console.warn('[ImageDisplay] バッグ状態のlocalStorage保存エラー:', e);
             return false;
         }
     }
+
     function _persistBagState() {
         if (_bagStateSaveTimer) {
             clearTimeout(_bagStateSaveTimer);
@@ -1336,7 +1329,21 @@
                 return;
             }
 
-            const serialized = char?.data?.extensions?.[BAG_STATE_NS];
+            // ★ localStorage を正本として読む。旧キャラカード側の
+            //   image_display_bag_state は初回移行時だけ参照する。
+            let serialized = null;
+            try {
+                const raw = localStorage.getItem(BAG_STATE_LS_PREFIX + char.name);
+                if (raw) serialized = JSON.parse(raw);
+            } catch (e) { /* ignore */ }
+
+            const legacySerialized = char?.data?.extensions?.[BAG_STATE_NS];
+            const usingLegacy = (!serialized || typeof serialized !== 'object')
+                && legacySerialized && typeof legacySerialized === 'object';
+            if (usingLegacy) {
+                serialized = legacySerialized;
+            }
+
             if (!serialized || typeof serialized !== 'object') {
                 console.debug('[ImageDisplay] 保存済みバッグ状態なし');
                 return;
@@ -1382,17 +1389,15 @@
             
             // ★ 無効なキーを除外したデータを即座に永続化
             if (removed > 0) {
+                // 同じ内容を毎回ログに出さない。移行・クリーニングは
+                // localStorage 側へ保存されるため、次回以降は再発しない。
                 console.log(`[ImageDisplay] 🧹 起動時バッグ状態クリーニング: ${removed} 件の無効キーを除外`);
-                try {
-                    // ★ 片方のキャラ参照だけでなく、ctx.characters と ctx.character の
-                    //   両方へ書き込み、CharStore の旧バックアップも消す。
-                    _writeBagStateToAll(char.name, cleanedSerialized, true);
-                    if (window.CharStore?.flushAll) {
-                        window.CharStore.flushAll();
-                    }
-                } catch (e) {
-                    console.warn('[ImageDisplay] バッグ状態永続化エラー:', e);
-                }
+            }
+
+            // 旧キャラカード保存から localStorage 正本へ移行する。
+            // 0件でも保存し、次回はキャラカード側を読まないようにする。
+            if (removed > 0 || usingLegacy) {
+                _writeBagStateToAll(char.name, cleanedSerialized, true);
             }
             
             console.debug(`[ImageDisplay] 📂 バッグ状態を復元: ${_bagState.size} キー`);
