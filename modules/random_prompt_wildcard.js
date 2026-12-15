@@ -63,6 +63,53 @@ function getCurrentCharName() {
     } catch (e) { return null; }
 }
 
+
+// ============================================================
+// ★ キャラデータの一元保存ヘルパー
+//   ctx.characters[characterId] と ctx.character の両方を同期し、
+//   CharStore のバックアップ・保留データによる復活を防ぐ。
+// ============================================================
+function getCharRefs(charName) {
+    const ctx = getSTContext();
+    const refs = [
+        ctx?.characters?.[ctx?.characterId],
+        ctx?.character,
+    ].filter(c => c && c.name === charName);
+    return [...new Set(refs)];
+}
+
+function cloneExtensionValue(value) {
+    try {
+        return JSON.parse(JSON.stringify(value));
+    } catch (e) {
+        return value;
+    }
+}
+
+function applyExtensionToAll(charName, namespace, value) {
+    const refs = getCharRefs(charName);
+    for (const char of refs) {
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions[namespace] = cloneExtensionValue(value);
+    }
+    return refs.length > 0;
+}
+
+function purgeCharStoreBackup(charName, namespaces) {
+    const stores = [window.CharStore?._backup, window.CharStore?.backup].filter(Boolean);
+    for (const backup of stores) {
+        for (const key of Object.keys(backup)) {
+            if (key !== charName && !key.startsWith(charName + '.')) continue;
+            const entry = backup[key];
+            if (!entry || typeof entry !== 'object') continue;
+            for (const ns of namespaces) {
+                delete entry[ns];
+            }
+        }
+    }
+}
+
 // ============================================================
 // パーサー: テキスト → wildcards オブジェクト
 // ============================================================
@@ -200,6 +247,9 @@ function loadWildcardsForChar(charName) {
         if (ext && typeof ext === 'object') {
             let rawText = typeof ext.rawText === 'string' ? ext.rawText : '';
             const wildcards = (ext.wildcards && typeof ext.wildcards === 'object') ? ext.wildcards : {};
+            if (ext.__deleted === true && !rawText.trim() && Object.keys(wildcards).length === 0) {
+                return { rawText: '', wildcards: {} };
+            }
             if (!rawText && Object.keys(wildcards).length > 0) {
                 rawText = Object.entries(wildcards)
                     .map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(',') : v}`)
@@ -216,23 +266,16 @@ function loadWildcardsForChar(charName) {
 function saveWildcardsForChar(charName, rawText, wildcards) {
     if (!charName) return false;
     try {
-        const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (char?.name !== charName) {
-            console.warn(LOG, 'saveWildcardsForChar: char mismatch');
-            return false;
-        }
-        
         // ★ 追加: rawText を正規化（全角「？」→半角「?」）
         const normalizedRawText = (rawText || '').replace(/[？]/g, '?');
-        
+
         // ★ 追加: wildcards のキーを正規化
         const normalizedWildcards = {};
         for (const [key, values] of Object.entries(wildcards || {})) {
             const normalizedKey = key.replace(/[？]/g, '?');
             normalizedWildcards[normalizedKey] = values;
         }
-        
+
         // ★ 追加: wildcards から ?? キーを除外
         const filteredWildcards = {};
         for (const [key, values] of Object.entries(normalizedWildcards)) {
@@ -240,7 +283,7 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
                 filteredWildcards[key] = values;
             }
         }
-        
+
         // ★ 追加: rawText から ?? 行を削除
         const filteredRawText = normalizedRawText.split(/\r?\n/)
             .filter(line => {
@@ -251,22 +294,28 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
                 return true;
             })
             .join('\n');
-        
-        const newData = { rawText: filteredRawText, wildcards: filteredWildcards };
-        
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
-        char.data.extensions[NAMESPACE] = newData;
-        
+
+        const isEmpty = !filteredRawText.trim() && Object.keys(filteredWildcards).length === 0;
+        const newData = {
+            rawText: filteredRawText,
+            wildcards: filteredWildcards,
+            ...(isEmpty ? { __deleted: true } : {}),
+        };
+
+        if (!applyExtensionToAll(charName, NAMESPACE, newData)) {
+            console.warn(LOG, 'saveWildcardsForChar: char mismatch');
+            return false;
+        }
+
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension(NAMESPACE, newData, { immediate: true });
         }
-        
+
         console.log(LOG, `✅ 通常 wildcard を保存 (?? 行を除去): ${charName}`, {
             originalRawTextLength: (rawText || '').length,
             filteredRawTextLength: filteredRawText.length,
         });
-        
+
         return true;
     } catch (e) {
         console.warn(LOG, 'saveWildcardsForChar error:', e);
@@ -280,45 +329,24 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
 async function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
     if (!charName) return false;
     try {
-        const ctx = getSTContext();
-        
-        // ★ 両方の char オブジェクトを取得
-        const charFromList = ctx?.characters?.[ctx?.characterId];
-        const charFromContext = ctx?.character;
-        
-        const charForCheck = charFromList || charFromContext;
-        if (!charForCheck || charForCheck.name !== charName) {
-            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { 
-                expected: charName, 
-                actual: charForCheck?.name 
-            });
+        const refs = getCharRefs(charName);
+        if (refs.length === 0) {
+            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch');
             return false;
         }
-        
-        const newData = { rawText, wildcards, selected };
-        
-        // ★ デバッグログ: 削除前の状態
-        console.log(LOG, `🔍 Manual Wildcard 保存前:`, {
-            charFromList: !!charFromList,
-            charFromContext: !!charFromContext,
-            sameObject: charFromList === charFromContext,
-            wildcardsKeys: Object.keys(wildcards || {}),
-            selectedKeys: Object.keys(selected || {}),
-        });
-        
-        // ★ 両方の char オブジェクトを更新
-        if (charFromList) {
-            if (!charFromList.data) charFromList.data = {};
-            if (!charFromList.data.extensions) charFromList.data.extensions = {};
-            charFromList.data.extensions[MANUAL_NAMESPACE] = newData;
-        }
-        
-        if (charFromContext && charFromContext !== charFromList) {
-            if (!charFromContext.data) charFromContext.data = {};
-            if (!charFromContext.data.extensions) charFromContext.data.extensions = {};
-            charFromContext.data.extensions[MANUAL_NAMESPACE] = newData;
-        }
-        
+
+        const isEmpty = !String(rawText || '').trim()
+            && Object.keys(wildcards || {}).length === 0
+            && Object.keys(selected || {}).length === 0;
+        const newData = {
+            rawText: rawText || '',
+            wildcards: wildcards || {},
+            selected: selected || {},
+            ...(isEmpty ? { __deleted: true } : {}),
+        };
+
+        applyExtensionToAll(charName, MANUAL_NAMESPACE, newData);
+
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension(
                 MANUAL_NAMESPACE,
@@ -326,10 +354,10 @@ async function saveManualWildcardsForChar(charName, rawText, wildcards, selected
                 { immediate: true }
             );
         }
-        
-        // ★ 追加: 通常の wildcard テキストからも ?? 行を削除
+
+        // ★ 通常の wildcard テキストからも ?? 行を削除
         try {
-            const normalData = charFromList?.data?.extensions?.[NAMESPACE];
+            const normalData = refs[0]?.data?.extensions?.[NAMESPACE];
             if (normalData && typeof normalData === 'object') {
                 const normalRawText = normalData.rawText || '';
                 const filteredRawText = normalRawText.split(/\r?\n/)
@@ -341,19 +369,12 @@ async function saveManualWildcardsForChar(charName, rawText, wildcards, selected
                         return true;
                     })
                     .join('\n');
-                
+
                 if (filteredRawText !== normalRawText) {
                     normalData.rawText = filteredRawText;
                     normalData.wildcards = parseWildcardText(filteredRawText);
-                    
-                    // ★ 両方の char オブジェクトを更新
-                    if (charFromList) {
-                        charFromList.data.extensions[NAMESPACE] = normalData;
-                    }
-                    if (charFromContext && charFromContext !== charFromList) {
-                        charFromContext.data.extensions[NAMESPACE] = normalData;
-                    }
-                    
+                    applyExtensionToAll(charName, NAMESPACE, normalData);
+
                     if (window.CharStore?.saveCharacterExtension) {
                         window.CharStore.saveCharacterExtension(NAMESPACE, normalData, { immediate: true });
                     }
@@ -363,28 +384,17 @@ async function saveManualWildcardsForChar(charName, rawText, wildcards, selected
         } catch (e) {
             console.warn(LOG, '通常の wildcard テキストのクリーニングに失敗:', e);
         }
-        
-        // ★ 追加: CharStore._backup もクリア
-        try {
-            if (window.CharStore?._backup) {
-                const charKey = charForCheck.name + '.png';
-                if (window.CharStore._backup[charKey]) {
-                    delete window.CharStore._backup[charKey][MANUAL_NAMESPACE];
-                    console.log(LOG, `✅ CharStore._backup から ${MANUAL_NAMESPACE} を削除`);
-                }
-            }
-        } catch (e) {
-            console.warn(LOG, 'CharStore._backup のクリアに失敗:', e);
-        }
-        
+
+        // ★ CharStore の両バックアップから関連ネームスペースを完全削除
+        purgeCharStoreBackup(charName, [MANUAL_NAMESPACE, NAMESPACE]);
+
         // ★ flushAll を確実に待機
         if (window.CharStore?.flushAll) {
             await window.CharStore.flushAll();
-            console.log(LOG, '✅ CharStore.flushAll() 完了');
         } else if (typeof window.saveCharacterDebounced === 'function') {
             window.saveCharacterDebounced();
         }
-        
+
         console.log(LOG, `✅ Manual Wildcard を保存しました: ${charName}`);
         return true;
     } catch (e) {
@@ -392,6 +402,7 @@ async function saveManualWildcardsForChar(charName, rawText, wildcards, selected
         return false;
     }
 }
+
 
 function loadManualWildcardsForChar(charName) {
     if (!charName) return { rawText: '', wildcards: {}, selected: {} };
@@ -420,6 +431,12 @@ function loadManualWildcardsForChar(charName) {
                 wildcards: (ext.wildcards && typeof ext.wildcards === 'object') ? ext.wildcards : {},
                 selected: (ext.selected && typeof ext.selected === 'object') ? ext.selected : {},
             };
+            if (ext.__deleted === true
+                && !result.rawText.trim()
+                && Object.keys(result.wildcards).length === 0
+                && Object.keys(result.selected).length === 0) {
+                return { rawText: '', wildcards: {}, selected: {} };
+            }
             
             // ★ デバッグログ: 読み込んだ内容
             console.log(LOG, `📂 Manual Wildcard 読み込み完了:`, {
@@ -500,23 +517,19 @@ function loadLorasForChar(charName) {
 function saveLorasForChar(charName, loras) {
     if (!charName) return false;
     try {
-        const ctx = getSTContext();
-        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
-        if (char?.name !== charName) {
+        const newData = {
+            recommendedLoras: (Array.isArray(loras) ? loras : []).map(normalizeLoraEntry),
+        };
+
+        if (!applyExtensionToAll(charName, LORA_NAMESPACE, newData)) {
             console.warn(LOG, 'saveLorasForChar: char mismatch');
             return false;
         }
 
-        if (!char.data) char.data = {};
-        if (!char.data.extensions) char.data.extensions = {};
-        char.data.extensions[LORA_NAMESPACE] = {
-            recommendedLoras: (Array.isArray(loras) ? loras : []).map(normalizeLoraEntry),
-        };
-
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension(
                 LORA_NAMESPACE,
-                char.data.extensions[LORA_NAMESPACE],
+                newData,
                 { immediate: true }
             );
         }
