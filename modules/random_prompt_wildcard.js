@@ -833,7 +833,7 @@ function injectStyle() {
             flex: 0 0 auto;
             height: 28px;
             padding: 0 14px;
-            background-color: #2c5282;
+            background-color: #4299e1;
             color: #ffffff;
             border: 1px solid #63b3ed;
             border-radius: 4px;
@@ -849,7 +849,8 @@ function injectStyle() {
             letter-spacing: 0.05em;
         }
         #${HELP_BTN_ID}:hover {
-            background-color: #4299e1;
+            background-color: #fff;
+            color: #2c5282
         }
 
         /* 閉じるボタン */
