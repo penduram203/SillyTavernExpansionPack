@@ -802,7 +802,7 @@ function injectStyle() {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 10px 16px;
+            padding: 0px 16px;
             background-color: #2d3748;
             border-bottom: 1px solid #4a5568;
             flex: 0 0 auto;
