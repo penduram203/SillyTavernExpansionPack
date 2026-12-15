@@ -8984,7 +8984,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
                 #rpw-modal .rpw-header {
                     background-color: #a00;
-                    padding: 1px 16px;
+                    padding: 0px 16px;
                 }
                 #crl-modal {
                   border-color: #eee;
