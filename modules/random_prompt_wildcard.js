@@ -76,6 +76,7 @@ function parseWildcardText(text) {
         if (line.startsWith('#')) continue;
         const m = line.match(/^([^=]+?)\s*=\s*(.*)$/);
         if (!m) continue;
+        
         // ★ 追加: 全角の「？」を半角の「?」に正規化
         let name = m[1].trim().replace(/[？]/g, '?');
         const valuesStr = m[2].trim();
@@ -212,19 +213,12 @@ function loadWildcardsForChar(charName) {
     return { rawText: '', wildcards: {} };
 }
 
-// random_prompt_wildcard.js 内の saveWildcardsForChar 関数を以下のように置き換え
-
 function saveWildcardsForChar(charName, rawText, wildcards) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
-        
-        // ★ 両方の char オブジェクトを取得
-        const charFromList = ctx?.characters?.[ctx?.characterId];
-        const charFromContext = ctx?.character;
-        
-        const charForCheck = charFromList || charFromContext;
-        if (!charForCheck || charForCheck.name !== charName) {
+        const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+        if (char?.name !== charName) {
             console.warn(LOG, 'saveWildcardsForChar: char mismatch');
             return false;
         }
@@ -260,28 +254,17 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
         
         const newData = { rawText: filteredRawText, wildcards: filteredWildcards };
         
-        // ★ 両方の char オブジェクトを更新
-        if (charFromList) {
-            if (!charFromList.data) charFromList.data = {};
-            if (!charFromList.data.extensions) charFromList.data.extensions = {};
-            charFromList.data.extensions[NAMESPACE] = newData;
-        }
-        
-        if (charFromContext && charFromContext !== charFromList) {
-            if (!charFromContext.data) charFromContext.data = {};
-            if (!charFromContext.data.extensions) charFromContext.data.extensions = {};
-            charFromContext.data.extensions[NAMESPACE] = newData;
-        }
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        char.data.extensions[NAMESPACE] = newData;
         
         if (window.CharStore?.saveCharacterExtension) {
             window.CharStore.saveCharacterExtension(NAMESPACE, newData, { immediate: true });
         }
         
-        // ★ デバッグログ
         console.log(LOG, `✅ 通常 wildcard を保存 (?? 行を除去): ${charName}`, {
             originalRawTextLength: (rawText || '').length,
             filteredRawTextLength: filteredRawText.length,
-            removedLines: normalizedRawText.split(/\r?\n/).length - filteredRawText.split(/\r?\n/).length,
         });
         
         return true;
@@ -2273,6 +2256,8 @@ document.addEventListener('keydown', (e) => {
 // ============================================================
 // wildcard モーダル 開閉
 // ============================================================
+// random_prompt_wildcard.js 内の openModal 関数を以下のように完全に置き換え
+
 function openModal() {
     const charName = getCurrentCharName();
     if (!charName) {
@@ -2284,32 +2269,65 @@ function openModal() {
         }
         return;
     }
-
     _currentCharName = charName;
     const modal = ensureModal();
     const textarea = modal.querySelector('#' + TEXTAREA_ID);
-
-    const { rawText } = loadWildcardsForChar(charName);
+    let { rawText } = loadWildcardsForChar(charName);
+    
+    // ★ 追加: rawText から ?? 行と全角「？」を掃除
+    const cleanedRawText = (rawText || '')
+        .replace(/[？]/g, '?')  // 全角「？」→半角「?」
+        .split(/\r?\n/)
+        .filter(line => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) return true;
+            const m = trimmed.match(/^([^=]+?)\s*=/);
+            if (m && m[1].trim().endsWith('??')) return false;
+            return true;
+        })
+        .join('\n');
+    
+    // ★ 追加: クリーニング後の rawText を保存
+    if (cleanedRawText !== rawText) {
+        console.log(LOG, `🧹 通常 wildcard テキストから ?? 行を掃除しました`);
+        const wildcards = parseWildcardText(cleanedRawText);
+        saveWildcardsForChar(charName, cleanedRawText, wildcards);
+        rawText = cleanedRawText;
+    }
+    
     textarea.value = rawText;
-
     modal.classList.add('visible');
     setTimeout(() => {
         try { textarea.focus(); } catch (e) { /* ignore */ }
     }, 50);
 }
 
+// random_prompt_wildcard.js 内の closeModal 関数を以下のように完全に置き換え
+
 function closeModal() {
     closeHelpModal();
-
     const modal = document.getElementById(MODAL_ID);
     if (modal) modal.classList.remove('visible');
-
     if (_currentCharName) {
         const textarea = modal?.querySelector('#' + TEXTAREA_ID);
         if (textarea) {
-            const rawText = textarea.value;
-            const wildcards = parseWildcardText(rawText);
-            saveWildcardsForChar(_currentCharName, rawText, wildcards);
+            let rawText = textarea.value;
+            
+            // ★ 追加: rawText から ?? 行と全角「？」を掃除
+            const cleanedRawText = (rawText || '')
+                .replace(/[？]/g, '?')  // 全角「？」→半角「?」
+                .split(/\r?\n/)
+                .filter(line => {
+                    const trimmed = line.trim();
+                    if (!trimmed || trimmed.startsWith('#')) return true;
+                    const m = trimmed.match(/^([^=]+?)\s*=/);
+                    if (m && m[1].trim().endsWith('??')) return false;
+                    return true;
+                })
+                .join('\n');
+            
+            const wildcards = parseWildcardText(cleanedRawText);
+            saveWildcardsForChar(_currentCharName, cleanedRawText, wildcards);
         }
     }
     _currentCharName = null;
