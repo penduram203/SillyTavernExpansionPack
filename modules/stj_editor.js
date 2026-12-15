@@ -3885,7 +3885,7 @@ setTimeout(forceCleanGhostDom, 2500);
             #stj_cell_modal #stj_cell_wildcard_btn {
                 height: calc(var(--exp-scale, 1) * 28px);
                 padding: 0 10px;
-                background: #700;
+                background: #f00;
                 color: #fff;
                 border: 1px solid #fff;
                 border-radius: 4px;
@@ -3896,7 +3896,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
             }
             #stj_cell_modal #stj_cell_wildcard_btn:hover {
-                background: #b91c1c !important;
+                background: #f66 !important;
                 color: #fef08a !important;
                 border-color: #fef08a !important;
             }
