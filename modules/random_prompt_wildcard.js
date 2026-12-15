@@ -1801,9 +1801,9 @@ function renderManualWildcardList() {
             margin-bottom: 0px;
             padding: 0px 12px;
             background: #1a202c;
-            border: 1px solid #4a5568;
-            border-left: 3px solid #d69e2e;
-            border-radius: 4px;
+            border: 0px solid #4a5568;
+            border-left: 0px solid #d69e2e;
+            border-radius: 0px;
         `;
 
         // キー名
