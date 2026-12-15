@@ -997,167 +997,167 @@
         return null;
     }
 
-function getCharacterWorldInfoName() {
-    // 1. LorebookExpansion の getChoicesWorldName を優先（キャラ紐付け + 現在選択中）
-    if (window.LorebookExpansion?.getChoicesWorldName) {
-        const wiName = window.LorebookExpansion.getChoicesWorldName();
-        if (wiName) {
-            console.log(`[STJ Editor] ✅ getChoicesWorldName から取得: "${wiName}"`);
-            return wiName;
-        }
-    }
-    
-    // 2. ST Context から直接取得
-    const ctx = getSTContext();
-    if (ctx) {
-        let char = null;
-        if (ctx.characters && ctx.characterId !== undefined && ctx.characterId !== null) {
-            char = ctx.characters[ctx.characterId];
-        }
-        if (!char && ctx.character) char = ctx.character;
-        
-        if (char) {
-            const fromExt = char.data?.extensions?.world;
-            if (fromExt && typeof fromExt === 'string' && fromExt.trim()) {
-                console.log(`[STJ Editor] ✅ char.data.extensions.world から取得: "${fromExt.trim()}"`);
-                return fromExt.trim();
-            }
-            const fromData = char.data?.world;
-            if (fromData && typeof fromData === 'string' && fromData.trim()) {
-                console.log(`[STJ Editor] ✅ char.data.world から取得: "${fromData.trim()}"`);
-                return fromData.trim();
+    function getCharacterWorldInfoName() {
+        // 1. LorebookExpansion の getChoicesWorldName を優先（キャラ紐付け + 現在選択中）
+        if (window.LorebookExpansion?.getChoicesWorldName) {
+            const wiName = window.LorebookExpansion.getChoicesWorldName();
+            if (wiName) {
+                console.log(`[STJ Editor] ✅ getChoicesWorldName から取得: "${wiName}"`);
+                return wiName;
             }
         }
-    }
-    
-    // 3. LorebookExpansion の getCurrentWorldName (DOM から取得)
-    if (window.LorebookExpansion?.getCurrentWorldName) {
-        const currentWi = window.LorebookExpansion.getCurrentWorldName();
-        if (currentWi) {
-            console.log(`[STJ Editor] ✅ getCurrentWorldName から取得: "${currentWi}"`);
-            return currentWi;
-        }
-    }
-    
-    console.warn('[STJ Editor] ❌ getCharacterWorldInfoName: ワールド名を特定できませんでした');
-    return null;
-}
-
-// 1. 内部形式を SillyTavern エクスポート形式に変換する関数を追加
-function convertToExportFormat(entries) {
-    if (!entries || typeof entries !== 'object') return [];
-    
-    // position の数値から文字列への変換マップ (SillyTavern 仕様)
-    const positionMap = {
-        0: 'before_char',
-        1: 'after_char',
-        2: 'before_example',
-        3: 'after_example',
-        4: 'author_note',
-        5: 'in_depth_prompt'
-    };
-
-    return Object.values(entries).map(entry => {
-        // keys の正規化
-        let keys = [];
-        if (Array.isArray(entry.keys)) keys = entry.keys;
-        else if (Array.isArray(entry.key)) keys = entry.key;
-        else if (typeof entry.keys === 'string') keys = [entry.keys];
-        else if (typeof entry.key === 'string') keys = [entry.key];
-
-        // secondary_keys の正規化
-        let secondaryKeys = [];
-        if (Array.isArray(entry.keysecondary)) secondaryKeys = entry.keysecondary;
-        else if (Array.isArray(entry.secondary_keys)) secondaryKeys = entry.secondary_keys;
-
-        // position の変換
-        let position = 'after_char';
-        if (typeof entry.position === 'number') {
-            position = positionMap[entry.position] || 'after_char';
-        } else if (typeof entry.position === 'string') {
-            position = entry.position;
-        }
-
-        // enabled の変換 (disable の反転)
-        const enabled = entry.disable !== undefined ? !entry.disable : (entry.enabled !== undefined ? entry.enabled : true);
         
-        // insertion_order の変換 (order から)
-        const insertionOrder = entry.order !== undefined ? entry.order : (entry.insertion_order !== undefined ? entry.insertion_order : 100);
-
-        return {
-            id: entry.uid !== undefined ? entry.uid : (entry.id !== undefined ? entry.id : 0),
-            keys: keys,
-            secondary_keys: secondaryKeys,
-            comment: entry.comment || '',
-            content: entry.content || '',
-            constant: entry.constant !== undefined ? entry.constant : false,
-            selective: entry.selective !== undefined ? entry.selective : false,
-            insertion_order: insertionOrder,
-            enabled: enabled,
-            position: position,
-            use_regex: entry.use_regex !== undefined ? entry.use_regex : (entry.useRegex !== undefined ? entry.useRegex : false),
-            extensions: entry.extensions || {}
-        };
-    }).sort((a, b) => a.id - b.id); // id でソートして安定させる
-}
-
-// 2. ロアブックエントリ取得関数の強化（fetch 優先 + 詳細ログ）
-async function loadWorldInfoEntries(worldName) {
-    if (!worldName) {
-        console.warn('[STJ Editor] ❌ loadWorldInfoEntries: worldName が指定されていません');
+        // 2. ST Context から直接取得
+        const ctx = getSTContext();
+        if (ctx) {
+            let char = null;
+            if (ctx.characters && ctx.characterId !== undefined && ctx.characterId !== null) {
+                char = ctx.characters[ctx.characterId];
+            }
+            if (!char && ctx.character) char = ctx.character;
+            
+            if (char) {
+                const fromExt = char.data?.extensions?.world;
+                if (fromExt && typeof fromExt === 'string' && fromExt.trim()) {
+                    console.log(`[STJ Editor] ✅ char.data.extensions.world から取得: "${fromExt.trim()}"`);
+                    return fromExt.trim();
+                }
+                const fromData = char.data?.world;
+                if (fromData && typeof fromData === 'string' && fromData.trim()) {
+                    console.log(`[STJ Editor] ✅ char.data.world から取得: "${fromData.trim()}"`);
+                    return fromData.trim();
+                }
+            }
+        }
+        
+        // 3. LorebookExpansion の getCurrentWorldName (DOM から取得)
+        if (window.LorebookExpansion?.getCurrentWorldName) {
+            const currentWi = window.LorebookExpansion.getCurrentWorldName();
+            if (currentWi) {
+                console.log(`[STJ Editor] ✅ getCurrentWorldName から取得: "${currentWi}"`);
+                return currentWi;
+            }
+        }
+        
+        console.warn('[STJ Editor] ❌ getCharacterWorldInfoName: ワールド名を特定できませんでした');
         return null;
     }
     
-    // 1. fetch を最優先で試行（サーバー上の最新ファイルを直接取得）
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-            const ctx = getSTContext();
-            const headers = (ctx && typeof ctx.getRequestHeaders === 'function')
-                ? ctx.getRequestHeaders()
-                : { 'Content-Type': 'application/json' };
+    // 1. 内部形式を SillyTavern エクスポート形式に変換する関数を追加
+    function convertToExportFormat(entries) {
+        if (!entries || typeof entries !== 'object') return [];
+        
+        // position の数値から文字列への変換マップ (SillyTavern 仕様)
+        const positionMap = {
+            0: 'before_char',
+            1: 'after_char',
+            2: 'before_example',
+            3: 'after_example',
+            4: 'author_note',
+            5: 'in_depth_prompt'
+        };
+    
+        return Object.values(entries).map(entry => {
+            // keys の正規化
+            let keys = [];
+            if (Array.isArray(entry.keys)) keys = entry.keys;
+            else if (Array.isArray(entry.key)) keys = entry.key;
+            else if (typeof entry.keys === 'string') keys = [entry.keys];
+            else if (typeof entry.key === 'string') keys = [entry.key];
+    
+            // secondary_keys の正規化
+            let secondaryKeys = [];
+            if (Array.isArray(entry.keysecondary)) secondaryKeys = entry.keysecondary;
+            else if (Array.isArray(entry.secondary_keys)) secondaryKeys = entry.secondary_keys;
+    
+            // position の変換
+            let position = 'after_char';
+            if (typeof entry.position === 'number') {
+                position = positionMap[entry.position] || 'after_char';
+            } else if (typeof entry.position === 'string') {
+                position = entry.position;
+            }
+    
+            // enabled の変換 (disable の反転)
+            const enabled = entry.disable !== undefined ? !entry.disable : (entry.enabled !== undefined ? entry.enabled : true);
             
-            console.log(`[STJ Editor] 🔍 fetch 試行 ${attempt}/2: /api/worldinfo/get (name="${worldName}")`);
-            const resp = await fetch('/api/worldinfo/get', {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ name: worldName }),
-                cache: 'no-store',
-            });
-            
-            if (resp.ok) {
-                const data = await resp.json();
-                if (data && data.entries && Object.keys(data.entries).length > 0) {
-                    console.log(`[STJ Editor] ✅ fetch からロアブックエントリを取得: ${Object.keys(data.entries).length} 件`);
-                    return data.entries;
+            // insertion_order の変換 (order から)
+            const insertionOrder = entry.order !== undefined ? entry.order : (entry.insertion_order !== undefined ? entry.insertion_order : 100);
+    
+            return {
+                id: entry.uid !== undefined ? entry.uid : (entry.id !== undefined ? entry.id : 0),
+                keys: keys,
+                secondary_keys: secondaryKeys,
+                comment: entry.comment || '',
+                content: entry.content || '',
+                constant: entry.constant !== undefined ? entry.constant : false,
+                selective: entry.selective !== undefined ? entry.selective : false,
+                insertion_order: insertionOrder,
+                enabled: enabled,
+                position: position,
+                use_regex: entry.use_regex !== undefined ? entry.use_regex : (entry.useRegex !== undefined ? entry.useRegex : false),
+                extensions: entry.extensions || {}
+            };
+        }).sort((a, b) => a.id - b.id); // id でソートして安定させる
+    }
+    
+    // 2. ロアブックエントリ取得関数の強化（fetch 優先 + 詳細ログ）
+    async function loadWorldInfoEntries(worldName) {
+        if (!worldName) {
+            console.warn('[STJ Editor] ❌ loadWorldInfoEntries: worldName が指定されていません');
+            return null;
+        }
+        
+        // 1. fetch を最優先で試行（サーバー上の最新ファイルを直接取得）
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                const ctx = getSTContext();
+                const headers = (ctx && typeof ctx.getRequestHeaders === 'function')
+                    ? ctx.getRequestHeaders()
+                    : { 'Content-Type': 'application/json' };
+                
+                console.log(`[STJ Editor] 🔍 fetch 試行 ${attempt}/2: /api/worldinfo/get (name="${worldName}")`);
+                const resp = await fetch('/api/worldinfo/get', {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ name: worldName }),
+                    cache: 'no-store',
+                });
+                
+                if (resp.ok) {
+                    const data = await resp.json();
+                    if (data && data.entries && Object.keys(data.entries).length > 0) {
+                        console.log(`[STJ Editor] ✅ fetch からロアブックエントリを取得: ${Object.keys(data.entries).length} 件`);
+                        return data.entries;
+                    } else {
+                        console.warn(`[STJ Editor] ⚠️ fetch は成功したが entries が空または不正:`, data);
+                    }
                 } else {
-                    console.warn(`[STJ Editor] ⚠️ fetch は成功したが entries が空または不正:`, data);
+                    console.warn(`[STJ Editor] ⚠️ fetch 失敗: HTTP ${resp.status}`);
                 }
-            } else {
-                console.warn(`[STJ Editor] ⚠️ fetch 失敗: HTTP ${resp.status}`);
+            } catch (err) {
+                console.warn(`[STJ Editor] ⚠️ fetch 試行 ${attempt}/2 例外:`, err);
             }
-        } catch (err) {
-            console.warn(`[STJ Editor] ⚠️ fetch 試行 ${attempt}/2 例外:`, err);
+            if (attempt < 2) await new Promise(r => setTimeout(r, 100));
         }
-        if (attempt < 2) await new Promise(r => setTimeout(r, 100));
-    }
-
-    // 2. fetch が失敗した場合のみ、LorebookExpansion のキャッシュを利用
-    if (window.LorebookExpansion?.loadWorldInfoEntriesByName) {
-        try {
-            console.log(`[STJ Editor] 🔍 LorebookExpansion.loadWorldInfoEntriesByName を試行`);
-            const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
-            if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
-                console.log(`[STJ Editor] ✅ LorebookExpansion からロアブックエントリを取得: ${Object.keys(entries).length} 件`);
-                return entries;
+    
+        // 2. fetch が失敗した場合のみ、LorebookExpansion のキャッシュを利用
+        if (window.LorebookExpansion?.loadWorldInfoEntriesByName) {
+            try {
+                console.log(`[STJ Editor] 🔍 LorebookExpansion.loadWorldInfoEntriesByName を試行`);
+                const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+                if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
+                    console.log(`[STJ Editor] ✅ LorebookExpansion からロアブックエントリを取得: ${Object.keys(entries).length} 件`);
+                    return entries;
+                }
+            } catch (err) {
+                console.warn(`[STJ Editor] ⚠️ LorebookExpansion.loadWorldInfoEntriesByName 例外:`, err);
             }
-        } catch (err) {
-            console.warn(`[STJ Editor] ⚠️ LorebookExpansion.loadWorldInfoEntriesByName 例外:`, err);
         }
+    
+        console.warn(`[STJ Editor] ❌ ロアブック "${worldName}" のエントリを全経路で取得できませんでした`);
+        return null;
     }
-
-    console.warn(`[STJ Editor] ❌ ロアブック "${worldName}" のエントリを全経路で取得できませんでした`);
-    return null;
-}
 
     function getEntryKeys(entry) {
         if (!entry) return [];
@@ -2115,162 +2115,162 @@ async function loadWorldInfoEntries(worldName) {
             condition.length
         );
     }
-
-function showDeleteConfirmDialog(message, onConfirm, onCancel) {
-    if (!confirmDialogEl) return;
-    const msgEl = confirmDialogEl.querySelector('.stj-confirm-message');
-    if (msgEl) {
-        // ★ CSS 依存せず確実に改行させる
-        msgEl.style.whiteSpace = 'pre-line';
-        msgEl.textContent = String(message || '本当に削除しますか？');
-    }
-    pendingDeleteCallback = onConfirm;
-    pendingCancelCallback = onCancel || null;
-    confirmDialogEl.style.display = 'flex';
-}
-
-// ============================================================
-// ★ ST の world_info キャッシュをサーバー状態と完全一致させる
-// ============================================================
-async function _forceSyncSTCacheWithServer(worldName) {
-    if (!worldName) return { ok: false, reason: 'no_world' };
-    const ctx = getSTContext();
-    const headers = (typeof ctx?.getRequestHeaders === 'function')
-        ? ctx.getRequestHeaders()
-        : { 'Content-Type': 'application/json' };
-
-    let serverData = null;
-    try {
-        const r = await fetch('/api/worldinfo/get', {
-            method: 'POST', headers,
-            body: JSON.stringify({ name: worldName }),
-            cache: 'no-store',
-        });
-        if (r.ok) serverData = await r.json();
-    } catch (e) { /* ignore */ }
-
-    if (!serverData) return { ok: false, reason: 'fetch_failed' };
-    const serverEntries = serverData.entries || {};
-    const serverCount = Object.keys(serverEntries).length;
-
-    // mod を取得
-    let mod = null;
-    try {
-        if (typeof window.LorebookExpansion?.getWorldInfoModule === 'function') {
-            mod = await window.LorebookExpansion.getWorldInfoModule();
-        }
-    } catch (e) {}
-    if (!mod) {
-        try { mod = await import('/scripts/world-info.js'); } catch (e) { mod = null; }
-    }
-
-    // 各 world_info を置換
-    const targets = [
-        ['window.world_info', window.world_info],
-        ['ctx.world_info', ctx?.world_info],
-        ['mod.world_info', mod?.world_info],
-    ];
-
-    const report = [];
-    for (const [label, wi] of targets) {
-        if (!wi) { report.push(`${label}: null`); continue; }
-        try {
-            const hasEntry = wi instanceof Map ? wi.has(worldName) : worldName in wi;
-            const cur = wi instanceof Map ? wi.get(worldName) : wi[worldName];
-            const curCount = cur?.entries
-                ? (cur.entries instanceof Map ? cur.entries.size : Object.keys(cur.entries).length)
-                : 0;
-
-            // 置換（entriesオブジェクトをそのまま差し替え）
-            const newEntry = {
-                ...(cur && typeof cur === 'object' ? cur : {}),
-                entries: serverEntries,
-            };
-            if (wi instanceof Map) {
-                wi.set(worldName, newEntry);
-            } else {
-                wi[worldName] = newEntry;
-            }
-
-            // 事後確認
-            const after = wi instanceof Map ? wi.get(worldName) : wi[worldName];
-            const afterCount = after?.entries
-                ? (after.entries instanceof Map ? after.entries.size : Object.keys(after.entries).length)
-                : 0;
-            report.push(`${label}: ${curCount}→${afterCount}件`);
-        } catch (e) {
-            report.push(`${label}: error ${e.message}`);
-        }
-    }
-    console.log(`[STJ Editor] 🔄 STキャッシュ同期 (server=${serverCount}件): ${report.join(', ')}`);
-    return { ok: true, serverCount, report };
-}
     
-// ============================================================
-// ★ 幽霊エントリ（サーバーに無いのに DOM に残るエントリ）の継続監視
-// ============================================================
-let _ghostObserver = null;
-let _ghostObserverTimer = null;
-let _ghostObserverStopTimer = null;
-
-function installGhostObserver(worldName) {
-    if (!worldName) return;
-    if (_ghostObserver) {
-        try { _ghostObserver.disconnect(); } catch (e) { /* ignore */ }
-        _ghostObserver = null;
+    function showDeleteConfirmDialog(message, onConfirm, onCancel) {
+        if (!confirmDialogEl) return;
+        const msgEl = confirmDialogEl.querySelector('.stj-confirm-message');
+        if (msgEl) {
+            // ★ CSS 依存せず確実に改行させる
+            msgEl.style.whiteSpace = 'pre-line';
+            msgEl.textContent = String(message || '本当に削除しますか？');
+        }
+        pendingDeleteCallback = onConfirm;
+        pendingCancelCallback = onCancel || null;
+        confirmDialogEl.style.display = 'flex';
     }
-    if (_ghostObserverTimer) { clearTimeout(_ghostObserverTimer); _ghostObserverTimer = null; }
-    if (_ghostObserverStopTimer) { clearTimeout(_ghostObserverStopTimer); _ghostObserverStopTimer = null; }
-
-    const targets = [
-        document.getElementById('world_popup'),
-        document.getElementById('WorldInfo'),
-    ].filter(Boolean);
-    if (targets.length === 0) return;
-
-    let checking = false;
-const check = async () => {
-    if (checking) return;
-    checking = true;
-    try {
+    
+    // ============================================================
+    // ★ ST の world_info キャッシュをサーバー状態と完全一致させる
+    // ============================================================
+    async function _forceSyncSTCacheWithServer(worldName) {
+        if (!worldName) return { ok: false, reason: 'no_world' };
         const ctx = getSTContext();
         const headers = (typeof ctx?.getRequestHeaders === 'function')
             ? ctx.getRequestHeaders()
             : { 'Content-Type': 'application/json' };
-        const r = await fetch('/api/worldinfo/get', {
-            method: 'POST', headers,
-            body: JSON.stringify({ name: worldName }),
-            cache: 'no-store',
-        });
-        if (!r.ok) return;
-        const d = await r.json();
-        const serverUids = new Set(
-            Object.values(d.entries || {}).map(e => String(e.uid))
-        );
-        let removed = 0;
-        const rootSelectors = ['#world_popup .world_entry', '#WorldInfo .world_entry', '#WorldInfo [uid]'];
-        for (const sel of rootSelectors) {
-            document.querySelectorAll(sel).forEach(el => {
-                const domUid = el.getAttribute('uid');
-                if (domUid && !serverUids.has(String(domUid))) {
-                    // 先に非表示（レイアウトシフトを起こさない）
-                    el.style.setProperty('display', 'none', 'important');
-                    el.style.setProperty('visibility', 'hidden', 'important');
-                    // 100ms後にDOMから完全除去
-                    setTimeout(() => { try { el.remove(); } catch (e) {} }, 100);
-                    removed++;
-                }
+    
+        let serverData = null;
+        try {
+            const r = await fetch('/api/worldinfo/get', {
+                method: 'POST', headers,
+                body: JSON.stringify({ name: worldName }),
+                cache: 'no-store',
             });
-        }  // ★ 追加：for ループを閉じる（この1行が抜けていた）
-        if (removed > 0) {
-            console.log(`[STJ Editor] 👻 幽霊エントリ ${removed} 件を継続監視で削除`);
+            if (r.ok) serverData = await r.json();
+        } catch (e) { /* ignore */ }
+    
+        if (!serverData) return { ok: false, reason: 'fetch_failed' };
+        const serverEntries = serverData.entries || {};
+        const serverCount = Object.keys(serverEntries).length;
+    
+        // mod を取得
+        let mod = null;
+        try {
+            if (typeof window.LorebookExpansion?.getWorldInfoModule === 'function') {
+                mod = await window.LorebookExpansion.getWorldInfoModule();
+            }
+        } catch (e) {}
+        if (!mod) {
+            try { mod = await import('/scripts/world-info.js'); } catch (e) { mod = null; }
         }
-    } catch (e) {
-        /* ignore */
-    } finally {
-        checking = false;
+    
+        // 各 world_info を置換
+        const targets = [
+            ['window.world_info', window.world_info],
+            ['ctx.world_info', ctx?.world_info],
+            ['mod.world_info', mod?.world_info],
+        ];
+    
+        const report = [];
+        for (const [label, wi] of targets) {
+            if (!wi) { report.push(`${label}: null`); continue; }
+            try {
+                const hasEntry = wi instanceof Map ? wi.has(worldName) : worldName in wi;
+                const cur = wi instanceof Map ? wi.get(worldName) : wi[worldName];
+                const curCount = cur?.entries
+                    ? (cur.entries instanceof Map ? cur.entries.size : Object.keys(cur.entries).length)
+                    : 0;
+    
+                // 置換（entriesオブジェクトをそのまま差し替え）
+                const newEntry = {
+                    ...(cur && typeof cur === 'object' ? cur : {}),
+                    entries: serverEntries,
+                };
+                if (wi instanceof Map) {
+                    wi.set(worldName, newEntry);
+                } else {
+                    wi[worldName] = newEntry;
+                }
+    
+                // 事後確認
+                const after = wi instanceof Map ? wi.get(worldName) : wi[worldName];
+                const afterCount = after?.entries
+                    ? (after.entries instanceof Map ? after.entries.size : Object.keys(after.entries).length)
+                    : 0;
+                report.push(`${label}: ${curCount}→${afterCount}件`);
+            } catch (e) {
+                report.push(`${label}: error ${e.message}`);
+            }
+        }
+        console.log(`[STJ Editor] 🔄 STキャッシュ同期 (server=${serverCount}件): ${report.join(', ')}`);
+        return { ok: true, serverCount, report };
     }
-};
+        
+    // ============================================================
+    // ★ 幽霊エントリ（サーバーに無いのに DOM に残るエントリ）の継続監視
+    // ============================================================
+    let _ghostObserver = null;
+    let _ghostObserverTimer = null;
+    let _ghostObserverStopTimer = null;
+    
+    function installGhostObserver(worldName) {
+        if (!worldName) return;
+        if (_ghostObserver) {
+            try { _ghostObserver.disconnect(); } catch (e) { /* ignore */ }
+            _ghostObserver = null;
+        }
+        if (_ghostObserverTimer) { clearTimeout(_ghostObserverTimer); _ghostObserverTimer = null; }
+        if (_ghostObserverStopTimer) { clearTimeout(_ghostObserverStopTimer); _ghostObserverStopTimer = null; }
+    
+        const targets = [
+            document.getElementById('world_popup'),
+            document.getElementById('WorldInfo'),
+        ].filter(Boolean);
+        if (targets.length === 0) return;
+    
+        let checking = false;
+        const check = async () => {
+        if (checking) return;
+        checking = true;
+        try {
+            const ctx = getSTContext();
+            const headers = (typeof ctx?.getRequestHeaders === 'function')
+                ? ctx.getRequestHeaders()
+                : { 'Content-Type': 'application/json' };
+            const r = await fetch('/api/worldinfo/get', {
+                method: 'POST', headers,
+                body: JSON.stringify({ name: worldName }),
+                cache: 'no-store',
+            });
+            if (!r.ok) return;
+            const d = await r.json();
+            const serverUids = new Set(
+                Object.values(d.entries || {}).map(e => String(e.uid))
+            );
+            let removed = 0;
+            const rootSelectors = ['#world_popup .world_entry', '#WorldInfo .world_entry', '#WorldInfo [uid]'];
+            for (const sel of rootSelectors) {
+                document.querySelectorAll(sel).forEach(el => {
+                    const domUid = el.getAttribute('uid');
+                    if (domUid && !serverUids.has(String(domUid))) {
+                        // 先に非表示（レイアウトシフトを起こさない）
+                        el.style.setProperty('display', 'none', 'important');
+                        el.style.setProperty('visibility', 'hidden', 'important');
+                        // 100ms後にDOMから完全除去
+                        setTimeout(() => { try { el.remove(); } catch (e) {} }, 100);
+                        removed++;
+                    }
+                });
+            }  // ★ 追加：for ループを閉じる（この1行が抜けていた）
+            if (removed > 0) {
+                console.log(`[STJ Editor] 👻 幽霊エントリ ${removed} 件を継続監視で削除`);
+            }
+        } catch (e) {
+            /* ignore */
+        } finally {
+            checking = false;
+        }
+    };
 
     _ghostObserver = new MutationObserver((mutations) => {
         const hasAdded = mutations.some(m =>
@@ -2299,6 +2299,17 @@ const check = async () => {
     }, 30000);
 }
 
+    function stjCancelPendingPersists() {
+        if (typeof _worldInfoSaveTimer !== 'undefined' && _worldInfoSaveTimer) {
+            clearTimeout(_worldInfoSaveTimer);
+            _worldInfoSaveTimer = null;
+        }
+        if (typeof _autoSaveTimer !== 'undefined' && _autoSaveTimer) {
+            clearTimeout(_autoSaveTimer);
+            _autoSaveTimer = null;
+        }
+    }
+    
     // ============================================================
     // ★ 削除後ウォッチドッグ: 15秒間サーバーとDOM/キャッシュを強制同期
     // ============================================================
@@ -2460,6 +2471,7 @@ const check = async () => {
 //   画像マッピング(image_display_extension)は残す。
 // ============================================================
 async function stjDeleteWorldEntryDirect(uid, entryName) {
+     stjCancelPendingPersists();
     const worldName = getCharacterWorldInfoName();
     if (!worldName) return { ok: false, reason: 'no_world' };
 
