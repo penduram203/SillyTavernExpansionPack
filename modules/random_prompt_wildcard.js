@@ -1635,6 +1635,7 @@ function ensureManualModal() {
     });
     changeBtn.addEventListener('mouseleave', () => {
         changeBtn.style.backgroundColor = '#4299e1';
+        changeBtn.style.color = '#fff';
     });
     changeBtn.addEventListener('click', (e) => {
         e.preventDefault();
