@@ -723,7 +723,7 @@ function injectStyle() {
             color: #e2e8f0;
             font-family: monospace;
             font-size: 14px;
-            line-height: 1.0;
+            line-height: 1.6;
             box-sizing: border-box;
         }
         #rpw-manual-body::-webkit-scrollbar {
@@ -889,7 +889,7 @@ function injectStyle() {
             resize: none;
             font-family: monospace;
             font-size: 14px;
-            line-height: 1.6;
+            line-height: 1.0;
             box-sizing: border-box;
             overflow-y: scroll;
             overflow-x: auto;
