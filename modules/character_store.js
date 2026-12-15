@@ -116,6 +116,40 @@ function _cleanupBackupForChar(char, validKeywords) {
         }
     }
     
+    // ★ 追加: random_prompt_wildcard のクリーニング（?? キーを除外）
+    if (_backup[key].random_prompt_wildcard && typeof _backup[key].random_prompt_wildcard === 'object') {
+        const rpw = _backup[key].random_prompt_wildcard;
+        if (rpw.wildcards && typeof rpw.wildcards === 'object') {
+            for (const k of Object.keys(rpw.wildcards)) {
+                if (k.endsWith('??')) {
+                    delete rpw.wildcards[k];
+                    removed++;
+                }
+            }
+        }
+        // rawText から ?? 行を削除
+        if (typeof rpw.rawText === 'string') {
+            rpw.rawText = rpw.rawText.split(/\r?\n/)
+                .filter(line => {
+                    const trimmed = line.trim();
+                    if (!trimmed || trimmed.startsWith('#')) return true;
+                    const m = trimmed.match(/^([^=]+?)\s*=/);
+                    if (m && m[1].trim().endsWith('??')) return false;
+                    return true;
+                })
+                .join('\n');
+        }
+    }
+    
+    // ★ 追加: random_prompt_wildcard_manual のクリーニング（空の場合削除）
+    if (_backup[key].random_prompt_wildcard_manual && typeof _backup[key].random_prompt_wildcard_manual === 'object') {
+        const manual = _backup[key].random_prompt_wildcard_manual;
+        if (!manual.wildcards || Object.keys(manual.wildcards).length === 0) {
+            delete _backup[key].random_prompt_wildcard_manual;
+            removed++;
+        }
+    }
+    
     if (removed > 0) {
         console.log(`${LOG} 🧹 _backup から ${removed} 件の残骸を削除 (char=${key})`);
     }
