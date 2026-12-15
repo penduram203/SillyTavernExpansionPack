@@ -820,7 +820,7 @@ function injectStyle() {
         #${MODAL_ID} .rpw-title,
         #${HELP_MODAL_ID} .rpw-title,
         #${LORA_MODAL_ID} .rpw-title {
-            font-size: 16px;
+            font-size: calc(var(--exp-scale, 1) * 16px);
             font-weight: bold;
             color: #ffffff;
             white-space: nowrap;
