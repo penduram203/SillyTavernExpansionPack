@@ -1142,6 +1142,12 @@
     const _bagState = new Map();
     
     function _getBagState(key, validSources) {
+        // ★ 旧バージョンで保存された「画像パス連結キー」を検出したら
+        //   __default__ に付け替え、二度と無効キーを作らない。
+        const canonicalKey = (key === '__default__' || /^(?:kw|ek)::/.test(String(key)))
+            ? key
+            : '__default__';
+        key = canonicalKey;
         const sig = validSources.join('\x1f');
         let state = _bagState.get(key);
 
@@ -1421,7 +1427,13 @@
             if (valid.length === 0) return null;
             if (valid.length === 1) return valid[0];
 
-            const key = keyHint || valid.join('\x1f');
+            // ★ バッグキーは必ず __default__ / kw:: / ek:: のいずれかに正規化する。
+            //   パス文字列の join 結果をキーにすると _loadBagStateFromChar で
+            //   毎回「無効キー」として削除され、再生成を繰り返す。
+            const rawKey = keyHint || '__default__';
+            const key = (rawKey === '__default__' || /^(?:kw|ek)::/.test(rawKey))
+                ? rawKey
+                : '__default__';
             const state = _getBagState(key, valid);
 
             // 未表示（flags=0）の画像を候補に
@@ -1745,7 +1757,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
         }
 
         const keywordMedia = findLastKeywordImage();
-        let newUrl = keywordMedia || getRandomImageSource(currentImageMap.default) || currentImageMap.default;
+        let newUrl = keywordMedia || getRandomImageSource(currentImageMap.default, '__default__') || currentImageMap.default;
         if (!newUrl || typeof newUrl !== 'string' || !newUrl.trim()) return;
         await updateImageWithUrl(newUrl);
     }
