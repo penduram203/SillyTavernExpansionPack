@@ -1930,6 +1930,143 @@ async function showImageByEntryKey(entryKey, options = {}) {
     const IMG_MIGRATION_FLAG_KEY = 'foreign_cleaned_version';
     const IMG_MIGRATION_VERSION = 1;
 
+    // ============================================================
+    // 削除済み画像キーのトゥームストーン
+    // レガシー _ext.json や CharStore バックアップから同じキーが
+    // 復元されても、再度表示・保存されないようにする。
+    // ============================================================
+    const IMG_DELETED_KEYS = 'deleted_keys';
+
+    function _getActiveCharForImageMeta(charName) {
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const chars = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && (!charName || c.name === charName));
+            return chars[0] || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function _saveImageMetaToAll(charName, meta) {
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const refs = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && (!charName || c.name === charName));
+
+            for (const char of [...new Set(refs)]) {
+                if (!char.data) char.data = {};
+                if (!char.data.extensions) char.data.extensions = {};
+                char.data.extensions[IMG_MIGRATION_META_NS] = meta;
+            }
+
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension(
+                    IMG_MIGRATION_META_NS,
+                    meta,
+                    { immediate: true, charName }
+                );
+            }
+        } catch (e) {
+            console.warn('[ImageDisplay] 画像メタ保存エラー:', e);
+        }
+    }
+
+    function markImageKeysDeleted(charName, keys) {
+        if (!charName || !Array.isArray(keys) || keys.length === 0) return false;
+        const char = _getActiveCharForImageMeta(charName);
+        if (!char) return false;
+
+        const meta = char?.data?.extensions?.[IMG_MIGRATION_META_NS] || {};
+        const deleted = new Set(meta[IMG_DELETED_KEYS] || []);
+        for (const key of keys) {
+            const trimmed = String(key || '').trim();
+            if (trimmed) deleted.add(trimmed);
+        }
+        meta[IMG_DELETED_KEYS] = [...deleted];
+        _saveImageMetaToAll(charName, meta);
+        return true;
+    }
+
+    function unmarkImageKeysDeleted(charName, keys) {
+        if (!charName || !Array.isArray(keys) || keys.length === 0) return false;
+        const char = _getActiveCharForImageMeta(charName);
+        if (!char) return false;
+
+        const meta = char?.data?.extensions?.[IMG_MIGRATION_META_NS] || {};
+        const deleted = new Set(meta[IMG_DELETED_KEYS] || []);
+        for (const key of keys) {
+            deleted.delete(String(key || '').trim());
+        }
+        meta[IMG_DELETED_KEYS] = [...deleted];
+        _saveImageMetaToAll(charName, meta);
+        return true;
+    }
+
+    function getDeletedImageKeys(charName) {
+        const char = _getActiveCharForImageMeta(charName);
+        const keys = char?.data?.extensions?.[IMG_MIGRATION_META_NS]?.[IMG_DELETED_KEYS];
+        return new Set(Array.isArray(keys) ? keys.map(k => String(k)) : []);
+    }
+
+    function applyImageTombstones(imageMap, charName) {
+        if (!imageMap || typeof imageMap !== 'object') return imageMap;
+        const deleted = getDeletedImageKeys(charName);
+        if (deleted.size === 0) return imageMap;
+
+        for (const key of Object.keys(imageMap)) {
+            if (deleted.has(String(key))) {
+                delete imageMap[key];
+            }
+        }
+        return imageMap;
+    }
+
+    function purgeBagKeys(charName, deletedKeys) {
+        if (!charName || !deletedKeys || deletedKeys.length === 0) return;
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const refs = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && c.name === charName);
+
+            for (const char of [...new Set(refs)]) {
+                const bag = char?.data?.extensions?.image_display_bag_state;
+                if (!bag || typeof bag !== 'object') continue;
+
+                for (const key of deletedKeys) {
+                    delete bag[`kw::${key}`];
+                    delete bag[`ek::${key}`];
+                }
+
+                if (window.CharStore?.saveCharacterExtension) {
+                    window.CharStore.saveCharacterExtension(
+                        'image_display_bag_state',
+                        bag,
+                        { immediate: true, charName }
+                    );
+                }
+            }
+        } catch (e) {
+            console.warn('[ImageDisplay] バッグ状態削除エラー:', e);
+        }
+    }
+
+    // stj_editor.js などの外部モジュールから削除を一元管理するためのAPI
+    window.ImageDisplayTombstones = {
+        markDeleted: markImageKeysDeleted,
+        unmarkDeleted: unmarkImageKeysDeleted,
+        getDeletedKeys: getDeletedImageKeys,
+        apply: applyImageTombstones,
+        purgeBagKeys,
+    };
+
+
     function isMigrationDoneForChar(charName) {
         if (!charName) return false;
         try {
@@ -2280,8 +2417,10 @@ async function showImageByEntryKey(entryKey, options = {}) {
         if (loadedMap) {
             // ★ 別キャラの画像エントリを先に除外する
             const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
+            // ★ 明示的に削除されたキーを、レガシー再読込後も復活させない
+            const tombstonedMap = applyImageTombstones(preCleanedMap, charName);
             // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
-            const normalizedMap = normalizeImageMapPaths(preCleanedMap, charName);
+            const normalizedMap = normalizeImageMapPaths(tombstonedMap, charName);
             const detectedMap = await detectImageMapExtensions(normalizedMap);
             if (!isIdpContextValid(charName, expectedGen)) return;
             currentImageMap = detectedMap;
