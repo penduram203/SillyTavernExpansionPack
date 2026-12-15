@@ -81,8 +81,6 @@ function parseWildcardText(text) {
         if (!name || !valuesStr) continue;
         
         // ★ 追加: ?? で終わるキーは Manual Wildcard 用なので除外
-        //   これにより、通常の wildcard テキストエリアに ?? の定義が残っていても
-        //   通常の wildcard としては処理されなくなる
         if (name.endsWith('??')) {
             continue;
         }
@@ -213,14 +211,12 @@ function loadWildcardsForChar(charName) {
     return { rawText: '', wildcards: {} };
 }
 
-// random_prompt_wildcard.js 内の saveWildcardsForChar 関数を以下のように置き換え
-
 function saveWildcardsForChar(charName, rawText, wildcards) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
         
-        // ★ 両方の char オブジェクトを更新
+        // ★ 両方の char オブジェクトを取得
         const charFromList = ctx?.characters?.[ctx?.characterId];
         const charFromContext = ctx?.character;
         
@@ -268,6 +264,13 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
             window.CharStore.saveCharacterExtension(NAMESPACE, newData, { immediate: true });
         }
         
+        // ★ デバッグログ
+        console.log(LOG, `✅ 通常 wildcard を保存 (?? 行を除去): ${charName}`, {
+            originalRawTextLength: (rawText || '').length,
+            filteredRawTextLength: filteredRawText.length,
+            removedLines: (rawText || '').split(/\r?\n/).length - filteredRawText.split(/\r?\n/).length,
+        });
+        
         return true;
     } catch (e) {
         console.warn(LOG, 'saveWildcardsForChar error:', e);
@@ -278,51 +281,34 @@ function saveWildcardsForChar(charName, rawText, wildcards) {
 // ============================================================
 // ★ Manual Wildcard 永続化
 // ============================================================
-function loadManualWildcardsForChar(charName) {
-    if (!charName) return { rawText: '', wildcards: {}, selected: {} };
-    try {
-        const ctx = getSTContext();
-        
-        // ★ 修正: 両方の char オブジェクトから読み込む
-        const charFromList = ctx?.characters?.[ctx?.characterId];
-        const charFromContext = ctx?.character;
-        
-        // charFromList を優先
-        const char = charFromList || charFromContext;
-        if (!char || char.name !== charName) return { rawText: '', wildcards: {}, selected: {} };
-        
-        const ext = char?.data?.extensions?.[MANUAL_NAMESPACE];
-        if (ext && typeof ext === 'object') {
-            return {
-                rawText: typeof ext.rawText === 'string' ? ext.rawText : '',
-                wildcards: (ext.wildcards && typeof ext.wildcards === 'object') ? ext.wildcards : {},
-                selected: (ext.selected && typeof ext.selected === 'object') ? ext.selected : {},
-            };
-        }
-    } catch (e) {
-        console.warn(LOG, 'loadManualWildcardsForChar error:', e);
-    }
-    return { rawText: '', wildcards: {}, selected: {} };
-}
-
-// random_prompt_wildcard.js 内の saveManualWildcardsForChar 関数を以下のように置き換え
-
 function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
     if (!charName) return false;
     try {
         const ctx = getSTContext();
         
-        // ★ 両方の char オブジェクトを更新
+        // ★ 両方の char オブジェクトを取得
         const charFromList = ctx?.characters?.[ctx?.characterId];
         const charFromContext = ctx?.character;
         
         const charForCheck = charFromList || charFromContext;
         if (!charForCheck || charForCheck.name !== charName) {
-            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { expected: charName, actual: charForCheck?.name });
+            console.warn(LOG, 'saveManualWildcardsForChar: char mismatch', { 
+                expected: charName, 
+                actual: charForCheck?.name 
+            });
             return false;
         }
         
         const newData = { rawText, wildcards, selected };
+        
+        // ★ デバッグログ: 削除前の状態
+        console.log(LOG, `🔍 Manual Wildcard 保存前:`, {
+            charFromList: !!charFromList,
+            charFromContext: !!charFromContext,
+            sameObject: charFromList === charFromContext,
+            wildcardsKeys: Object.keys(wildcards || {}),
+            selectedKeys: Object.keys(selected || {}),
+        });
         
         // ★ 両方の char オブジェクトを更新
         if (charFromList) {
@@ -346,7 +332,6 @@ function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
         }
         
         // ★ 追加: 通常の wildcard テキストからも ?? 行を削除
-        //   これにより、再起動時に通常の wildcard テキストから ?? が復元されるのを防止
         try {
             const normalData = charFromList?.data?.extensions?.[NAMESPACE];
             if (normalData && typeof normalData === 'object') {
@@ -363,31 +348,95 @@ function saveManualWildcardsForChar(charName, rawText, wildcards, selected) {
                 
                 if (filteredRawText !== normalRawText) {
                     normalData.rawText = filteredRawText;
-                    // wildcards も再構築
                     normalData.wildcards = parseWildcardText(filteredRawText);
+                    
+                    // ★ 両方の char オブジェクトを更新
+                    if (charFromList) {
+                        charFromList.data.extensions[NAMESPACE] = normalData;
+                    }
+                    if (charFromContext && charFromContext !== charFromList) {
+                        charFromContext.data.extensions[NAMESPACE] = normalData;
+                    }
                     
                     if (window.CharStore?.saveCharacterExtension) {
                         window.CharStore.saveCharacterExtension(NAMESPACE, normalData, { immediate: true });
                     }
-                    console.log(LOG, '通常の wildcard テキストから ?? 行を削除しました');
+                    console.log(LOG, '✅ 通常の wildcard テキストから ?? 行を削除しました');
                 }
             }
         } catch (e) {
             console.warn(LOG, '通常の wildcard テキストのクリーニングに失敗:', e);
         }
         
+        // ★ 追加: CharStore._backup もクリア
+        try {
+            if (window.CharStore?._backup) {
+                const charKey = charForCheck.name + '.png';
+                if (window.CharStore._backup[charKey]) {
+                    delete window.CharStore._backup[charKey][MANUAL_NAMESPACE];
+                    console.log(LOG, `✅ CharStore._backup から ${MANUAL_NAMESPACE} を削除`);
+                }
+            }
+        } catch (e) {
+            console.warn(LOG, 'CharStore._backup のクリアに失敗:', e);
+        }
+        
+        // ★ flushAll を確実に待機
         if (window.CharStore?.flushAll) {
-            window.CharStore.flushAll().catch(e => console.warn(LOG, 'flushAll error:', e));
+            await window.CharStore.flushAll();
+            console.log(LOG, '✅ CharStore.flushAll() 完了');
         } else if (typeof window.saveCharacterDebounced === 'function') {
             window.saveCharacterDebounced();
         }
         
-        console.log(LOG, `Manual Wildcard を保存しました: ${charName}`);
+        console.log(LOG, `✅ Manual Wildcard を保存しました: ${charName}`);
         return true;
     } catch (e) {
         console.warn(LOG, 'saveManualWildcardsForChar error:', e);
         return false;
     }
+}
+
+function loadManualWildcardsForChar(charName) {
+    if (!charName) return { rawText: '', wildcards: {}, selected: {} };
+    try {
+        const ctx = getSTContext();
+        
+        // ★ 両方の char オブジェクトから読み込む
+        const charFromList = ctx?.characters?.[ctx?.characterId];
+        const charFromContext = ctx?.character;
+        
+        // ★ デバッグログ: 読み込み元
+        console.log(LOG, `🔍 Manual Wildcard 読み込み:`, {
+            charFromList: !!charFromList,
+            charFromContext: !!charFromContext,
+            sameObject: charFromList === charFromContext,
+        });
+        
+        // charFromList を優先
+        const char = charFromList || charFromContext;
+        if (!char || char.name !== charName) return { rawText: '', wildcards: {}, selected: {} };
+        
+        const ext = char?.data?.extensions?.[MANUAL_NAMESPACE];
+        if (ext && typeof ext === 'object') {
+            const result = {
+                rawText: typeof ext.rawText === 'string' ? ext.rawText : '',
+                wildcards: (ext.wildcards && typeof ext.wildcards === 'object') ? ext.wildcards : {},
+                selected: (ext.selected && typeof ext.selected === 'object') ? ext.selected : {},
+            };
+            
+            // ★ デバッグログ: 読み込んだ内容
+            console.log(LOG, `📂 Manual Wildcard 読み込み完了:`, {
+                wildcardsKeys: Object.keys(result.wildcards),
+                selectedKeys: Object.keys(result.selected),
+            });
+            
+            return result;
+        }
+    } catch (e) {
+        console.warn(LOG, 'loadManualWildcardsForChar error:', e);
+    }
+    return { rawText: '', wildcards: {}, selected: {} };
 }
 
 // ============================================================
@@ -1818,6 +1867,17 @@ function renderManualWildcardList() {
             e.stopPropagation();
             if (!confirm(`Manual Wildcard "${key}" を削除しますか？\nこの操作は取り消せません。`)) return;
             
+            const ctx = getSTContext();
+            const charFromList = ctx?.characters?.[ctx?.characterId];
+            const charFromContext = ctx?.character;
+            
+            // ★ デバッグログ: 削除前の状態
+            console.log(LOG, `🗑️ Manual Wildcard 削除開始: "${key}"`, {
+                charFromList_data: charFromList?.data?.extensions?.[MANUAL_NAMESPACE],
+                charFromContext_data: charFromContext?.data?.extensions?.[MANUAL_NAMESPACE],
+                sameObject: charFromList === charFromContext,
+            });
+            
             const currentData = loadManualWildcardsForChar(charName);
             const newWildcards = { ...currentData.wildcards };
             delete newWildcards[key];
@@ -1825,15 +1885,20 @@ function renderManualWildcardList() {
             delete newSelected[key];
             
             const newRawText = removeLineFromRawText(currentData.rawText, key);
-            console.log(LOG, `Manual Wildcard "${key}" を削除。新しいrawText:`, newRawText);
+            console.log(LOG, `📝 新しい rawText:`, newRawText);
             
-            // ★ 追加: 保存の成否を確認
             const success = saveManualWildcardsForChar(charName, newRawText, newWildcards, newSelected);
             if (success) {
                 console.log(LOG, `✅ 削除と保存に成功しました`);
             } else {
                 console.warn(LOG, `❌ 削除または保存に失敗しました`);
             }
+            
+            // ★ デバッグログ: 削除後の状態
+            console.log(LOG, `🔍 削除後の状態:`, {
+                charFromList_data: charFromList?.data?.extensions?.[MANUAL_NAMESPACE],
+                charFromContext_data: charFromContext?.data?.extensions?.[MANUAL_NAMESPACE],
+            });
             
             renderManualWildcardList();
         });
