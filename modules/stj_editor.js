@@ -5308,7 +5308,7 @@ setTimeout(forceCleanGhostDom, 2500);
         doApplyCellModal();
     }
 
-    function doApplyCellModal() {
+    async function doApplyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
         _cellModalIsApplying = true;
         try {
@@ -5355,6 +5355,13 @@ setTimeout(forceCleanGhostDom, 2500);
             
         } finally {
             _cellModalIsApplying = false;
+
+            // JSONツリー側の再描画・保存・画像マッピング反映が終わるまで待つ
+            await new Promise((resolve) => {
+                requestAnimationFrame(() => requestAnimationFrame(resolve));
+            });
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+
             hideStjProcessLockOverlay();
         }
     }
