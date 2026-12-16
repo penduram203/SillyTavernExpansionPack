@@ -2911,6 +2911,66 @@ function migrateLexDataByName(worldName, oldName, newName, uid) {
     }
 }
 
+function migrateImageMappingKeys(oldKeys, newKeys) {
+    const olds = Array.from(new Set((oldKeys || []).map((v) => String(v ?? '').trim()).filter(Boolean)));
+    const news = Array.from(new Set((newKeys || []).map((v) => String(v ?? '').trim()).filter(Boolean)));
+    if (olds.length === 0 || news.length === 0) return;
+
+    try {
+        const ctx = getContext();
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (!char?.data?.extensions) return;
+
+        const ext = char.data.extensions;
+        const imageMap = ext.image_display_extension;
+        const bagState = ext.image_display_bag_state;
+        let imageChanged = false;
+        let bagChanged = false;
+
+        for (const oldKey of olds) {
+            // 画像マッピング: 旧キーが存在する場合、新キーへ移す
+            if (imageMap && typeof imageMap === 'object' &&
+                Object.prototype.hasOwnProperty.call(imageMap, oldKey)) {
+                const targetKey = news.find((k) => !imageMap[k]) || news[0];
+                if (targetKey && !imageMap[targetKey]) {
+                    imageMap[targetKey] = imageMap[oldKey];
+                    delete imageMap[oldKey];
+                    imageChanged = true;
+                }
+            }
+
+            // シャッフルバッグ: kw:: / ek:: の旧キーを新キーへ移す
+            if (bagState && typeof bagState === 'object') {
+                for (const prefix of ['kw::', 'ek::']) {
+                    const oldBagKey = `${prefix}${oldKey}`;
+                    if (!Object.prototype.hasOwnProperty.call(bagState, oldBagKey)) continue;
+                    const targetName = news.find(
+                        (k) => !Object.prototype.hasOwnProperty.call(bagState, `${prefix}${k}`)
+                    ) || news[0];
+                    if (targetName && !Object.prototype.hasOwnProperty.call(bagState, `${prefix}${targetName}`)) {
+                        bagState[`${prefix}${targetName}`] = bagState[oldBagKey];
+                        delete bagState[oldBagKey];
+                        bagChanged = true;
+                    }
+                }
+            }
+        }
+
+        if (imageChanged) {
+            window.CharStore?.saveCharacterExtension?.(
+                'image_display_extension', imageMap, true
+            );
+        }
+        if (bagChanged) {
+            window.CharStore?.saveCharacterExtension?.(
+                'image_display_bag_state', bagState, true
+            );
+        }
+    } catch (e) {
+        console.warn(LOG, '画像マッピングキー移行エラー:', e);
+    }
+}
+
 function setupEntryRenameHook() {
     if (window.__lbeEntryRenameHookInstalled) return;
     window.__lbeEntryRenameHookInstalled = true;
@@ -2921,6 +2981,12 @@ function setupEntryRenameHook() {
         );
         if (!input) return;
         input.dataset.lbeOldComment = input.value;
+
+        const entryEl = input.closest('.world_entry');
+        const keyInput = entryEl?.querySelector?.(
+            'textarea[name="key"], input[name="key"]'
+        );
+        input.dataset.lbeOldKeys = keyInput?.value || '';
     }, true);
 
     document.addEventListener('change', (e) => {
@@ -2941,10 +3007,32 @@ function setupEntryRenameHook() {
         const uid = entryEl?.getAttribute?.('uid') || entryEl?.dataset?.uid || null;
         const worldName = getCurrentWorldName();
 
+        const keyInput = entryEl?.querySelector?.(
+            'textarea[name="key"], input[name="key"]'
+        );
+
+        const oldKeys = [
+            oldName,
+            ...String(input.dataset.lbeOldKeys || '')
+                .split(',')
+                .map((v) => v.trim())
+                .filter(Boolean),
+        ];
+
+        const newKeys = [
+            newName,
+            ...String(keyInput?.value || '')
+                .split(',')
+                .map((v) => v.trim())
+                .filter(Boolean),
+        ];
+
         // 選択肢データ（名前キー）を新名へ移行
         migrateLexDataByName(worldName, oldName, newName, uid);
 
-        // 画像マッピング・シャッフルバッグを新名へ移行
+        // 画像マッピング・シャッフルバッグを旧名/旧キーから新名/新キーへ移行
+        migrateImageMappingKeys(oldKeys, newKeys);
+
         migrateImageMappingOnRename(
             worldName,
             uid,
@@ -2953,6 +3041,7 @@ function setupEntryRenameHook() {
         );
 
         input.dataset.lbeOldComment = newName;
+        input.dataset.lbeOldKeys = keyInput?.value || '';
     }, true);
 }
 
