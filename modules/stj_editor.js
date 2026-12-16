@@ -5257,15 +5257,31 @@ setTimeout(forceCleanGhostDom, 2500);
             syncModalCommentToLorebookEntry(currentCellModal, cell, textarea.value);
         }
     
+        let renameInfo = null;
+
         if (!cell.classList.contains('stj-special-item')) {
             const newKw = textarea ? textarea.value.trim() : '';
             const oldKw = String(modalOriginalKeyword || '').trim();
+
+            if (oldKw && newKw && oldKw !== newKw) {
+                renameInfo = {
+                    cell,
+                    oldKw,
+                    newKw,
+                    uid: getCellUid(cell),
+                    worldName: getCharacterWorldInfoName(),
+                };
+            }
 
             if (oldKw && newKw && oldKw !== newKw) {
                 try {
                     const ctx = window.SillyTavern?.getContext?.();
                     const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
                     const ext = char?.data?.extensions?.image_display_extension;
+
+                    if (renameInfo && ext && typeof ext === 'object') {
+                        renameInfo.hadImage = Object.prototype.hasOwnProperty.call(ext, oldKw);
+                    }
 
                     if (ext && typeof ext === 'object' && !ext[newKw] &&
                         Object.prototype.hasOwnProperty.call(ext, oldKw)) {
@@ -5305,7 +5321,73 @@ setTimeout(forceCleanGhostDom, 2500);
         }
         
         // 問題なければ正式に適用してモーダルを閉じる
+        window.__stjPendingCellRename = renameInfo;
         doApplyCellModal();
+    }
+
+    async function waitForCellRenameIntegration(info) {
+        if (!info) return;
+
+        const { cell, oldKw, newKw, uid, worldName } = info;
+        const deadline = Date.now() + 8000;
+        let stableTicks = 0;
+
+        const hasMeaningfulLex = (data) => Boolean(
+            data &&
+            (data.img_prompt ||
+             data.negative_prompt ||
+             (Array.isArray(data.choices) && data.choices.length > 0) ||
+             (Array.isArray(data.variables) && data.variables.length > 0))
+        );
+
+        while (Date.now() < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, 120));
+
+            let ok = true;
+
+            // JSONツリー上のセル名が新名へ切り替わっている
+            if (cell && cell.isConnected) {
+                const cellKw = String(getCellKeyword(cell) || '').trim();
+                if (cellKw !== newKw) ok = false;
+            }
+
+            // 画像マッピングが新名へ移行し、旧名が残っていない
+            try {
+                const ctx = window.SillyTavern?.getContext?.();
+                const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+                const ext = char?.data?.extensions?.image_display_extension;
+                if (ext && typeof ext === 'object') {
+                    if (Object.prototype.hasOwnProperty.call(ext, oldKw)) ok = false;
+                    if (Object.prototype.hasOwnProperty.call(ext, newKw) === false) {
+                        // 旧名に画像がなかった場合は新名も不要
+                        const hadOld = info.hadImage === true;
+                        if (hadOld) ok = false;
+                    }
+                }
+            } catch (e) { /* ignore */ }
+
+            // 選択肢・プロンプトなどLEXデータが新名側へ移っている
+            try {
+                if (uid && worldName && window.LorebookExpansion?.getDataFor) {
+                    const oldData = window.LorebookExpansion.getDataFor(
+                        worldName, uid, { comment: oldKw, keys: [oldKw] }
+                    );
+                    const newData = window.LorebookExpansion.getDataFor(
+                        worldName, uid, { comment: newKw, keys: [newKw] }
+                    );
+                    if (hasMeaningfulLex(oldData) && !hasMeaningfulLex(newData)) {
+                        ok = false;
+                    }
+                }
+            } catch (e) { /* ignore */ }
+
+            if (ok) {
+                stableTicks += 1;
+                if (stableTicks >= 5) break;
+            } else {
+                stableTicks = 0;
+            }
+        }
     }
 
     async function doApplyCellModal() {
@@ -5356,11 +5438,17 @@ setTimeout(forceCleanGhostDom, 2500);
         } finally {
             _cellModalIsApplying = false;
 
-            // JSONツリー側の再描画・保存・画像マッピング反映が終わるまで待つ
+            // JSONツリー・選択肢・画像マッピングの連携が完了するまで待つ
             await new Promise((resolve) => {
                 requestAnimationFrame(() => requestAnimationFrame(resolve));
             });
-            await new Promise((resolve) => setTimeout(resolve, 1200));
+
+            if (window.__stjPendingCellRename) {
+                await waitForCellRenameIntegration(window.__stjPendingCellRename);
+                window.__stjPendingCellRename = null;
+            } else {
+                await new Promise((resolve) => setTimeout(resolve, 500));
+            }
 
             hideStjProcessLockOverlay();
         }
