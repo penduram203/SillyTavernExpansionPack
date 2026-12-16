@@ -5248,9 +5248,6 @@ setTimeout(forceCleanGhostDom, 2500);
         if (!currentCellModal || !currentModalCell) return;
         const cell = currentModalCell;
 
-        showStjProcessLockOverlay('エントリ情報を反映中…');
-
-        
         // ★ 決定時にテキストエリアの値をロアブックエントリに同期・保存させる
         const textarea = currentCellModal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
         if (textarea) {
@@ -5323,17 +5320,28 @@ setTimeout(forceCleanGhostDom, 2500);
         // 変更がない場合は暗転させない
         const oldKwForCheck = String(modalOriginalKeyword || '').trim();
         const newKwForCheck = textarea ? textarea.value.trim() : oldKwForCheck;
+        const normalizeImages = (arr) => (Array.isArray(arr) ? arr : [])
+            .filter((v) => v !== null && v !== undefined && String(v).trim() !== '')
+            .map((v) => String(v))
+            .join('\u0000');
+
         const currentImages = getCellImages(cell);
         const imagesChanged =
-            JSON.stringify(currentImages) !== JSON.stringify(modalOriginalImages);
+            normalizeImages(currentImages) !== normalizeImages(modalOriginalImages);
+        const nameChanged = newKwForCheck !== oldKwForCheck;
 
-        const shouldLock =
-            Boolean(renameInfo) ||
-            imagesChanged;
+        const shouldLock = nameChanged || imagesChanged;
 
         window.__stjShouldLockOnApply = shouldLock;
         if (shouldLock) {
             showStjProcessLockOverlay('エントリ情報を反映中…');
+
+            // 万一待機処理が固まっても暗転を残さない
+            clearTimeout(window.__stjOverlayWatchdog);
+            window.__stjOverlayWatchdog = setTimeout(() => {
+                hideStjProcessLockOverlay();
+                window.__stjShouldLockOnApply = false;
+            }, 8000);
         }
 
         // 問題なければ正式に適用してモーダルを閉じる
@@ -5518,6 +5526,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         await waitForStjTreeDomSettled();
                     }
                 } finally {
+                    clearTimeout(window.__stjOverlayWatchdog);
                     hideStjProcessLockOverlay();
                     window.__stjShouldLockOnApply = false;
                 }
