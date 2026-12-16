@@ -9826,22 +9826,29 @@ if (addBtn) {
             const ext = char.data?.extensions?.image_display_extension;
             if (ext && typeof ext === 'object') {
                 let changed = false;
+                const removedKeys = [];
                 for (const [key, val] of Object.entries(ext)) {
                     if (key === 'default' || key === 'thumbnail') continue;
                     const trimmedKey = String(key).trim();
                     const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
-                    const hasValidPart = parts.length > 0 
+                    const hasValidPart = parts.length > 0
                         ? parts.some(p => validKeywords.has(p))
                         : validKeywords.has(trimmedKey);
-                    
+
                     if (!hasValidPart) {
                         console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
-                        delete ext[key]; // ★ null ではなく delete を使用
+                        delete ext[key];
+                        removedKeys.push(String(key));
                         changed = true;
                     }
                 }
                 if (changed) {
-                    // ★ クリーンなオブジェクトを渡す
+                    // 削除済みキーをトゥームストーンとして記録し、
+                    // _backup や再マージによる復活を防ぐ
+                    try {
+                        window.ImageDisplayTombstones?.markDeleted?.(charName, removedKeys);
+                    } catch (e) { /* ignore */ }
+
                     if (window.CharStore?.saveCharacterExtension) {
                         await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
                     }
@@ -9850,7 +9857,7 @@ if (addBtn) {
         } catch (e) {
             console.warn('[STJ Editor] image_display_extension クリーニングエラー:', e);
         }
-        
+
         // 2. image_display_bag_state のクリーニング
         try {
             const bagState = char.data?.extensions?.image_display_bag_state;
@@ -11105,4 +11112,91 @@ function _stjCleanupDeletedRecords() {
         }
     );    
     
+
+    // ============================================================
+    // エントリ改名時の画像マッピング追従
+    //   ロアブックUIのcomment変更を検出し、旧名/旧キーの
+    //   image_display_extension を新名/新キーへ移行する。
+    // ============================================================
+    (function installImageMappingRenameGuard() {
+        if (window.__stjImageRenameGuardInstalled) return;
+        window.__stjImageRenameGuardInstalled = true;
+
+        const splitKeys = (v) => String(v || '')
+            .split(',')
+            .map((x) => x.trim())
+            .filter(Boolean);
+
+        document.addEventListener('focusin', (e) => {
+            const input = e.target?.closest?.(
+                'textarea[name="comment"], input[name="comment"]'
+            );
+            if (!input) return;
+
+            const entryEl = input.closest('.world_entry');
+            const keyInput = entryEl?.querySelector?.(
+                'textarea[name="key"], input[name="key"]'
+            );
+
+            input.dataset.stjOldComment = input.value;
+            input.dataset.stjOldKeys = keyInput?.value || '';
+        }, true);
+
+        document.addEventListener('change', (e) => {
+            const input = e.target?.closest?.(
+                'textarea[name="comment"], input[name="comment"]'
+            );
+            if (!input) return;
+
+            const oldComment = String(input.dataset.stjOldComment || '').trim();
+            const newComment = String(input.value || '').trim();
+            if (!oldComment || !newComment || oldComment === newComment) {
+                input.dataset.stjOldComment = newComment;
+                return;
+            }
+
+            const entryEl = input.closest('.world_entry');
+            const keyInput = entryEl?.querySelector?.(
+                'textarea[name="key"], input[name="key"]'
+            );
+
+            const oldKeys = [oldComment, ...splitKeys(input.dataset.stjOldKeys)];
+            const newKeys = [newComment, ...splitKeys(keyInput?.value)];
+
+            try {
+                const ctx = getSTContext();
+                const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+                const ext = char?.data?.extensions?.image_display_extension;
+
+                if (ext && typeof ext === 'object') {
+                    let changed = false;
+                    for (const oldKey of Array.from(new Set(oldKeys))) {
+                        if (!Object.prototype.hasOwnProperty.call(ext, oldKey)) continue;
+                        const target = newKeys.find((k) => !ext[k]) || newComment;
+                        if (target && target !== oldKey && !ext[target]) {
+                            ext[target] = ext[oldKey];
+                            delete ext[oldKey];
+                            changed = true;
+                        }
+                    }
+
+                    if (changed) {
+                        window.CharStore?.saveCharacterExtension?.(
+                            'image_display_extension', ext, { immediate: true }
+                        );
+                        window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                            detail: { charName: char.name, imageMap: ext }
+                        }));
+                        try { window.saveCharacterDebounced?.(); } catch (_) {}
+                    }
+                }
+            } catch (err) {
+                console.warn('[STJ Editor] 画像マッピング改名追従エラー:', err);
+            }
+
+            input.dataset.stjOldComment = newComment;
+            input.dataset.stjOldKeys = keyInput?.value || '';
+        }, true);
+    })();
+
 })();
