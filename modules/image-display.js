@@ -2502,6 +2502,12 @@ async function showImageByEntryKey(entryKey, options = {}) {
         }
         
         if (loadedMap) {
+            // ★ 削除済みキーのトゥームストーンを適用
+            //   _backup などから復活した残骸をここで除外する
+            try {
+                window.ImageDisplayTombstones?.apply?.(loadedMap, charName);
+            } catch (e) { /* ignore */ }
+
             // ★ 別キャラの画像エントリを先に除外する
             const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
             // ★ 明示的に削除されたキーを、レガシー再読込後も復活させない
