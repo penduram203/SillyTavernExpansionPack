@@ -5226,6 +5226,31 @@ setTimeout(forceCleanGhostDom, 2500);
     
         if (!cell.classList.contains('stj-special-item')) {
             const newKw = textarea ? textarea.value.trim() : '';
+            const oldKw = String(modalOriginalKeyword || '').trim();
+
+            // JSONツリーのセル名変更時も画像マッピングを新名へ移行
+            if (oldKw && newKw && oldKw !== newKw) {
+                try {
+                    const ctx = getSTContext();
+                    const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
+                    const ext = char?.data?.extensions?.image_display_extension;
+                    if (ext && typeof ext === 'object' && !ext[newKw]) {
+                        if (Object.prototype.hasOwnProperty.call(ext, oldKw)) {
+                            ext[newKw] = ext[oldKw];
+                            delete ext[oldKw];
+                            window.CharStore?.saveCharacterExtension?.(
+                                'image_display_extension', ext, { immediate: true }
+                            );
+                            window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                                detail: { charName: char?.name, imageMap: ext }
+                            }));
+                        }
+                    }
+                } catch (e) {
+                    console.warn('[STJ Editor] セル名変更の画像移行エラー:', e);
+                }
+            }
+
             if (newKw) {
                 const dup = findDuplicateKeyword(cell, newKw);
                 if (dup) {
