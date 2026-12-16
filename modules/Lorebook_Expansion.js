@@ -727,6 +727,11 @@ function getCharacterLexData() {
     }
 }
 
+function getUidAliasKey(uid) {
+    if (uid === null || uid === undefined || uid === '') return null;
+    return `__uid__${String(uid)}`;
+}
+
 function getDataFor(worldName, uid, entry) {
     const empty = {
         img_prompt: '',
@@ -748,8 +753,21 @@ function getDataFor(worldName, uid, entry) {
     }
 
     const store = getWorldLexStore(worldName);
+    const uidAliasKey = getUidAliasKey(uid);
+
+    // UID固定キーを最優先で参照する。
+    // これによりエントリ名を変更しても選択肢データが失われない。
+    if (uidAliasKey && store[uidAliasKey] && typeof store[uidAliasKey] === 'object') {
+        return normalizeLexData(store[uidAliasKey]);
+    }
+
     const rec = store[charKey];
     if (rec && typeof rec === 'object') {
+        // 旧形式（名前キー）からUID固定キーへ移行
+        if (uidAliasKey) {
+            store[uidAliasKey] = normalizeLexData(rec);
+            saveLexStore();
+        }
         return normalizeLexData(rec);
     }
 
@@ -797,6 +815,13 @@ function setDataFor(worldName, uid, entry, data) {
     // ── 1) per-world store へ保存（一次情報源）──
     const store = getWorldLexStore(worldName);
     store[charKey] = normalized;
+
+    // 名前変更に影響されないUID固定キーにも保存
+    const uidAliasKey = getUidAliasKey(uid);
+    if (uidAliasKey) {
+        store[uidAliasKey] = normalized;
+    }
+
     saveLexStore();
     if (typeof saveSettingsDebounced === 'function') {
         saveSettingsDebounced();
@@ -2759,177 +2784,11 @@ async function cleanupOrphanedLexData(worldName) {
 }
 
 // ============================================================
-// 分岐エントリ直接編集 API
-// ============================================================
-async function saveWorldInfoEntriesDirect(worldName, entries) {
-    if (!worldName || !entries || typeof entries !== 'object') {
-        return false;
-    }
-
-    try {
-        const response = await fetch('/api/worldinfo/edit', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify({
-                name: worldName,
-                data: { entries },
-            }),
-        });
-
-        return response.ok;
-    } catch (e) {
-        console.warn(`${LOG} ロアブック直接保存エラー:`, e);
-        return false;
-    }
-}
-
-async function createEntryDirect(worldName, branchName, options = {}) {
-    const name = normalizeEntryComment(String(branchName ?? ''));
-    if (!worldName || !name) return null;
-
-    const entries = await loadWorldInfoEntriesByName(worldName);
-    if (!entries || typeof entries !== 'object') return null;
-
-    const normalizedTarget = normalizeChoiceTexts(name);
-
-    // 同名エントリが存在する場合は再利用する
-    const existing = Object.values(entries).find((entry) => {
-        if (!entry || typeof entry !== 'object') return false;
-
-        if (normalizeChoiceTexts(entry.comment) === normalizedTarget) {
-            return true;
-        }
-
-        return getEntryKeys(entry).some(
-            (key) => normalizeChoiceTexts(key) === normalizedTarget
-        );
-    });
-
-    if (existing) {
-        return {
-            uid: String(existing.uid),
-            entry: existing,
-            reused: true,
-            saved: true,
-        };
-    }
-
-    const sourceUid = options.sourceUid != null
-        ? String(options.sourceUid)
-        : '';
-
-    const sourceEntry = sourceUid
-        ? Object.values(entries).find(
-            (entry) => String(entry?.uid ?? '') === sourceUid
-        ) || null
-        : null;
-
-    const template = sourceEntry
-        ? JSON.parse(JSON.stringify(sourceEntry))
-        : {};
-
-    const nextUid = Object.values(entries).reduce(
-        (max, entry) => Math.max(max, Number(entry?.uid) || 0),
-        0
-    ) + 1;
-
-    const keyArr = name
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean);
-
-    const entry = {
-        ...template,
-        uid: nextUid,
-        key: keyArr,
-        keysecondary: [],
-        comment: name,
-        content: '',
-        constant: false,
-        vectorized: false,
-        selective: true,
-        selectiveLogic: 0,
-        addMemo: false,
-        order: 100,
-        position: 0,
-        disable: false,
-        excludeRecursion: false,
-        preventRecursion: false,
-        delayUntilRecursion: false,
-        probability: 100,
-        useProbability: true,
-        depth: 4,
-        group: '',
-        groupOverride: false,
-        groupWeight: 100,
-        scanDepth: null,
-        caseSensitive: null,
-        matchWholeWords: null,
-        useGroupScoring: null,
-        automationId: '',
-        role: null,
-        sticky: 0,
-        cooldown: 0,
-        delay: 0,
-        displayIndex: nextUid,
-        extensions: {},
-        ...(options.overrides || {}),
-    };
-
-    entries[nextUid] = entry;
-
-    const saved = await saveWorldInfoEntriesDirect(worldName, entries);
-
-    if (!saved) {
-        console.warn(`${LOG} 分岐エントリの直接保存に失敗: ${worldName}/${name}`);
-        return null;
-    }
-
-    clearWorldInfoEntriesCache(worldName);
-
-    return {
-        uid: String(nextUid),
-        entry,
-        reused: false,
-        saved: true,
-    };
-}
-
-async function appendChoiceDirect(worldName, uid, entry, choiceText) {
-    const text = normalizeChoiceTexts(choiceText);
-    if (!worldName || uid == null || !text) return false;
-
-    const current = getDataFor(worldName, String(uid), entry);
-    const choices = Array.isArray(current.choices)
-        ? [...current.choices]
-        : [];
-
-    if (!choices.some((choice) => normalizeChoiceTexts(choice) === text)) {
-        choices.push(text);
-    }
-
-    setDataFor(worldName, String(uid), entry, {
-        ...current,
-        choices,
-    });
-
-    if (typeof saveSettingsDebounced === 'function') {
-        saveSettingsDebounced();
-    }
-
-    clearWorldInfoEntriesCache(worldName);
-
-    return true;
-}
-
-// ============================================================
 // 外部公開 API
 // ============================================================
 window.LorebookExpansion = {
     getDataFor,
     setDataFor,
-    createEntryDirect,
-    appendChoiceDirect,
     removeEntryData: (worldName, charKey) => removeLexDataEverywhere(worldName, charKey),
     getData: getExpansionData,
     setData: setExpansionData,
