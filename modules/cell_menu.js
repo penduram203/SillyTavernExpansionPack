@@ -864,9 +864,13 @@
     async function createEmptyLorebookEntry(sourceInfo) {
         if (window.__stjCreatingNewEntry) return false;
 
-        const branchText = normalizeBranchEntryName(
-            sourceInfo?.pendingText || window.__stjPendingNewEntryName || ''
-        );
+        // 表示・保存用の名前は元の文字列を保持する（NFKC変換しない）
+        const branchText = String(
+            sourceInfo?.pendingText ||
+            window.__stjPendingNewEntryName ||
+            ''
+        ).trim();
+
         if (!branchText) return false;
 
         const worldName = await resolveBranchWorldName(sourceInfo);
@@ -878,6 +882,7 @@
             const entries = await fetchWorldInfoEntries(worldName);
             if (!entries || typeof entries !== 'object') return false;
 
+            // 比較用のみNFKC正規化する
             const normalizedTarget = normalizeBranchEntryName(branchText);
 
             const existingEntry = Object.values(entries).find((entry) => {
@@ -929,14 +934,17 @@
                 selectiveLogic: 0,
                 addMemo: false,
                 order: 100,
-                position: 0,
+
+                position: 4,
+                depth: 0,
+                role: 0,
+
                 disable: false,
                 excludeRecursion: false,
                 preventRecursion: false,
                 delayUntilRecursion: false,
                 probability: 100,
                 useProbability: true,
-                depth: 4,
                 group: '',
                 groupOverride: false,
                 groupWeight: 100,
@@ -945,7 +953,6 @@
                 matchWholeWords: null,
                 useGroupScoring: null,
                 automationId: '',
-                role: null,
                 sticky: 0,
                 cooldown: 0,
                 delay: 0,
@@ -1186,12 +1193,9 @@
     }
     
     async function saveWorldInfoEntries(worldName, entries) {
-        if (!worldName || !entries || typeof entries !== 'object') {
-            return false;
-        }
+        if (!worldName || !entries || typeof entries !== 'object') return false;
 
-        // SillyTavern のロアブックJSONは { entries: {...} } 形式。
-        // data に entries 単体を渡すと /api/worldinfo/edit が拒否する。
+        // SillyTavern のロアブックJSONは { entries: {...} } 形式
         const worldData = { entries };
         const ctx = window.SillyTavern?.getContext?.();
 
@@ -1211,10 +1215,7 @@
                 const response = await fetch('/api/worldinfo/edit', {
                     method: 'POST',
                     headers,
-                    body: JSON.stringify({
-                        name: worldName,
-                        data: worldData,
-                    }),
+                    body: JSON.stringify({ name: worldName, data: worldData }),
                 });
 
                 if (!response.ok) {
