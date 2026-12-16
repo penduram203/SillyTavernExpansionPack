@@ -843,12 +843,12 @@ async function saveWorldInfoNow(worldName) {
     return false;
 }
 
-async function getLiveWorldEntryForWrite(worldName, uid) {
+async function getLiveWorldEntryForWrite(worldName, uid, forceRefresh = false) {
     try {
         const mod = await getWorldInfoModule();
         let entries = mod?.worldinfo?.[worldName]?.entries;
 
-        if (!entries || typeof entries !== 'object') {
+        if (forceRefresh || !entries || typeof entries !== 'object') {
             clearWorldInfoEntriesCache(worldName);
             entries = await loadWorldInfoEntriesByName(worldName);
 
@@ -872,6 +872,18 @@ async function getLiveWorldEntryForWrite(worldName, uid) {
     }
 }
 
+async function waitForLiveWorldEntryForWrite(worldName, uid, timeoutMs = 5000) {
+    const startedAt = Date.now();
+
+    while (Date.now() - startedAt < timeoutMs) {
+        const found = await getLiveWorldEntryForWrite(worldName, uid, true);
+        if (found) return found;
+        await wait(150);
+    }
+
+    return null;
+}
+
 async function setDataFor(worldName, uid, entry, data, options = {}) {
     if (!worldName || uid === null || uid === undefined) return false;
 
@@ -886,7 +898,7 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
     // ① 実際に saveWorldInfo が書き出す「生きた」エントリを取得して更新する。
     //    呼び出し元の entry はキャッシュ/複製の場合があり、それを更新しても
     //    mod.worldinfo 側へ反映されず保存が空振りするため。
-    const liveEntry = await getLiveWorldEntryForWrite(worldName, uid);
+    const liveEntry = await waitForLiveWorldEntryForWrite(worldName, uid, 5000);
     const targetEntry = liveEntry || entry;
 
     const previous = getExpansionData(targetEntry);
