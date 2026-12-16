@@ -5329,8 +5329,7 @@ setTimeout(forceCleanGhostDom, 2500);
 
         const shouldLock =
             Boolean(renameInfo) ||
-            imagesChanged ||
-            _cellModalHasPendingChanges;
+            imagesChanged;
 
         window.__stjShouldLockOnApply = shouldLock;
         if (shouldLock) {
@@ -5505,21 +5504,23 @@ setTimeout(forceCleanGhostDom, 2500);
             _cellModalIsApplying = false;
 
             if (window.__stjShouldLockOnApply) {
-                // JSONツリー・選択肢・画像マッピングの連携が完了するまで待つ
-                await new Promise((resolve) => {
-                    requestAnimationFrame(() => requestAnimationFrame(resolve));
-                });
+                try {
+                    // JSONツリー・選択肢・画像マッピングの連携が完了するまで待つ
+                    await new Promise((resolve) => {
+                        requestAnimationFrame(() => requestAnimationFrame(resolve));
+                    });
 
-                if (window.__stjPendingCellRename) {
-                    await waitForCellRenameIntegration(window.__stjPendingCellRename);
-                    window.__stjPendingCellRename = null;
-                    await waitForStjTreeDomSettled();
-                } else {
-                    await waitForStjTreeDomSettled();
+                    if (window.__stjPendingCellRename) {
+                        await waitForCellRenameIntegration(window.__stjPendingCellRename);
+                        window.__stjPendingCellRename = null;
+                        await waitForStjTreeDomSettled();
+                    } else {
+                        await waitForStjTreeDomSettled();
+                    }
+                } finally {
+                    hideStjProcessLockOverlay();
+                    window.__stjShouldLockOnApply = false;
                 }
-
-                hideStjProcessLockOverlay();
-                window.__stjShouldLockOnApply = false;
             }
 
             window.__stjPendingCellRename = null;
