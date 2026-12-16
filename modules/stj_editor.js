@@ -2907,6 +2907,16 @@ setTimeout(forceCleanGhostDom, 2500);
                 ? parts.some(p => validKeywords.has(p))
                 : validKeywords.has(trimmed);
             if (!hasValidPart) {
+                const renamedAt =
+                    window.__stjRecentImageRenames?.get(String(key)) || 0;
+
+                if (renamedAt && Date.now() - renamedAt < 60000) {
+                    console.log(
+                        `[STJ Editor] 改名直後のため残骸削除をスキップ: "${key}"`
+                    );
+                    continue;
+                }
+
                 if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                     _explicitlyDeletedKeys.add(key);
                 }
@@ -5231,13 +5241,16 @@ setTimeout(forceCleanGhostDom, 2500);
             // JSONツリーのセル名変更時も画像マッピングを新名へ移行
             if (oldKw && newKw && oldKw !== newKw) {
                 try {
-                    const ctx = getSTContext();
+                    const ctx = window.SillyTavern?.getContext?.();
                     const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
                     const ext = char?.data?.extensions?.image_display_extension;
                     if (ext && typeof ext === 'object' && !ext[newKw]) {
                         if (Object.prototype.hasOwnProperty.call(ext, oldKw)) {
                             ext[newKw] = ext[oldKw];
                             delete ext[oldKw];
+                            window.__stjRecentImageRenames =
+                                window.__stjRecentImageRenames || new Map();
+                            window.__stjRecentImageRenames.set(String(newKw), Date.now());
                             window.CharStore?.saveCharacterExtension?.(
                                 'image_display_extension', ext, { immediate: true }
                             );
@@ -11189,7 +11202,7 @@ function _stjCleanupDeletedRecords() {
             const newKeys = [newComment, ...splitKeys(keyInput?.value)];
 
             try {
-                const ctx = getSTContext();
+                const ctx = window.SillyTavern?.getContext?.();
                 const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
                 const ext = char?.data?.extensions?.image_display_extension;
 
@@ -11206,6 +11219,11 @@ function _stjCleanupDeletedRecords() {
                     }
 
                     if (changed) {
+                        window.__stjRecentImageRenames =
+                            window.__stjRecentImageRenames || new Map();
+                        for (const key of newKeys) {
+                            window.__stjRecentImageRenames.set(String(key), Date.now());
+                        }
                         window.CharStore?.saveCharacterExtension?.(
                             'image_display_extension', ext, { immediate: true }
                         );
