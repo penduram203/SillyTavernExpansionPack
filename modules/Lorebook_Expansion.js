@@ -2894,9 +2894,73 @@ async function cleanupOrphanedLexData(worldName) {
     return { removed: removedStore + removedChar };
 }
 
+function migrateLexDataByName(worldName, oldName, newName, uid) {
+    if (!worldName || !oldName || !newName || oldName === newName) return;
+
+    const store = getWorldLexStore(worldName);
+    const oldRec = store[oldName];
+    if (oldRec && typeof oldRec === 'object') {
+        if (!store[newName]) {
+            store[newName] = normalizeLexData(oldRec);
+        }
+        const uidAliasKey = getUidAliasKey(uid);
+        if (uidAliasKey && !store[uidAliasKey]) {
+            store[uidAliasKey] = normalizeLexData(oldRec);
+        }
+        saveLexStore();
+    }
+}
+
+function setupEntryRenameHook() {
+    if (window.__lbeEntryRenameHookInstalled) return;
+    window.__lbeEntryRenameHookInstalled = true;
+
+    document.addEventListener('focusin', (e) => {
+        const input = e.target?.closest?.(
+            'textarea[name="comment"], input[name="comment"]'
+        );
+        if (!input) return;
+        input.dataset.lbeOldComment = input.value;
+    }, true);
+
+    document.addEventListener('change', (e) => {
+        const input = e.target?.closest?.(
+            'textarea[name="comment"], input[name="comment"]'
+        );
+        if (!input) return;
+
+        const oldName = String(input.dataset.lbeOldComment ?? '').trim();
+        const newName = String(input.value ?? '').trim();
+
+        if (!oldName || !newName || oldName === newName) {
+            input.dataset.lbeOldComment = newName;
+            return;
+        }
+
+        const entryEl = input.closest('.world_entry');
+        const uid = entryEl?.getAttribute?.('uid') || entryEl?.dataset?.uid || null;
+        const worldName = getCurrentWorldName();
+
+        // 選択肢データ（名前キー）を新名へ移行
+        migrateLexDataByName(worldName, oldName, newName, uid);
+
+        // 画像マッピング・シャッフルバッグを新名へ移行
+        migrateImageMappingOnRename(
+            worldName,
+            uid,
+            { comment: newName },
+            { renamed: true, oldName, newName }
+        );
+
+        input.dataset.lbeOldComment = newName;
+    }, true);
+}
+
 // ============================================================
 // 外部公開 API
 // ============================================================
+setupEntryRenameHook();
+
 window.LorebookExpansion = {
     getDataFor,
     setDataFor,
