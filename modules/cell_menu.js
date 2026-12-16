@@ -867,27 +867,19 @@
         const branchText = normalizeBranchEntryName(
             sourceInfo?.pendingText || window.__stjPendingNewEntryName || ''
         );
-        if (!branchText) {
-            console.warn('[STJ Branch] 分岐名が空です');
-            return false;
-        }
+        if (!branchText) return false;
 
         const worldName = await resolveBranchWorldName(sourceInfo);
-        if (!worldName) {
-            console.warn('[STJ Branch] ワールド名を特定できません');
-            return false;
-        }
+        if (!worldName) return false;
 
         window.__stjCreatingNewEntry = true;
 
         try {
             const entries = await fetchWorldInfoEntries(worldName);
-            if (!entries || typeof entries !== 'object') {
-                console.warn('[STJ Branch] ロアブック取得に失敗しました');
-                return false;
-            }
+            if (!entries || typeof entries !== 'object') return false;
 
             const normalizedTarget = normalizeBranchEntryName(branchText);
+
             const existingEntry = Object.values(entries).find((entry) => {
                 if (!entry || typeof entry !== 'object') return false;
                 if (normalizeBranchEntryName(entry.comment) === normalizedTarget) return true;
@@ -924,12 +916,10 @@
                 0
             ) + 1;
 
-            const keyArr = branchText.split(',').map((p) => p.trim()).filter(Boolean);
-
             entries[nextUid] = {
                 ...template,
                 uid: nextUid,
-                key: keyArr,
+                key: branchText.split(',').map((x) => x.trim()).filter(Boolean),
                 keysecondary: [],
                 comment: branchText,
                 content: '',
@@ -1200,18 +1190,18 @@
             return false;
         }
 
+        // SillyTavern のロアブックJSONは { entries: {...} } 形式。
+        // data に entries 単体を渡すと /api/worldinfo/edit が拒否する。
+        const worldData = { entries };
         const ctx = window.SillyTavern?.getContext?.();
 
         try {
             const mod = await window.LorebookExpansion?.getWorldInfoModule?.();
 
-            // data は entries そのものを渡す。
-            // { entries } で包むと /api/worldinfo/edit が
-            // 実際のエントリとして認識しない。
             if (typeof mod?.saveWorldInfo === 'function') {
-                await mod.saveWorldInfo(worldName, entries, true);
+                await mod.saveWorldInfo(worldName, worldData, true);
             } else if (typeof ctx?.saveWorldInfo === 'function') {
-                await ctx.saveWorldInfo(worldName, entries, true);
+                await ctx.saveWorldInfo(worldName, worldData, true);
             } else {
                 const headers =
                     typeof ctx?.getRequestHeaders === 'function'
@@ -1223,16 +1213,16 @@
                     headers,
                     body: JSON.stringify({
                         name: worldName,
-                        data: entries,
+                        data: worldData,
                     }),
                 });
 
                 if (!response.ok) {
+                    console.warn('[STJ Branch] worldinfo/edit HTTP', response.status);
                     return false;
                 }
             }
 
-            // 保存後にロアブックエディタを再読み込みする
             try {
                 if (typeof mod?.reloadEditor === 'function') {
                     await mod.reloadEditor(worldName);
@@ -1372,11 +1362,7 @@
             const choiceAdded = await appendChoiceToLorebookData(cleanText, sourceInfo);
 
             if (!choiceAdded) {
-                triggerChoiceAddForCell(
-                    sourceInfo?.sourceCell,
-                    cleanText,
-                    sourceInfo
-                );
+                triggerChoiceAddForCell(sourceInfo?.sourceCell, cleanText, sourceInfo);
             }
 
             const worldName =
