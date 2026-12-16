@@ -1142,6 +1142,12 @@
     const _bagState = new Map();
     
     function _getBagState(key, validSources) {
+        // ★ 旧バージョンで保存された「画像パス連結キー」を検出したら
+        //   __default__ に付け替え、二度と無効キーを作らない。
+        const canonicalKey = (key === '__default__' || /^(?:kw|ek)::/.test(String(key)))
+            ? key
+            : '__default__';
+        key = canonicalKey;
         const sig = validSources.join('\x1f');
         let state = _bagState.get(key);
 
@@ -1191,6 +1197,7 @@
     //   - キャラ切替時に新キャラの状態を復元
     // ============================================================
     const BAG_STATE_NS = 'image_display_bag_state';
+    const BAG_STATE_LS_PREFIX = 'image_display_bag_state_v2:';
     let _bagStateSaveTimer = null;
 
     function _serializeBagState() {
@@ -1204,6 +1211,38 @@
         return out;
     }
 
+
+    function _writeBagStateToAll(charName, payload, immediate = false) {
+        try {
+            if (!charName) return false;
+
+            // ★ バッグ状態はキャラカードではなく localStorage を正本にする。
+            //   キャラカード側の旧データや CharStore バックアップから
+            //   復元される経路を完全に遮断する。
+            localStorage.setItem(
+                BAG_STATE_LS_PREFIX + charName,
+                JSON.stringify(payload || {})
+            );
+
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const refs = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && c.name === charName);
+
+            for (const char of [...new Set(refs)]) {
+                if (char.data?.extensions?.[BAG_STATE_NS] !== undefined) {
+                    delete char.data.extensions[BAG_STATE_NS];
+                }
+            }
+
+            return true;
+        } catch (e) {
+            console.warn('[ImageDisplay] バッグ状態のlocalStorage保存エラー:', e);
+            return false;
+        }
+    }
+
     function _persistBagState() {
         if (_bagStateSaveTimer) {
             clearTimeout(_bagStateSaveTimer);
@@ -1213,17 +1252,11 @@
 
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const char = ctx?.characters?.[ctx?.characterId];
+            const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
             if (!char) return;
 
             const payload = _serializeBagState();
-            if (!char.data) char.data = {};
-            if (!char.data.extensions) char.data.extensions = {};
-            char.data.extensions[BAG_STATE_NS] = payload;
-
-            if (window.CharStore?.saveCharacterExtension) {
-                window.CharStore.saveCharacterExtension(BAG_STATE_NS, payload);
-            }
+            _writeBagStateToAll(char.name, payload, true);
             console.debug(`[ImageDisplay] 💾 バッグ状態を保存: ${Object.keys(payload).length} キー`);
         } catch (e) {
             console.warn('[ImageDisplay] バッグ状態保存エラー:', e);
@@ -1236,12 +1269,9 @@
         // ★ 即時 in-memory 更新（キャラ切替直後でも正しいデータが残る）
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
-            const char = ctx?.characters?.[ctx?.characterId];
+            const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
             if (char) {
-                const payload = _serializeBagState();
-                if (!char.data) char.data = {};
-                if (!char.data.extensions) char.data.extensions = {};
-                char.data.extensions[BAG_STATE_NS] = payload;
+                _writeBagStateToAll(char.name, _serializeBagState(), false);
             }
         } catch (e) { /* ignore */ }
 
@@ -1253,13 +1283,67 @@
         }, 300);
     }
 
+    const INVALID_BAG_KEYS_LS = 'image_display_invalid_bag_keys_v1';
+
+    function isPlaceholderCharacterName(name) {
+        const n = String(name || '').trim();
+        return !n || n === 'Assistant' || n === 'SillyTavern';
+    }
+
+    function _loadInvalidBagKeySet() {
+        try {
+            const raw = localStorage.getItem(INVALID_BAG_KEYS_LS);
+            const arr = raw ? JSON.parse(raw) : [];
+            return new Set(Array.isArray(arr) ? arr.map(String) : []);
+        } catch (e) {
+            return new Set();
+        }
+    }
+
+    function _saveInvalidBagKeySet(set) {
+        try {
+            localStorage.setItem(INVALID_BAG_KEYS_LS, JSON.stringify([...set]));
+        } catch (e) { /* ignore */ }
+    }
+
+    function _rememberInvalidBagKey(key) {
+        const set = _loadInvalidBagKeySet();
+        if (set.has(String(key))) return false;
+        set.add(String(key));
+        _saveInvalidBagKeySet(set);
+        return true;
+    }
+
     function _loadBagStateFromChar() {
         _bagState.clear();
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
             const char = ctx?.characters?.[ctx?.characterId];
             if (!char) return;
-            const serialized = char?.data?.extensions?.[BAG_STATE_NS];
+
+            // ★ Assistant は実キャラカードではないため、バッグ状態の保存先にしない。
+            //   ここに残った旧データを毎回クリーニングすると、保存できず
+            //   再起動のたびに同じログと削除処理が繰り返される。
+            if (isPlaceholderCharacterName(char.name)) {
+                console.debug('[ImageDisplay] Assistant のバッグ状態は読み込みません');
+                return;
+            }
+
+            // ★ localStorage を正本として読む。旧キャラカード側の
+            //   image_display_bag_state は初回移行時だけ参照する。
+            let serialized = null;
+            try {
+                const raw = localStorage.getItem(BAG_STATE_LS_PREFIX + char.name);
+                if (raw) serialized = JSON.parse(raw);
+            } catch (e) { /* ignore */ }
+
+            const legacySerialized = char?.data?.extensions?.[BAG_STATE_NS];
+            const usingLegacy = (!serialized || typeof serialized !== 'object')
+                && legacySerialized && typeof legacySerialized === 'object';
+            if (usingLegacy) {
+                serialized = legacySerialized;
+            }
+
             if (!serialized || typeof serialized !== 'object') {
                 console.debug('[ImageDisplay] 保存済みバッグ状態なし');
                 return;
@@ -1286,7 +1370,11 @@
                 
                 // ★ 有効なキーワードでないキーはスキップ
                 if (!validKeywords.has(key)) {
-                    console.log(`[ImageDisplay] 🧹 _loadBagStateFromChar: 無効なバッグキーをスキップ: "${key}"`);
+                    // 同じ不正キーを毎回ログに出さない。初回だけ警告し、
+                    // 以降は localStorage の記録で静かに除外する。
+                    if (_rememberInvalidBagKey(key)) {
+                        console.warn(`[ImageDisplay] 🧹 無効なバッグキーを恒久除外: "${String(key).slice(0, 80)}..."`);
+                    }
                     removed++;
                     continue;
                 }
@@ -1301,17 +1389,15 @@
             
             // ★ 無効なキーを除外したデータを即座に永続化
             if (removed > 0) {
+                // 同じ内容を毎回ログに出さない。移行・クリーニングは
+                // localStorage 側へ保存されるため、次回以降は再発しない。
                 console.log(`[ImageDisplay] 🧹 起動時バッグ状態クリーニング: ${removed} 件の無効キーを除外`);
-                try {
-                    if (!char.data) char.data = {};
-                    if (!char.data.extensions) char.data.extensions = {};
-                    char.data.extensions[BAG_STATE_NS] = cleanedSerialized;
-                    if (window.CharStore?.saveCharacterExtension) {
-                        window.CharStore.saveCharacterExtension(BAG_STATE_NS, cleanedSerialized, { immediate: true });
-                    }
-                } catch (e) {
-                    console.warn('[ImageDisplay] バッグ状態永続化エラー:', e);
-                }
+            }
+
+            // 旧キャラカード保存から localStorage 正本へ移行する。
+            // 0件でも保存し、次回はキャラカード側を読まないようにする。
+            if (removed > 0 || usingLegacy) {
+                _writeBagStateToAll(char.name, cleanedSerialized, true);
             }
             
             console.debug(`[ImageDisplay] 📂 バッグ状態を復元: ${_bagState.size} キー`);
@@ -1421,7 +1507,13 @@
             if (valid.length === 0) return null;
             if (valid.length === 1) return valid[0];
 
-            const key = keyHint || valid.join('\x1f');
+            // ★ バッグキーは必ず __default__ / kw:: / ek:: のいずれかに正規化する。
+            //   パス文字列の join 結果をキーにすると _loadBagStateFromChar で
+            //   毎回「無効キー」として削除され、再生成を繰り返す。
+            const rawKey = keyHint || '__default__';
+            const key = (rawKey === '__default__' || /^(?:kw|ek)::/.test(rawKey))
+                ? rawKey
+                : '__default__';
             const state = _getBagState(key, valid);
 
             // 未表示（flags=0）の画像を候補に
@@ -1745,7 +1837,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
         }
 
         const keywordMedia = findLastKeywordImage();
-        let newUrl = keywordMedia || getRandomImageSource(currentImageMap.default) || currentImageMap.default;
+        let newUrl = keywordMedia || getRandomImageSource(currentImageMap.default, '__default__') || currentImageMap.default;
         if (!newUrl || typeof newUrl !== 'string' || !newUrl.trim()) return;
         await updateImageWithUrl(newUrl);
     }
@@ -1929,6 +2021,143 @@ async function showImageByEntryKey(entryKey, options = {}) {
     const IMG_MIGRATION_META_NS = 'image_display_extension_meta';
     const IMG_MIGRATION_FLAG_KEY = 'foreign_cleaned_version';
     const IMG_MIGRATION_VERSION = 1;
+
+    // ============================================================
+    // 削除済み画像キーのトゥームストーン
+    // レガシー _ext.json や CharStore バックアップから同じキーが
+    // 復元されても、再度表示・保存されないようにする。
+    // ============================================================
+    const IMG_DELETED_KEYS = 'deleted_keys';
+
+    function _getActiveCharForImageMeta(charName) {
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const chars = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && (!charName || c.name === charName));
+            return chars[0] || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function _saveImageMetaToAll(charName, meta) {
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const refs = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && (!charName || c.name === charName));
+
+            for (const char of [...new Set(refs)]) {
+                if (!char.data) char.data = {};
+                if (!char.data.extensions) char.data.extensions = {};
+                char.data.extensions[IMG_MIGRATION_META_NS] = meta;
+            }
+
+            if (window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension(
+                    IMG_MIGRATION_META_NS,
+                    meta,
+                    { immediate: true, charName }
+                );
+            }
+        } catch (e) {
+            console.warn('[ImageDisplay] 画像メタ保存エラー:', e);
+        }
+    }
+
+    function markImageKeysDeleted(charName, keys) {
+        if (!charName || !Array.isArray(keys) || keys.length === 0) return false;
+        const char = _getActiveCharForImageMeta(charName);
+        if (!char) return false;
+
+        const meta = char?.data?.extensions?.[IMG_MIGRATION_META_NS] || {};
+        const deleted = new Set(meta[IMG_DELETED_KEYS] || []);
+        for (const key of keys) {
+            const trimmed = String(key || '').trim();
+            if (trimmed) deleted.add(trimmed);
+        }
+        meta[IMG_DELETED_KEYS] = [...deleted];
+        _saveImageMetaToAll(charName, meta);
+        return true;
+    }
+
+    function unmarkImageKeysDeleted(charName, keys) {
+        if (!charName || !Array.isArray(keys) || keys.length === 0) return false;
+        const char = _getActiveCharForImageMeta(charName);
+        if (!char) return false;
+
+        const meta = char?.data?.extensions?.[IMG_MIGRATION_META_NS] || {};
+        const deleted = new Set(meta[IMG_DELETED_KEYS] || []);
+        for (const key of keys) {
+            deleted.delete(String(key || '').trim());
+        }
+        meta[IMG_DELETED_KEYS] = [...deleted];
+        _saveImageMetaToAll(charName, meta);
+        return true;
+    }
+
+    function getDeletedImageKeys(charName) {
+        const char = _getActiveCharForImageMeta(charName);
+        const keys = char?.data?.extensions?.[IMG_MIGRATION_META_NS]?.[IMG_DELETED_KEYS];
+        return new Set(Array.isArray(keys) ? keys.map(k => String(k)) : []);
+    }
+
+    function applyImageTombstones(imageMap, charName) {
+        if (!imageMap || typeof imageMap !== 'object') return imageMap;
+        const deleted = getDeletedImageKeys(charName);
+        if (deleted.size === 0) return imageMap;
+
+        for (const key of Object.keys(imageMap)) {
+            if (deleted.has(String(key))) {
+                delete imageMap[key];
+            }
+        }
+        return imageMap;
+    }
+
+    function purgeBagKeys(charName, deletedKeys) {
+        if (!charName || !deletedKeys || deletedKeys.length === 0) return;
+        try {
+            const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
+            const refs = [
+                ctx?.characters?.[ctx?.characterId],
+                ctx?.character,
+            ].filter(c => c && c.name === charName);
+
+            for (const char of [...new Set(refs)]) {
+                const bag = char?.data?.extensions?.image_display_bag_state;
+                if (!bag || typeof bag !== 'object') continue;
+
+                for (const key of deletedKeys) {
+                    delete bag[`kw::${key}`];
+                    delete bag[`ek::${key}`];
+                }
+
+                if (window.CharStore?.saveCharacterExtension) {
+                    window.CharStore.saveCharacterExtension(
+                        'image_display_bag_state',
+                        bag,
+                        { immediate: true, charName }
+                    );
+                }
+            }
+        } catch (e) {
+            console.warn('[ImageDisplay] バッグ状態削除エラー:', e);
+        }
+    }
+
+    // stj_editor.js などの外部モジュールから削除を一元管理するためのAPI
+    window.ImageDisplayTombstones = {
+        markDeleted: markImageKeysDeleted,
+        unmarkDeleted: unmarkImageKeysDeleted,
+        getDeletedKeys: getDeletedImageKeys,
+        apply: applyImageTombstones,
+        purgeBagKeys,
+    };
+
 
     function isMigrationDoneForChar(charName) {
         if (!charName) return false;
@@ -2263,10 +2492,15 @@ async function showImageByEntryKey(entryKey, options = {}) {
                                     'image_display_extension', legacy, { immediate: true }
                                 );
                             } catch (migErr) { console.warn('[ImageDisplay] 移行エラー:', migErr); }
+                        } else {
+                            window.CharStore?.saveCharacterExtension?.(
+                                'image_display_extension', {}, { immediate: true }
+                            );
                         }
-                        // レガシー _ext.json が無い場合でも空データを保存しない。
-                        // 起動直後の非同期読み込み中に空 {} で既存マッピングを
-                        // 上書きしてしまうのを防ぐ。
+                    } else if (resp.status === 404) {
+                        window.CharStore?.saveCharacterExtension?.(
+                            'image_display_extension', {}, { immediate: true }
+                        );
                     }
                 } catch (e) { /* ignore */ }
             }
@@ -2275,8 +2509,10 @@ async function showImageByEntryKey(entryKey, options = {}) {
         if (loadedMap) {
             // ★ 別キャラの画像エントリを先に除外する
             const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
+            // ★ 明示的に削除されたキーを、レガシー再読込後も復活させない
+            const tombstonedMap = applyImageTombstones(preCleanedMap, charName);
             // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
-            const normalizedMap = normalizeImageMapPaths(preCleanedMap, charName);
+            const normalizedMap = normalizeImageMapPaths(tombstonedMap, charName);
             const detectedMap = await detectImageMapExtensions(normalizedMap);
             if (!isIdpContextValid(charName, expectedGen)) return;
             currentImageMap = detectedMap;
