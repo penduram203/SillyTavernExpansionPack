@@ -843,6 +843,35 @@ async function saveWorldInfoNow(worldName) {
     return false;
 }
 
+async function getLiveWorldEntryForWrite(worldName, uid) {
+    try {
+        const mod = await getWorldInfoModule();
+        let entries = mod?.worldinfo?.[worldName]?.entries;
+
+        if (!entries || typeof entries !== 'object') {
+            clearWorldInfoEntriesCache(worldName);
+            entries = await loadWorldInfoEntriesByName(worldName);
+
+            if (entries && mod) {
+                if (!mod.worldinfo || typeof mod.worldinfo !== 'object') {
+                    mod.worldinfo = {};
+                }
+                mod.worldinfo[worldName] = {
+                    ...(mod.worldinfo[worldName] || {}),
+                    name: worldName,
+                    entries,
+                };
+            }
+        }
+
+        if (!entries || typeof entries !== 'object') return null;
+        return entries[uid] ?? entries[String(uid)] ?? null;
+    } catch (e) {
+        debugLog('getLiveWorldEntryForWrite エラー:', e);
+        return null;
+    }
+}
+
 async function setDataFor(worldName, uid, entry, data, options = {}) {
     if (!worldName || uid === null || uid === undefined) return false;
 
@@ -854,9 +883,14 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
         return false;
     }
 
-    // ① 先にロアブック本体（entry.extensions）を更新する
-    const previous = getExpansionData(entry);
-    setExpansionData(entry, normalized);
+    // ① 実際に saveWorldInfo が書き出す「生きた」エントリを取得して更新する。
+    //    呼び出し元の entry はキャッシュ/複製の場合があり、それを更新しても
+    //    mod.worldinfo 側へ反映されず保存が空振りするため。
+    const liveEntry = await getLiveWorldEntryForWrite(worldName, uid);
+    const targetEntry = liveEntry || entry;
+
+    const previous = getExpansionData(targetEntry);
+    setExpansionData(targetEntry, normalized);
 
     try {
         // ② 即時保存
@@ -879,7 +913,7 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
         }
     } catch (e) {
         // 失敗時はロアブック本体を元へ戻し、UIにも通知しない
-        setExpansionData(entry, previous);
+        setExpansionData(targetEntry, previous);
         console.warn(LOG, 'ロアブック保存失敗のため変更を破棄:', e);
         try {
             window.dispatchEvent(new CustomEvent('lbe-lex-save-failed', {
@@ -937,7 +971,7 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
     // ⑥ ここまで来てからJSONツリー/UIへ反映イベントを出す
     try {
         window.dispatchEvent(new CustomEvent('lbe-lex-data-updated', {
-            detail: { worldName, uid, entry, data: normalized }
+            detail: { worldName, uid, entry: targetEntry, data: normalized }
         }));
     } catch (e) { /* ignore */ }
 
