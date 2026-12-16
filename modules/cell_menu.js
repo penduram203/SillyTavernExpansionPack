@@ -1121,21 +1121,6 @@
                 return false;
             }
             
-            const verified = await waitForEntryName(
-                worldName,
-                uid,
-                expectedName,
-                2000
-            );
-
-            if (!verified) {
-                console.warn(
-                    `[STJ Branch] 名前変更の反映を確認できませんでした (${attempt}/5): uid=${uid}`
-                );
-                await wait(500);
-                continue;
-            }
-
             registerBranchNameGuard(worldName, uid, expectedName);
             
             try {
@@ -1237,15 +1222,10 @@
             nextChoices.push(cleanText);
         }
     
-        const saved = await lbe.setDataFor(worldName, sourceUid, sourceEntry, {
+        lbe.setDataFor(worldName, sourceUid, sourceEntry, {
             ...currentData,
             choices: nextChoices,
         });
-
-        if (!saved) {
-            console.warn('[STJ Branch] 選択肢のロアブック保存を確認できませんでした');
-            return false;
-        }
     
         if (typeof lbe.saveSettings === 'function') {
             await Promise.resolve(lbe.saveSettings()).catch(() => {});
@@ -1300,15 +1280,14 @@
                 pendingText: cleanText,
             });
     
-            const choiceSaved = await appendChoiceToLorebookData(cleanText, sourceInfo);
-
-            if (!choiceSaved) {
-                console.warn('[STJ Branch] 選択肢の保存に失敗したため、分岐処理を継続します');
-            }
-
-            // DOM上の .lbe-choice-add をクリックする方式は廃止。
-            // ボタンが存在しないエントリでも setDataFor() で保存済み。
-
+            await appendChoiceToLorebookData(cleanText, sourceInfo);
+    
+            triggerChoiceAddForCell(
+                sourceInfo?.sourceCell,
+                cleanText,
+                sourceInfo
+            );
+     
             const worldName =
                 sourceInfo?.worldName ||
                 window.LorebookExpansion?.getChoicesWorldName?.() ||
