@@ -865,152 +865,63 @@
         if (window.__stjCreatingNewEntry) {
             return false;
         }
-
-        const branchText = normalizeBranchEntryName(
+    
+        const branchText = String(
             sourceInfo?.pendingText ||
             window.__stjPendingNewEntryName ||
             ''
-        );
-
-        if (!branchText) {
-            console.warn('[STJ Branch] 分岐名が空です');
+        ).trim();
+    
+        const popupNewBtn = document.getElementById('world_popup_new');
+    
+        if (!popupNewBtn || typeof popupNewBtn.click !== 'function') {
+            console.warn('[STJ Branch] #world_popup_new が見つかりません');
             return false;
         }
-
-        const worldName = await resolveBranchWorldName(sourceInfo);
-
-        if (!worldName) {
-            console.warn('[STJ Branch] ワールド名を特定できません');
-            return false;
-        }
-
+    
         window.__stjCreatingNewEntry = true;
-
+    
         try {
-            const entries = await fetchWorldInfoEntries(worldName);
-
-            if (!entries || typeof entries !== 'object') {
-                console.warn('[STJ Branch] ロアブック取得に失敗しました');
+            const worldName =
+                sourceInfo?.worldName ||
+                window.LorebookExpansion?.getChoicesWorldName?.() ||
+                window.LorebookExpansion?.getCurrentWorldName?.() ||
+                null;
+    
+            if (!worldName) {
+                console.warn('[STJ Branch] ワールド名を特定できません');
                 return false;
             }
-
-            const normalizedTarget = normalizeBranchEntryName(branchText);
-
-            const existingEntry = Object.values(entries).find((entry) => {
-                if (!entry || typeof entry !== 'object') return false;
-
-                const comment = normalizeBranchEntryName(entry.comment);
-                if (comment === normalizedTarget) return true;
-
-                const keys = Array.isArray(entry.key)
-                    ? entry.key
-                    : Array.isArray(entry.keys)
-                        ? entry.keys
-                        : [];
-
-                return keys.some(
-                    (key) =>
-                        normalizeBranchEntryName(String(key ?? '')) ===
-                        normalizedTarget
-                );
-            });
-
-            if (existingEntry) {
-                const existingUid = String(
-                    existingEntry.uid ??
-                    Object.keys(entries).find(
-                        (key) => entries[key] === existingEntry
-                    ) ??
-                    ''
-                ).trim();
-
-                if (existingUid) {
-                    console.log(
-                        `[STJ Branch] 同名エントリを再利用: uid=${existingUid}, name="${branchText}"`
-                    );
-                    return existingUid;
-                }
-            }
-
-            const sourceUid = String(sourceInfo?.uid ?? '').trim();
-            const sourceEntry = sourceUid
-                ? Object.values(entries).find(
-                    (entry) => String(entry?.uid ?? '') === sourceUid
-                ) || null
-                : null;
-
-            const template = sourceEntry
-                ? JSON.parse(JSON.stringify(sourceEntry))
-                : {};
-
-            const nextUid =
-                Object.values(entries).reduce(
-                    (max, entry) =>
-                        Math.max(max, Number(entry?.uid) || 0),
-                    0
-                ) + 1;
-
-            const keyArr = branchText
-                .split(',')
-                .map((part) => part.trim())
-                .filter(Boolean);
-
-            const newEntry = {
-                ...template,
-                uid: nextUid,
-                key: keyArr,
-                keysecondary: [],
-                comment: branchText,
-                content: '',
-                constant: false,
-                vectorized: false,
-                selective: true,
-                selectiveLogic: 0,
-                addMemo: false,
-                order: 100,
-                position: 0,
-                disable: false,
-                excludeRecursion: false,
-                preventRecursion: false,
-                delayUntilRecursion: false,
-                probability: 100,
-                useProbability: true,
-                depth: 4,
-                group: '',
-                groupOverride: false,
-                groupWeight: 100,
-                scanDepth: null,
-                caseSensitive: null,
-                matchWholeWords: null,
-                useGroupScoring: null,
-                automationId: '',
-                role: null,
-                sticky: 0,
-                cooldown: 0,
-                delay: 0,
-                displayIndex: nextUid,
-                extensions: {},
-            };
-
-            entries[nextUid] = newEntry;
-
-            const saved = await saveWorldInfoEntries(worldName, entries);
-
-            if (!saved) {
-                console.warn('[STJ Branch] 新規エントリの保存に失敗しました');
-                return false;
-            }
-
-            await forceSyncStWorldInfoCache(worldName);
-
-            console.log(
-                `[STJ Branch] 新規エントリを直接作成: uid=${nextUid}, name="${branchText}"`
+    
+            const beforeEntries = await fetchWorldInfoEntries(worldName);
+            const beforeUids = new Set(
+                Object.values(beforeEntries || {}).map(
+                    (entry) => String(entry?.uid ?? '')
+                )
             );
 
-            return String(nextUid);
-        } catch (error) {
-            console.warn('[STJ Branch] 新規エントリ直接作成エラー:', error);
-            return false;
+            await forceSyncStWorldInfoCache(worldName);
+            await wait(300);
+            popupNewBtn.click();
+    
+            const createdUid = await waitForCreatedEntryUid(
+                worldName,
+                beforeUids,
+                12000
+            );
+    
+            if (!createdUid) {
+                console.warn('[STJ Branch] 新規エントリ UID を特定できませんでした');
+                return false;
+            }
+    
+            await wait(800);
+    
+            if (branchText) {
+                await renameCreatedEntry(worldName, createdUid, branchText);
+            }
+    
+            return createdUid;
         } finally {
             setTimeout(() => {
                 window.__stjCreatingNewEntry = false;
@@ -1237,13 +1148,44 @@
     }
     
     async function saveWorldInfoEntries(worldName, entries) {
-        const ctx = window.SillyTavern?.getContext?.();
-        const headers =
-            typeof ctx?.getRequestHeaders === 'function'
-                ? ctx.getRequestHeaders()
-                : { 'Content-Type': 'application/json' };
-    
+        if (!worldName || !entries || typeof entries !== 'object') {
+            return false;
+        }
+
         try {
+            // SillyTavern のWorld Infoモジュール経由で保存する。
+            // refreshEditor: true により、保存後にロアブックの
+            // エントリ一覧・エディタも再描画される。
+            const mod = await window.LorebookExpansion?.getWorldInfoModule?.();
+
+            if (typeof mod?.saveWorldInfo === 'function') {
+                await mod.saveWorldInfo(
+                    worldName,
+                    entries,
+                    true,
+                    { refreshEditor: true }
+                );
+                return true;
+            }
+
+            const ctx = window.SillyTavern?.getContext?.();
+
+            if (typeof ctx?.saveWorldInfo === 'function') {
+                await ctx.saveWorldInfo(
+                    worldName,
+                    entries,
+                    true,
+                    { refreshEditor: true }
+                );
+                return true;
+            }
+
+            // 古いSillyTavern向けフォールバック
+            const headers =
+                typeof ctx?.getRequestHeaders === 'function'
+                    ? ctx.getRequestHeaders()
+                    : { 'Content-Type': 'application/json' };
+
             const response = await fetch('/api/worldinfo/edit', {
                 method: 'POST',
                 headers,
@@ -1252,14 +1194,14 @@
                     data: { entries },
                 }),
             });
-    
+
             return response.ok;
         } catch (error) {
             console.warn('[STJ Branch] ロアブック保存エラー:', error);
             return false;
         }
     }
-    
+
     let isApplyingBranchDraft = false;
     
     async function appendChoiceToLorebookData(text, sourceInfo) {
@@ -1368,26 +1310,15 @@
                 ...sourceInfo,
                 pendingText: cleanText,
             });
-
-            if (!createdUid) {
-                console.warn('[STJ Branch] 新規エントリ作成に失敗したため選択肢追加を中止します');
-                return;
-            }
-
-            const choiceAdded = await appendChoiceToLorebookData(
+    
+            await appendChoiceToLorebookData(cleanText, sourceInfo);
+    
+            triggerChoiceAddForCell(
+                sourceInfo?.sourceCell,
                 cleanText,
                 sourceInfo
             );
-
-            // 直接保存に失敗した場合だけ、従来のDOM操作へフォールバックする。
-            if (!choiceAdded) {
-                triggerChoiceAddForCell(
-                    sourceInfo?.sourceCell,
-                    cleanText,
-                    sourceInfo
-                );
-            }
-
+     
             const worldName =
                 sourceInfo?.worldName ||
                 window.LorebookExpansion?.getChoicesWorldName?.() ||
