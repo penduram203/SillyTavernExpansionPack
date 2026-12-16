@@ -784,266 +784,71 @@ function getDataFor(worldName, uid, entry) {
     return empty;
 }
 
-function findWorldEntryByUid(entries, uid) {
-    if (!entries || typeof entries !== 'object') return null;
+function setDataFor(worldName, uid, entry, data) {
+    if (!worldName || uid === null || uid === undefined) return;
 
-    if (entries instanceof Map) {
-        const direct = entries.get(uid) ?? entries.get(String(uid));
-        if (direct && typeof direct === 'object') return direct;
-
-        for (const entry of entries.values()) {
-            if (!entry || typeof entry !== 'object') continue;
-            const entryUid = entry.uid ?? entry.id;
-            if (entryUid !== null && entryUid !== undefined &&
-                String(entryUid) === String(uid)) {
-                return entry;
-            }
-        }
-        return null;
-    }
-
-    const direct = entries[uid] ?? entries[String(uid)];
-    if (direct && typeof direct === 'object') return direct;
-
-    for (const entry of Object.values(entries)) {
-        if (!entry || typeof entry !== 'object') continue;
-        const entryUid = entry.uid ?? entry.id;
-        if (entryUid !== null && entryUid !== undefined &&
-            String(entryUid) === String(uid)) {
-            return entry;
-        }
-    }
-
-    return null;
-}
-
-async function waitForWorldEntryPersist(worldName, uid, expectedData, timeoutMs = 15000) {
-    const startedAt = Date.now();
-    const expected = JSON.stringify(normalizeLexData(expectedData));
-
-    while (Date.now() - startedAt < timeoutMs) {
-        try {
-            clearWorldInfoEntriesCache(worldName);
-            const entries = await loadWorldInfoEntriesByName(worldName);
-            const entry = findWorldEntryByUid(entries, uid);
-
-            if (entry) {
-                const actual = JSON.stringify(getExpansionData(entry));
-                if (actual === expected) return true;
-            }
-        } catch (e) {
-            debugLog('ロアブック保存確認エラー:', e);
-        }
-
-        await wait(250);
-    }
-
-    return false;
-}
-
-async function saveWorldInfoNow(worldName) {
-    if (!worldName) return false;
-
-    try {
-        const mod = await getWorldInfoModule();
-        if (mod && typeof mod.saveWorldInfo === 'function') {
-            await mod.saveWorldInfo(worldName, true);
-            return true;
-        }
-    } catch (e) {
-        debugLog('saveWorldInfoNow module 保存エラー:', e);
-    }
-
-    try {
-        if (typeof window.saveWorldInfo === 'function') {
-            await window.saveWorldInfo(worldName, null, true);
-            return true;
-        }
-    } catch (e) {
-        debugLog('saveWorldInfoNow window 保存エラー:', e);
-    }
-
-    try {
-        const ctx = getContext();
-        if (ctx && typeof ctx.saveWorldInfo === 'function') {
-            await ctx.saveWorldInfo(worldName);
-            return true;
-        }
-    } catch (e) {
-        debugLog('saveWorldInfoNow ctx 保存エラー:', e);
-    }
-
-    return false;
-}
-
-async function getLiveWorldEntryForWrite(worldName, uid, forceRefresh = false) {
-    try {
-        const mod = await getWorldInfoModule();
-        let entries = mod?.worldinfo?.[worldName]?.entries;
-
-        if (forceRefresh || !entries || typeof entries !== 'object') {
-            clearWorldInfoEntriesCache(worldName);
-            entries = await loadWorldInfoEntriesByName(worldName);
-
-            if (entries && mod) {
-                if (!mod.worldinfo || typeof mod.worldinfo !== 'object') {
-                    mod.worldinfo = {};
-                }
-                mod.worldinfo[worldName] = {
-                    ...(mod.worldinfo[worldName] || {}),
-                    name: worldName,
-                    entries,
-                };
-            }
-        }
-
-        if (!entries || typeof entries !== 'object') return null;
-        return findWorldEntryByUid(entries, uid);
-    } catch (e) {
-        debugLog('getLiveWorldEntryForWrite エラー:', e);
-        return null;
-    }
-}
-
-async function waitForLiveWorldEntryForWrite(worldName, uid, timeoutMs = 15000) {
-    const startedAt = Date.now();
-
-    while (Date.now() - startedAt < timeoutMs) {
-        const found = await getLiveWorldEntryForWrite(worldName, uid, true);
-        if (found) return found;
-        await wait(150);
-    }
-
-    return null;
-}
-
-async function setDataFor(worldName, uid, entry, data, options = {}) {
-    if (!worldName || uid === null || uid === undefined) return false;
-
-    const { awaitSave = true, timeoutMs = 15000 } = options;
     const normalized = normalizeLexData(data);
     const charKey = getCharKey(entry, uid);
     if (!charKey) {
         debugLog('charKey 取得失敗のため保存スキップ:', { worldName, uid });
-        return false;
+        return;
     }
 
-    const liveEntry = await waitForLiveWorldEntryForWrite(worldName, uid, 15000);
-    const targetEntry = liveEntry || entry;
-
-    if (entry && targetEntry && entry !== targetEntry) {
-        const incomingComment = typeof entry.comment === 'string'
-            ? entry.comment.trim()
-            : '';
-        if (incomingComment) {
-            targetEntry.comment = incomingComment;
-        }
-
-        const incomingKeys = getEntryKeys(entry);
-        if (incomingKeys.length > 0) {
-            targetEntry.key = incomingKeys
-                .map(k => String(k).trim())
-                .filter(Boolean);
-            delete targetEntry.keys;
-        }
-
-        if (targetEntry.uid === null || targetEntry.uid === undefined) {
-            targetEntry.uid = uid;
-        }
-    }
-
-    const previous = getExpansionData(targetEntry);
-
-    try {
-        setExpansionData(targetEntry, normalized);
-
-        const saved = await saveWorldInfoNow(worldName);
-        if (!saved) {
-            throw new Error('ロアブックの保存APIを呼び出せませんでした');
-        }
-
-        if (awaitSave) {
-            const ok = await waitForWorldEntryPersist(
-                worldName,
-                uid,
-                normalized,
-                timeoutMs
-            );
-            if (!ok) {
-                throw new Error('ロアブックへの反映を確認できませんでした');
-            }
-        }
-    } catch (e) {
-        setExpansionData(targetEntry, previous);
-        console.warn(LOG, 'ロアブック保存失敗のため変更を破棄:', e);
-        try {
-            window.dispatchEvent(new CustomEvent('lbe-lex-save-failed', {
-                detail: {
-                    worldName,
-                    uid,
-                    entry: targetEntry,
-                    error: String(e),
-                },
-            }));
-        } catch (_) { /* ignore */ }
-        return false;
-    }
-
+    // ── 1) per-world store へ保存（一次情報源）──
     const store = getWorldLexStore(worldName);
     store[charKey] = normalized;
     saveLexStore();
-
     if (typeof saveSettingsDebounced === 'function') {
         saveSettingsDebounced();
     }
-
+    // ギャラリー再オープンやリロード前に確実に永続化されるよう即時保存も試行
     try {
         const ctx = getContext();
         if (ctx && typeof ctx.saveSettings === 'function') {
             ctx.saveSettings();
         }
     } catch (e) { /* ignore */ }
+    debugLog(`per-world store に保存: ${worldName}::${charKey}`);
 
+    // ── 2) character.data にもミラー保存（JSONエクスポート/インポート用）──
+    //    プライマリはあくまで per-world store。character.data は
+    //    JSON の可搬性のためのコピー。
     try {
         const ctx = getContext();
         const char = ctx?.characters?.[ctx?.characterId];
-        if (char) {
-            if (!char.data) char.data = {};
-            if (!char.data.extensions) char.data.extensions = {};
-            if (!char.data.extensions[MODULE_NAME] ||
-                typeof char.data.extensions[MODULE_NAME] !== 'object') {
-                char.data.extensions[MODULE_NAME] = {};
-            }
+        if (!char) return;
 
-            const storageKey = getStorageKey(worldName, charKey);
-            if (storageKey) {
-                char.data.extensions[MODULE_NAME][storageKey] =
-                    JSON.parse(JSON.stringify(normalized));
-
-                if (window.CharStore?.saveCharacterExtension) {
-                    window.CharStore.saveCharacterExtension(
-                        MODULE_NAME,
-                        char.data.extensions[MODULE_NAME]
-                    );
-                }
-            }
+        if (!char.data) char.data = {};
+        if (!char.data.extensions) char.data.extensions = {};
+        if (!char.data.extensions[MODULE_NAME] ||
+            typeof char.data.extensions[MODULE_NAME] !== 'object') {
+            char.data.extensions[MODULE_NAME] = {};
         }
+
+        const storageKey = getStorageKey(worldName, charKey);
+        if (!storageKey) return;
+
+        char.data.extensions[MODULE_NAME][storageKey] =
+            JSON.parse(JSON.stringify(normalized));
+
+        // CharStore 経由でサーバ保存（デバウンス付き・export時の _backup も同期更新される）
+        if (window.CharStore?.saveCharacterExtension) {
+            window.CharStore.saveCharacterExtension(
+                MODULE_NAME,
+                char.data.extensions[MODULE_NAME]
+            );
+        }
+        debugLog(`character.data にミラー保存: ${storageKey}`);
     } catch (e) {
         console.warn(LOG, 'character.data へのミラー保存に失敗:', e);
     }
 
+    // ★ イベントを発火
     try {
         window.dispatchEvent(new CustomEvent('lbe-lex-data-updated', {
-            detail: {
-                worldName,
-                uid,
-                entry: targetEntry,
-                data: normalized,
-            },
+            detail: { worldName, uid, entry, data: normalized }
         }));
     } catch (e) { /* ignore */ }
-
-    return true;
 }
 
 function getExpansionData(entry) {
