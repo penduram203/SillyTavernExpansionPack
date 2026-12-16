@@ -375,6 +375,21 @@
             } catch (err) {
                 console.warn('[STJ Branch] 選択肢データ削除エラー:', err);
             }
+
+            // 削除済みエントリ自身のLEXレコードを明示的に消す
+            try {
+                if (uidStr) {
+                    lbe.removeEntryData?.(worldName, uidStr);
+                }
+                for (const keyword of keywordSet) {
+                    lbe.removeEntryData?.(worldName, keyword);
+                }
+                if (typeof lbe.saveSettings === 'function') {
+                    await Promise.resolve(lbe.saveSettings()).catch(() => {});
+                }
+            } catch (error) {
+                console.warn('[STJ Branch] 削除済みLEXレコード消去エラー:', error);
+            }
         }
         // 2. DOM 上の選択肢入力欄・行からも一致するテキストを削除
         if (keywordSet.size > 0) {
@@ -482,6 +497,54 @@
         console.log('[STJ Branch] 削除されたエントリの名前保護を解除しました');
     }
     
+    async function purgeLbeDataForDeletedCell(worldName, identifiers) {
+        if (!worldName) return false;
+
+        const lbe = window.LorebookExpansion;
+        if (!lbe?.removeEntryData) return false;
+
+        const keys = new Set();
+
+        const addKey = (value) => {
+            const cleaned = String(value ?? '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .replace(/^プレビュー\s+/, '')
+                .trim();
+
+            if (!cleaned) return;
+
+            keys.add(cleaned);
+            cleaned
+                .split(',')
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .forEach((part) => keys.add(part));
+        };
+
+        addKey(identifiers?.uid);
+        addKey(identifiers?.comment);
+        addKey(identifiers?.keyword);
+        addKey(identifiers?.label);
+
+        for (const key of keys) {
+            try {
+                lbe.removeEntryData(worldName, key);
+            } catch (error) {
+                console.warn('[STJ Branch] LEX削除エラー:', key, error);
+            }
+        }
+
+        try {
+            if (typeof lbe.saveSettings === 'function') {
+                await Promise.resolve(lbe.saveSettings()).catch(() => {});
+            }
+        } catch (_) { /* ignore */ }
+
+        lbe.clearWorldInfoEntriesCache?.(worldName);
+        return true;
+    }
+
     async function deleteCellDirectly(cell) {
         console.log('[STJ Branch Debug] セル削除ボタンが押されました', cell);
         if (!cell) {
@@ -497,6 +560,20 @@
         }
         const identifiers = extractCellIdentifiers(cell);
         console.log('[STJ Branch Debug] 削除対象情報:', identifiers);
+
+        const worldName =
+            window.LorebookExpansion?.getChoicesWorldName?.() ||
+            window.LorebookExpansion?.getCurrentWorldName?.() ||
+            null;
+
+        // ロアブック削除より先に、名前・UID・キーワード紐付けの
+        // 選択肢データを削除する。
+        try {
+            await purgeLbeDataForDeletedCell(worldName, identifiers);
+        } catch (error) {
+            console.warn('[STJ Branch] 選択肢データ事前削除エラー:', error);
+        }
+
         if (typeof window.STJDeleteCellDirectly === 'function') {
             await window.STJDeleteCellDirectly(cell, identifiers);
         }
@@ -864,13 +941,9 @@
     async function createEmptyLorebookEntry(sourceInfo) {
         if (window.__stjCreatingNewEntry) return false;
 
-        // 表示・保存用の名前は元の文字列を保持する（NFKC変換しない）
         const branchText = String(
-            sourceInfo?.pendingText ||
-            window.__stjPendingNewEntryName ||
-            ''
+            sourceInfo?.pendingText || window.__stjPendingNewEntryName || ''
         ).trim();
-
         if (!branchText) return false;
 
         const worldName = await resolveBranchWorldName(sourceInfo);
@@ -882,9 +955,7 @@
             const entries = await fetchWorldInfoEntries(worldName);
             if (!entries || typeof entries !== 'object') return false;
 
-            // 比較用のみNFKC正規化する
             const normalizedTarget = normalizeBranchEntryName(branchText);
-
             const existingEntry = Object.values(entries).find((entry) => {
                 if (!entry || typeof entry !== 'object') return false;
                 if (normalizeBranchEntryName(entry.comment) === normalizedTarget) return true;
@@ -912,10 +983,7 @@
                 ) || null
                 : null;
 
-            const template = sourceEntry
-                ? JSON.parse(JSON.stringify(sourceEntry))
-                : {};
-
+            const template = sourceEntry ? JSON.parse(JSON.stringify(sourceEntry)) : {};
             const nextUid = Object.values(entries).reduce(
                 (max, entry) => Math.max(max, Number(entry?.uid) || 0),
                 0
@@ -934,11 +1002,9 @@
                 selectiveLogic: 0,
                 addMemo: false,
                 order: 100,
-
                 position: 4,
                 depth: 0,
                 role: 0,
-
                 disable: false,
                 excludeRecursion: false,
                 preventRecursion: false,
@@ -1195,7 +1261,6 @@
     async function saveWorldInfoEntries(worldName, entries) {
         if (!worldName || !entries || typeof entries !== 'object') return false;
 
-        // SillyTavern のロアブックJSONは { entries: {...} } 形式
         const worldData = { entries };
         const ctx = window.SillyTavern?.getContext?.();
 
