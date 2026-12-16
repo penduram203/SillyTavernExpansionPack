@@ -787,6 +787,21 @@ function getDataFor(worldName, uid, entry) {
 function findWorldEntryByUid(entries, uid) {
     if (!entries || typeof entries !== 'object') return null;
 
+    if (entries instanceof Map) {
+        const direct = entries.get(uid) ?? entries.get(String(uid));
+        if (direct && typeof direct === 'object') return direct;
+
+        for (const entry of entries.values()) {
+            if (!entry || typeof entry !== 'object') continue;
+            const entryUid = entry.uid ?? entry.id;
+            if (entryUid !== null && entryUid !== undefined &&
+                String(entryUid) === String(uid)) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
     const direct = entries[uid] ?? entries[String(uid)];
     if (direct && typeof direct === 'object') return direct;
 
@@ -890,7 +905,7 @@ async function getLiveWorldEntryForWrite(worldName, uid, forceRefresh = false) {
     }
 }
 
-async function waitForLiveWorldEntryForWrite(worldName, uid, timeoutMs = 5000) {
+async function waitForLiveWorldEntryForWrite(worldName, uid, timeoutMs = 15000) {
     const startedAt = Date.now();
 
     while (Date.now() - startedAt < timeoutMs) {
@@ -913,14 +928,9 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
         return false;
     }
 
-    // ① 実際に saveWorldInfo が書き出す「生きた」エントリを取得して更新する。
-    //    呼び出し元の entry はキャッシュ/複製の場合があり、それを更新しても
-    //    mod.worldinfo 側へ反映されず保存が空振りするため。
     const liveEntry = await waitForLiveWorldEntryForWrite(worldName, uid, 15000);
     const targetEntry = liveEntry || entry;
 
-    // 分岐追加では、呼び出し元が新しい comment / keys を持つ一時entryを渡す。
-    // 生きたentryを採用した場合でも、名前とキーだけは呼び出し元の値へ同期する。
     if (entry && targetEntry && entry !== targetEntry) {
         const incomingComment = typeof entry.comment === 'string'
             ? entry.comment.trim()
@@ -931,7 +941,9 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
 
         const incomingKeys = getEntryKeys(entry);
         if (incomingKeys.length > 0) {
-            targetEntry.key = incomingKeys.map(k => String(k).trim()).filter(Boolean);
+            targetEntry.key = incomingKeys
+                .map(k => String(k).trim())
+                .filter(Boolean);
             delete targetEntry.keys;
         }
 
@@ -941,16 +953,15 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
     }
 
     const previous = getExpansionData(targetEntry);
-    setExpansionData(targetEntry, normalized);
 
     try {
-        // ② 即時保存
+        setExpansionData(targetEntry, normalized);
+
         const saved = await saveWorldInfoNow(worldName);
         if (!saved) {
             throw new Error('ロアブックの保存APIを呼び出せませんでした');
         }
 
-        // ③ サーバーから読み戻して一致確認
         if (awaitSave) {
             const ok = await waitForWorldEntryPersist(
                 worldName,
@@ -963,33 +974,36 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
             }
         }
     } catch (e) {
-        // 失敗時はロアブック本体を元へ戻し、UIにも通知しない
         setExpansionData(targetEntry, previous);
         console.warn(LOG, 'ロアブック保存失敗のため変更を破棄:', e);
         try {
             window.dispatchEvent(new CustomEvent('lbe-lex-save-failed', {
-                detail: { worldName, uid, entry, error: String(e) }
+                detail: {
+                    worldName,
+                    uid,
+                    entry: targetEntry,
+                    error: String(e),
+                },
             }));
         } catch (_) { /* ignore */ }
         return false;
     }
 
-    // ④ 保存確認後に per-world store を更新
     const store = getWorldLexStore(worldName);
     store[charKey] = normalized;
     saveLexStore();
+
     if (typeof saveSettingsDebounced === 'function') {
         saveSettingsDebounced();
     }
+
     try {
         const ctx = getContext();
         if (ctx && typeof ctx.saveSettings === 'function') {
             ctx.saveSettings();
         }
     } catch (e) { /* ignore */ }
-    debugLog(`per-world store に保存: ${worldName}::${charKey}`);
 
-    // ⑤ 保存確認後に character.data ミラーを更新
     try {
         const ctx = getContext();
         const char = ctx?.characters?.[ctx?.characterId];
@@ -1012,23 +1026,25 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
                         char.data.extensions[MODULE_NAME]
                     );
                 }
-                debugLog(`character.data にミラー保存: ${storageKey}`);
             }
         }
     } catch (e) {
         console.warn(LOG, 'character.data へのミラー保存に失敗:', e);
     }
 
-    // ⑥ ここまで来てからJSONツリー/UIへ反映イベントを出す
     try {
         window.dispatchEvent(new CustomEvent('lbe-lex-data-updated', {
-            detail: { worldName, uid, entry: targetEntry, data: normalized }
+            detail: {
+                worldName,
+                uid,
+                entry: targetEntry,
+                data: normalized,
+            },
         }));
     } catch (e) { /* ignore */ }
 
     return true;
 }
-
 
 function getExpansionData(entry) {
     const empty = {
