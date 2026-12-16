@@ -1424,33 +1424,12 @@ async function loadWorldInfoEntries(worldName) {
             const h = parseFloat(node.style.height) || (STJ_TREE_CELL_H * scale);
             if (t + h > treeActualBottom) treeActualBottom = t + h;
         });
-        const storedTreeBottom = parseFloat(containerEl.dataset.stjTreeBottom || '0') || 0;
-
-        // ★ DOM上のセル位置が一時的に未更新でも、既に確定している
-        //   ツリー最下端（data-stj-tree-bottom）を必ず下限として使う。
-        if (storedTreeBottom > treeActualBottom) {
-            treeActualBottom = storedTreeBottom;
-        }
         if (treeActualBottom <= 0) {
-            treeActualBottom = storedTreeBottom || (120 * scale);
+            treeActualBottom = parseFloat(containerEl.dataset.stjTreeBottom || '0') || (120 * scale);
         }
-
+ 
         const gap = Math.ceil(16 * scale);
-
-        // ★ 独立セルパネル（上部プレビュー）が入る最低高さを確保する。
-        //   セルが standalone だけの場合、treeActualBottom が 40 程度になり
-        //   高さ120pxまで縮んで上部パネルがクリップされるのを防ぐ。
-        const storedBaseMinH = parseFloat(containerEl.dataset.stjBaseMinH || '0') || 0;
-        const standaloneFloor = Math.max(
-            Math.ceil(240 * scale),
-            storedBaseMinH
-        );
-
-        const neededH = Math.max(
-            Math.ceil(120 * scale),
-            standaloneFloor,
-            Math.ceil(treeActualBottom + gap)
-        );
+        const neededH = Math.max(Math.ceil(120 * scale), Math.ceil(treeActualBottom + gap));
 
         containerEl.style.setProperty('min-height', `${neededH}px`);
         containerEl.style.setProperty('height', `${neededH}px`);
@@ -1661,27 +1640,9 @@ async function loadWorldInfoEntries(worldName) {
             }
         }
  
-        const storedBottomForFinal = parseFloat(containerEl.dataset.stjTreeBottom || '0') || 0;
-        const requiredBottom = Math.max(
-            contentBottom,
-            rawTreeBottom,
-            storedBottomForFinal,
-            maxBottom
-        );
-        const minNeededH = Math.max(
-            Math.ceil(120 * scale),
-            Math.ceil(240 * scale),
-            parseFloat(containerEl.dataset.stjBaseMinH || '0') || 0,
-            Math.ceil(requiredBottom + areaPad)
-        );
-        const baseMinH = Math.max(
-            Math.ceil(100 * scale),
-            Math.ceil(requiredBottom + areaPad)
-        );
-        const baseMinW = Math.max(
-            Math.ceil(180 * scale),
-            Math.ceil(finalW - areaPad)
-        );
+        const minNeededH = Math.max(Math.ceil(120 * scale), Math.ceil(contentBottom + areaPad));
+        const baseMinH = Math.max(Math.ceil(100 * scale), Math.ceil(rawTreeBottom + areaPad));
+        const baseMinW = Math.max(Math.ceil(180 * scale), Math.ceil(finalW - areaPad));
 
         containerEl.dataset.stjBaseMinW = String(baseMinW);
         containerEl.dataset.stjBaseMinH = String(baseMinH);
@@ -2915,7 +2876,6 @@ setTimeout(forceCleanGhostDom, 2500);
         if (!entries || typeof entries !== 'object') return false;
         const list = Array.isArray(entries) ? entries : Object.values(entries);
 
-        // 最後の1件を削除した場合も空ツリーへ同期する。
         if (list.length === 0) {
             const container = document.getElementById('stj_keywords_container');
             if (container) {
@@ -3604,7 +3564,7 @@ setTimeout(forceCleanGhostDom, 2500);
     }
     
     // 2. 入力内容をロアブックエントリの「名前(comment)」と「キーワード(key/keys)」へ同期
-    function syncModalCommentToLorebookEntry(modal, cell, rawValue) {
+    async function syncModalCommentToLorebookEntry(modal, cell, rawValue) {
         const newValue = String(rawValue ?? '').trim();
         const entryHostEl = modal?.querySelector('#stj_cell_modal_entry_host');
         const entryEl =
@@ -3667,7 +3627,15 @@ setTimeout(forceCleanGhostDom, 2500);
                         (Array.isArray(prevData?.choices) && prevData.choices.length > 0) ||
                         (Array.isArray(prevData?.variables) && prevData.variables.length > 0);
                     if (hasMeaningfulData) {
-                        window.LorebookExpansion.setDataFor(worldName, uid, { comment: newValue, keys: [newValue] }, prevData);
+                        const saved = await window.LorebookExpansion.setDataFor(
+                            worldName,
+                            uid,
+                            { comment: newValue, keys: [newValue] },
+                            prevData
+                        );
+                        if (!saved) {
+                            console.warn('[STJ Editor] 名前変更のロアブック保存を確認できませんでした');
+                        }
                     }
                 } catch (_) {}
             }
@@ -5266,7 +5234,7 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     // stj_editor.js 内の applyCellModal 関数を以下のように完全に置き換える
-    function applyCellModal() {
+    async function applyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
         const cell = currentModalCell;
         
@@ -9545,16 +9513,6 @@ if (addBtn) {
 
     function saveImageMapToCharData(charName, imageMap) {
         try {
-            // ★ 削除済みキーは、どの経路から渡されても保存しない
-            const deletedKeys = _stjLoadDeletedImageKeys(charName);
-            if (imageMap && typeof imageMap === 'object' && deletedKeys.size > 0) {
-                for (const key of Object.keys(imageMap)) {
-                    if (deletedKeys.has(String(key).trim())) {
-                        delete imageMap[key];
-                    }
-                }
-            }
-
             const ctx = getSTContext();
             const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
             if (!char || char.name !== charName) {
@@ -9826,47 +9784,6 @@ if (addBtn) {
     //   - image_display_bag_state は独立した関数で処理
     //   - image_display_extension のキーも有効とみなす
     // ============================================================
-
-    // ============================================================
-    // ★ 画像キー削除の恒久記録（localStorage）
-    //   キャラカード保存が失敗しても、一度削除したキーを
-    //   再び有効キーとして扱わないための最終防衛線。
-    // ============================================================
-    const STJ_DELETED_IMG_KEYS_LS = 'stj_deleted_image_keys_v1';
-
-    function _stjLoadDeletedImageKeys(charName) {
-        try {
-            const raw = localStorage.getItem(STJ_DELETED_IMG_KEYS_LS);
-            const all = raw ? JSON.parse(raw) : {};
-            const arr = all && Array.isArray(all[charName]) ? all[charName] : [];
-            return new Set(arr.map(String));
-        } catch (e) {
-            return new Set();
-        }
-    }
-
-    function _stjSaveDeletedImageKeys(charName, keySet) {
-        try {
-            const raw = localStorage.getItem(STJ_DELETED_IMG_KEYS_LS);
-            const all = raw ? JSON.parse(raw) : {};
-            all[charName] = [...keySet];
-            localStorage.setItem(STJ_DELETED_IMG_KEYS_LS, JSON.stringify(all));
-        } catch (e) { /* ignore */ }
-    }
-
-    function _stjMarkDeletedImageKeys(charName, keys) {
-        if (!charName || !Array.isArray(keys) || keys.length === 0) return;
-        const set = _stjLoadDeletedImageKeys(charName);
-        let changed = false;
-        for (const k of keys) {
-            const trimmed = String(k || '').trim();
-            if (!trimmed || set.has(trimmed)) continue;
-            set.add(trimmed);
-            changed = true;
-        }
-        if (changed) _stjSaveDeletedImageKeys(charName, set);
-    }
-
     async function forceCleanAllDataSourcesOnLoad(charName) {
         if (!charName) return { ok: false, reason: 'no_char' };
         console.log(`[STJ Editor] 🧹 起動時/切替時 全データソースクリーニング開始: ${charName}`);
@@ -9876,9 +9793,6 @@ if (addBtn) {
         if (!char || char.name !== charName) {
             return { ok: false, reason: 'char_mismatch' };
         }
-
-        const deletedImageKeys = _stjLoadDeletedImageKeys(charName);
-
         
         const worldName = getCharacterWorldInfoName();
         let validKeywords = new Set(['default', 'thumbnail']);
@@ -9923,12 +9837,6 @@ if (addBtn) {
                 for (const [key, val] of Object.entries(ext)) {
                     if (key === 'default' || key === 'thumbnail') continue;
                     const trimmedKey = String(key).trim();
-
-                    if (deletedImageKeys.has(trimmedKey) || deletedImageKeys.has(String(key))) {
-                        delete ext[key];
-                        changed = true;
-                        continue;
-                    }
                     const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
                     const hasValidPart = parts.length > 0 
                         ? parts.some(p => validKeywords.has(p))
@@ -9936,8 +9844,6 @@ if (addBtn) {
                     
                     if (!hasValidPart) {
                         console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
-                        _stjMarkDeletedImageKeys(charName, [trimmedKey]);
-                        deletedImageKeys.add(trimmedKey);
                         delete ext[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
@@ -9968,15 +9874,8 @@ if (addBtn) {
                         continue;
                     }
                     const kw = match[1];
-                    if (deletedImageKeys.has(kw)) {
-                        delete bagState[key];
-                        changed = true;
-                        continue;
-                    }
                     if (!validKeywords.has(kw)) {
                         console.log(`[STJ Editor] 🧹 image_display_bag_state から残骸削除: "${key}"`);
-                        _stjMarkDeletedImageKeys(charName, [kw]);
-                        deletedImageKeys.add(kw);
                         delete bagState[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
