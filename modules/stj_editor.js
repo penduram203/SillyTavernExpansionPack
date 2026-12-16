@@ -2914,7 +2914,20 @@ setTimeout(forceCleanGhostDom, 2500);
         const entries = await loadWorldInfoEntries(worldName);
         if (!entries || typeof entries !== 'object') return false;
         const list = Array.isArray(entries) ? entries : Object.values(entries);
-        if (list.length === 0) return false;
+
+        // 最後の1件を削除した場合も空ツリーへ同期する。
+        if (list.length === 0) {
+            const container = document.getElementById('stj_keywords_container');
+            if (container) {
+                container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => cell.remove());
+                addKeywordRowWithData(container, 0, { keyword: '', images: [] });
+            }
+            try {
+                runLiveTest();
+                stjScheduleTreeLayout();
+            } catch (e) { /* ignore */ }
+            return true;
+        }
     
         const imageMap = getCurrentImageMapFromCharData(charName) || {};
     
