@@ -784,6 +784,24 @@ function getDataFor(worldName, uid, entry) {
     return empty;
 }
 
+function findWorldEntryByUid(entries, uid) {
+    if (!entries || typeof entries !== 'object') return null;
+
+    const direct = entries[uid] ?? entries[String(uid)];
+    if (direct && typeof direct === 'object') return direct;
+
+    for (const entry of Object.values(entries)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const entryUid = entry.uid ?? entry.id;
+        if (entryUid !== null && entryUid !== undefined &&
+            String(entryUid) === String(uid)) {
+            return entry;
+        }
+    }
+
+    return null;
+}
+
 async function waitForWorldEntryPersist(worldName, uid, expectedData, timeoutMs = 15000) {
     const startedAt = Date.now();
     const expected = JSON.stringify(normalizeLexData(expectedData));
@@ -792,7 +810,7 @@ async function waitForWorldEntryPersist(worldName, uid, expectedData, timeoutMs 
         try {
             clearWorldInfoEntriesCache(worldName);
             const entries = await loadWorldInfoEntriesByName(worldName);
-            const entry = entries?.[uid] ?? entries?.[String(uid)];
+            const entry = findWorldEntryByUid(entries, uid);
 
             if (entry) {
                 const actual = JSON.stringify(getExpansionData(entry));
@@ -865,7 +883,7 @@ async function getLiveWorldEntryForWrite(worldName, uid, forceRefresh = false) {
         }
 
         if (!entries || typeof entries !== 'object') return null;
-        return entries[uid] ?? entries[String(uid)] ?? null;
+        return findWorldEntryByUid(entries, uid);
     } catch (e) {
         debugLog('getLiveWorldEntryForWrite エラー:', e);
         return null;
