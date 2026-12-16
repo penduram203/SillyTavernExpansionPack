@@ -5320,6 +5320,23 @@ setTimeout(forceCleanGhostDom, 2500);
             }
         }
         
+        // 変更がない場合は暗転させない
+        const oldKwForCheck = String(modalOriginalKeyword || '').trim();
+        const newKwForCheck = textarea ? textarea.value.trim() : oldKwForCheck;
+        const currentImages = getCellImages(cell);
+        const imagesChanged =
+            JSON.stringify(currentImages) !== JSON.stringify(modalOriginalImages);
+
+        const shouldLock =
+            Boolean(renameInfo) ||
+            imagesChanged ||
+            _cellModalHasPendingChanges;
+
+        window.__stjShouldLockOnApply = shouldLock;
+        if (shouldLock) {
+            showStjProcessLockOverlay('エントリ情報を反映中…');
+        }
+
         // 問題なければ正式に適用してモーダルを閉じる
         window.__stjPendingCellRename = renameInfo;
         doApplyCellModal();
@@ -5487,20 +5504,25 @@ setTimeout(forceCleanGhostDom, 2500);
         } finally {
             _cellModalIsApplying = false;
 
-            // JSONツリー・選択肢・画像マッピングの連携が完了するまで待つ
-            await new Promise((resolve) => {
-                requestAnimationFrame(() => requestAnimationFrame(resolve));
-            });
+            if (window.__stjShouldLockOnApply) {
+                // JSONツリー・選択肢・画像マッピングの連携が完了するまで待つ
+                await new Promise((resolve) => {
+                    requestAnimationFrame(() => requestAnimationFrame(resolve));
+                });
 
-            if (window.__stjPendingCellRename) {
-                await waitForCellRenameIntegration(window.__stjPendingCellRename);
-                window.__stjPendingCellRename = null;
-                await waitForStjTreeDomSettled();
-            } else {
-                await waitForStjTreeDomSettled();
+                if (window.__stjPendingCellRename) {
+                    await waitForCellRenameIntegration(window.__stjPendingCellRename);
+                    window.__stjPendingCellRename = null;
+                    await waitForStjTreeDomSettled();
+                } else {
+                    await waitForStjTreeDomSettled();
+                }
+
+                hideStjProcessLockOverlay();
+                window.__stjShouldLockOnApply = false;
             }
 
-            hideStjProcessLockOverlay();
+            window.__stjPendingCellRename = null;
         }
     }
 
