@@ -732,6 +732,92 @@ function getUidAliasKey(uid) {
     return `__uid__${String(uid)}`;
 }
 
+// エントリ名変更を検出して画像マッピングを移行するためのスナップショット
+const entryNameSnapshots = new Map();
+
+function migrateImageMappingOnRename(worldName, uid, entry) {
+    if (!worldName || uid === null || uid === undefined || !entry) return;
+
+    const newName = normalizeEntryComment(
+        typeof entry.comment === 'string' ? entry.comment : ''
+    );
+    if (!newName) return;
+
+    const snapshotKey = `${worldName}::${String(uid)}`;
+    const oldName = entryNameSnapshots.get(snapshotKey) || '';
+
+    if (!oldName) {
+        entryNameSnapshots.set(snapshotKey, newName);
+        return;
+    }
+
+    if (oldName === newName) return;
+
+    entryNameSnapshots.set(snapshotKey, newName);
+
+    try {
+        const ctx = getContext();
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (!char?.data?.extensions) return;
+
+        const ext = char.data.extensions;
+        const imageMap = ext.image_display_extension;
+        const bagState = ext.image_display_bag_state;
+        let imageChanged = false;
+        let bagChanged = false;
+
+        if (imageMap && typeof imageMap === 'object' && !imageMap[newName]) {
+            if (Object.prototype.hasOwnProperty.call(imageMap, oldName)) {
+                imageMap[newName] = imageMap[oldName];
+                delete imageMap[oldName];
+                imageChanged = true;
+            }
+        }
+
+        if (bagState && typeof bagState === 'object') {
+            for (const prefix of ['kw::', 'ek::']) {
+                const oldKey = `${prefix}${oldName}`;
+                const newKey = `${prefix}${newName}`;
+                if (
+                    Object.prototype.hasOwnProperty.call(bagState, oldKey) &&
+                    !Object.prototype.hasOwnProperty.call(bagState, newKey)
+                ) {
+                    bagState[newKey] = bagState[oldKey];
+                    delete bagState[oldKey];
+                    bagChanged = true;
+                }
+            }
+        }
+
+        if (imageChanged) {
+            window.CharStore?.saveCharacterExtension?.(
+                'image_display_extension',
+                imageMap,
+                true
+            );
+            window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                detail: { charName: char?.name, imageMap },
+            }));
+        }
+
+        if (bagChanged) {
+            window.CharStore?.saveCharacterExtension?.(
+                'image_display_bag_state',
+                bagState,
+                true
+            );
+        }
+
+        if (imageChanged || bagChanged) {
+            console.log(
+                `${LOG} 画像マッピングを名前変更に追従: "${oldName}" -> "${newName}" (uid=${uid})`
+            );
+        }
+    } catch (e) {
+        console.warn(LOG, '画像マッピング移行エラー:', e);
+    }
+}
+
 function getDataFor(worldName, uid, entry) {
     const empty = {
         img_prompt: '',
@@ -747,6 +833,8 @@ function getDataFor(worldName, uid, entry) {
         return empty;
     }
 
+    migrateImageMappingOnRename(worldName, uid, entry);
+
     const charKey = getCharKey(entry, uid);
     if (!charKey) {
         return empty;
@@ -755,15 +843,12 @@ function getDataFor(worldName, uid, entry) {
     const store = getWorldLexStore(worldName);
     const uidAliasKey = getUidAliasKey(uid);
 
-    // UID固定キーを最優先で参照する。
-    // これによりエントリ名を変更しても選択肢データが失われない。
     if (uidAliasKey && store[uidAliasKey] && typeof store[uidAliasKey] === 'object') {
         return normalizeLexData(store[uidAliasKey]);
     }
 
     const rec = store[charKey];
     if (rec && typeof rec === 'object') {
-        // 旧形式（名前キー）からUID固定キーへ移行
         if (uidAliasKey) {
             store[uidAliasKey] = normalizeLexData(rec);
             saveLexStore();
@@ -805,6 +890,8 @@ function getDataFor(worldName, uid, entry) {
 function setDataFor(worldName, uid, entry, data) {
     if (!worldName || uid === null || uid === undefined) return;
 
+    migrateImageMappingOnRename(worldName, uid, entry);
+
     const normalized = normalizeLexData(data);
     const charKey = getCharKey(entry, uid);
     if (!charKey) {
@@ -816,7 +903,6 @@ function setDataFor(worldName, uid, entry, data) {
     const store = getWorldLexStore(worldName);
     store[charKey] = normalized;
 
-    // 名前変更に影響されないUID固定キーにも保存
     const uidAliasKey = getUidAliasKey(uid);
     if (uidAliasKey) {
         store[uidAliasKey] = normalized;
