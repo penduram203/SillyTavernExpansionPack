@@ -5247,6 +5247,9 @@ setTimeout(forceCleanGhostDom, 2500);
     function applyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
         const cell = currentModalCell;
+
+        showStjProcessLockOverlay('エントリ情報を反映中…');
+
         
         // ★ 決定時にテキストエリアの値をロアブックエントリに同期・保存させる
         const textarea = currentCellModal.querySelector('#stj_cell_modal_comment_wrap textarea[name="comment"]');
@@ -5352,6 +5355,7 @@ setTimeout(forceCleanGhostDom, 2500);
             
         } finally {
             _cellModalIsApplying = false;
+            hideStjProcessLockOverlay();
         }
     }
 
