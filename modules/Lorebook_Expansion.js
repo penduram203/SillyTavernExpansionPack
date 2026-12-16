@@ -898,8 +898,29 @@ async function setDataFor(worldName, uid, entry, data, options = {}) {
     // ① 実際に saveWorldInfo が書き出す「生きた」エントリを取得して更新する。
     //    呼び出し元の entry はキャッシュ/複製の場合があり、それを更新しても
     //    mod.worldinfo 側へ反映されず保存が空振りするため。
-    const liveEntry = await waitForLiveWorldEntryForWrite(worldName, uid, 5000);
+    const liveEntry = await waitForLiveWorldEntryForWrite(worldName, uid, 15000);
     const targetEntry = liveEntry || entry;
+
+    // 分岐追加では、呼び出し元が新しい comment / keys を持つ一時entryを渡す。
+    // 生きたentryを採用した場合でも、名前とキーだけは呼び出し元の値へ同期する。
+    if (entry && targetEntry && entry !== targetEntry) {
+        const incomingComment = typeof entry.comment === 'string'
+            ? entry.comment.trim()
+            : '';
+        if (incomingComment) {
+            targetEntry.comment = incomingComment;
+        }
+
+        const incomingKeys = getEntryKeys(entry);
+        if (incomingKeys.length > 0) {
+            targetEntry.key = incomingKeys.map(k => String(k).trim()).filter(Boolean);
+            delete targetEntry.keys;
+        }
+
+        if (targetEntry.uid === null || targetEntry.uid === undefined) {
+            targetEntry.uid = uid;
+        }
+    }
 
     const previous = getExpansionData(targetEntry);
     setExpansionData(targetEntry, normalized);
