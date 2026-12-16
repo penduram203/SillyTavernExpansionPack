@@ -5390,6 +5390,55 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
+        async function waitForStjTreeDomSettled() {
+        const root =
+            document.getElementById('stj_keywords_container') ||
+            document.querySelector('#stj_export_modal .stj-tree-mode') ||
+            document.getElementById('stj_export_modal');
+
+        // JSON側の遅延再描画が始まるのを待つ
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+
+        if (!root) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            return;
+        }
+
+        await new Promise((resolve) => {
+            let quietTimer = null;
+            let finished = false;
+            const deadline = Date.now() + 10000;
+
+            const finish = () => {
+                if (finished) return;
+                finished = true;
+                observer.disconnect();
+                if (quietTimer) clearTimeout(quietTimer);
+                resolve();
+            };
+
+            const resetQuietTimer = () => {
+                if (quietTimer) clearTimeout(quietTimer);
+                quietTimer = setTimeout(finish, 1200);
+            };
+
+            const observer = new MutationObserver(() => {
+                resetQuietTimer();
+                if (Date.now() > deadline) finish();
+            });
+
+            observer.observe(root, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                characterData: true,
+            });
+
+            resetQuietTimer();
+            setTimeout(finish, 10000);
+        });
+    }
+
     async function doApplyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
         _cellModalIsApplying = true;
@@ -5446,8 +5495,9 @@ setTimeout(forceCleanGhostDom, 2500);
             if (window.__stjPendingCellRename) {
                 await waitForCellRenameIntegration(window.__stjPendingCellRename);
                 window.__stjPendingCellRename = null;
+                await waitForStjTreeDomSettled();
             } else {
-                await new Promise((resolve) => setTimeout(resolve, 500));
+                await waitForStjTreeDomSettled();
             }
 
             hideStjProcessLockOverlay();
