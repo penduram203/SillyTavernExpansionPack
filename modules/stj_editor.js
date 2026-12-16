@@ -5251,6 +5251,12 @@ setTimeout(forceCleanGhostDom, 2500);
                             window.__stjRecentImageRenames =
                                 window.__stjRecentImageRenames || new Map();
                             window.__stjRecentImageRenames.set(String(newKw), Date.now());
+
+                            // 過去に削除済みの名前へ改名した場合も復活させる
+                            window.ImageDisplayTombstones?.unmarkDeleted?.(
+                                char?.name, [oldKw, newKw]
+                            );
+
                             window.CharStore?.saveCharacterExtension?.(
                                 'image_display_extension', ext, { immediate: true }
                             );
@@ -11224,6 +11230,11 @@ function _stjCleanupDeletedRecords() {
                         for (const key of newKeys) {
                             window.__stjRecentImageRenames.set(String(key), Date.now());
                         }
+
+                        // 過去に削除済みのキーでも明示的な再作成・改名なら復活させる
+                        window.ImageDisplayTombstones?.unmarkDeleted?.(
+                            char?.name, [...oldKeys, ...newKeys]
+                        );
                         window.CharStore?.saveCharacterExtension?.(
                             'image_display_extension', ext, { immediate: true }
                         );
