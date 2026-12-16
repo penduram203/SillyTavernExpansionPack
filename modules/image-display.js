@@ -2492,15 +2492,10 @@ async function showImageByEntryKey(entryKey, options = {}) {
                                     'image_display_extension', legacy, { immediate: true }
                                 );
                             } catch (migErr) { console.warn('[ImageDisplay] 移行エラー:', migErr); }
-                        } else {
-                            window.CharStore?.saveCharacterExtension?.(
-                                'image_display_extension', {}, { immediate: true }
-                            );
                         }
-                    } else if (resp.status === 404) {
-                        window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', {}, { immediate: true }
-                        );
+                        // レガシー _ext.json が無い場合でも空データを保存しない。
+                        // 起動直後の非同期読み込み中に空 {} が既存の
+                        // image_display_extension を上書きするのを防ぐ。
                     }
                 } catch (e) { /* ignore */ }
             }
