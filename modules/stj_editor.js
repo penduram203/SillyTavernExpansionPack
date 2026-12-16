@@ -2909,11 +2909,8 @@ setTimeout(forceCleanGhostDom, 2500);
             if (!hasValidPart) {
                 const renamedAt =
                     window.__stjRecentImageRenames?.get(String(key)) || 0;
-
                 if (renamedAt && Date.now() - renamedAt < 60000) {
-                    console.log(
-                        `[STJ Editor] 改名直後のため残骸削除をスキップ: "${key}"`
-                    );
+                    console.log(`[STJ Editor] 改名直後のため残骸削除をスキップ: "${key}"`);
                     continue;
                 }
 
@@ -3558,6 +3555,29 @@ setTimeout(forceCleanGhostDom, 2500);
             );
         }
     
+        if (textarea && textarea.dataset.stjEnterApplyBound !== '1') {
+            textarea.dataset.stjEnterApplyBound = '1';
+            textarea.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                if (e.isComposing || e.keyCode === 229) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+                applyCellModal();
+            });
+        }
+
+        if (textarea && textarea.dataset.stjEnterApplyBound !== '1') {
+            textarea.dataset.stjEnterApplyBound = '1';
+            textarea.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' || e.shiftKey) return;
+                if (e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                e.stopPropagation();
+                applyCellModal();
+            });
+        }
+
         return textarea;
     }
     
@@ -5238,32 +5258,28 @@ setTimeout(forceCleanGhostDom, 2500);
             const newKw = textarea ? textarea.value.trim() : '';
             const oldKw = String(modalOriginalKeyword || '').trim();
 
-            // JSONツリーのセル名変更時も画像マッピングを新名へ移行
             if (oldKw && newKw && oldKw !== newKw) {
                 try {
                     const ctx = window.SillyTavern?.getContext?.();
                     const char = ctx?.characters?.[ctx?.characterId] || ctx?.character;
                     const ext = char?.data?.extensions?.image_display_extension;
-                    if (ext && typeof ext === 'object' && !ext[newKw]) {
-                        if (Object.prototype.hasOwnProperty.call(ext, oldKw)) {
-                            ext[newKw] = ext[oldKw];
-                            delete ext[oldKw];
-                            window.__stjRecentImageRenames =
-                                window.__stjRecentImageRenames || new Map();
-                            window.__stjRecentImageRenames.set(String(newKw), Date.now());
 
-                            // 過去に削除済みの名前へ改名した場合も復活させる
-                            window.ImageDisplayTombstones?.unmarkDeleted?.(
-                                char?.name, [oldKw, newKw]
-                            );
+                    if (ext && typeof ext === 'object' && !ext[newKw] &&
+                        Object.prototype.hasOwnProperty.call(ext, oldKw)) {
+                        ext[newKw] = ext[oldKw];
+                        delete ext[oldKw];
 
-                            window.CharStore?.saveCharacterExtension?.(
-                                'image_display_extension', ext, { immediate: true }
-                            );
-                            window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
-                                detail: { charName: char?.name, imageMap: ext }
-                            }));
-                        }
+                        window.__stjRecentImageRenames =
+                            window.__stjRecentImageRenames || new Map();
+                        window.__stjRecentImageRenames.set(String(newKw), Date.now());
+                        window.ImageDisplayTombstones?.unmarkDeleted?.(char?.name, [oldKw, newKw]);
+
+                        window.CharStore?.saveCharacterExtension?.(
+                            'image_display_extension', ext, { immediate: true }
+                        );
+                        window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                            detail: { charName: char?.name, imageMap: ext }
+                        }));
                     }
                 } catch (e) {
                     console.warn('[STJ Editor] セル名変更の画像移行エラー:', e);
@@ -9831,8 +9847,7 @@ if (addBtn) {
                         if (!entry) continue;
                         const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
                         if (comment) validKeywords.add(comment);
-                        const keys = getEntryKeys(entry);
-                        for (const k of keys) {
+                        for (const k of getEntryKeys(entry)) {
                             const trimmed = String(k || '').trim();
                             if (trimmed) validKeywords.add(trimmed);
                         }
@@ -9843,13 +9858,8 @@ if (addBtn) {
             }
         }
 
-        // ロアブックentriesが取得できない起動直後はクリーニングしない。
-        // 空の validKeywords で全画像マッピングを削除するのを防ぐ。
         if (!entriesLoaded) {
-            console.warn(
-                '[STJ Editor] ロアブックエントリ未取得のため画像マッピングクリーニングをスキップ:',
-                worldName || '(no world)'
-            );
+            console.warn('[STJ Editor] ロアブックエントリ未取得のため画像マッピングクリーニングをスキップ:', worldName || '(no world)');
             return { ok: false, reason: 'entries_unavailable' };
         }
 
@@ -9870,29 +9880,22 @@ if (addBtn) {
             const ext = char.data?.extensions?.image_display_extension;
             if (ext && typeof ext === 'object') {
                 let changed = false;
-                const removedKeys = [];
                 for (const [key, val] of Object.entries(ext)) {
                     if (key === 'default' || key === 'thumbnail') continue;
                     const trimmedKey = String(key).trim();
                     const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
-                    const hasValidPart = parts.length > 0
+                    const hasValidPart = parts.length > 0 
                         ? parts.some(p => validKeywords.has(p))
                         : validKeywords.has(trimmedKey);
-
+                    
                     if (!hasValidPart) {
                         console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
-                        delete ext[key];
-                        removedKeys.push(String(key));
+                        delete ext[key]; // ★ null ではなく delete を使用
                         changed = true;
                     }
                 }
                 if (changed) {
-                    // 削除済みキーをトゥームストーンとして記録し、
-                    // _backup や再マージによる復活を防ぐ
-                    try {
-                        window.ImageDisplayTombstones?.markDeleted?.(charName, removedKeys);
-                    } catch (e) { /* ignore */ }
-
+                    // ★ クリーンなオブジェクトを渡す
                     if (window.CharStore?.saveCharacterExtension) {
                         await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
                     }
@@ -9901,7 +9904,7 @@ if (addBtn) {
         } catch (e) {
             console.warn('[STJ Editor] image_display_extension クリーニングエラー:', e);
         }
-
+        
         // 2. image_display_bag_state のクリーニング
         try {
             const bagState = char.data?.extensions?.image_display_bag_state;
@@ -11157,39 +11160,23 @@ function _stjCleanupDeletedRecords() {
     );    
     
 
-    // ============================================================
-    // エントリ改名時の画像マッピング追従
-    //   ロアブックUIのcomment変更を検出し、旧名/旧キーの
-    //   image_display_extension を新名/新キーへ移行する。
-    // ============================================================
     (function installImageMappingRenameGuard() {
         if (window.__stjImageRenameGuardInstalled) return;
         window.__stjImageRenameGuardInstalled = true;
 
-        const splitKeys = (v) => String(v || '')
-            .split(',')
-            .map((x) => x.trim())
-            .filter(Boolean);
+        const splitKeys = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
         document.addEventListener('focusin', (e) => {
-            const input = e.target?.closest?.(
-                'textarea[name="comment"], input[name="comment"]'
-            );
+            const input = e.target?.closest?.('textarea[name="comment"], input[name="comment"]');
             if (!input) return;
-
             const entryEl = input.closest('.world_entry');
-            const keyInput = entryEl?.querySelector?.(
-                'textarea[name="key"], input[name="key"]'
-            );
-
+            const keyInput = entryEl?.querySelector?.('textarea[name="key"], input[name="key"]');
             input.dataset.stjOldComment = input.value;
             input.dataset.stjOldKeys = keyInput?.value || '';
         }, true);
 
         document.addEventListener('change', (e) => {
-            const input = e.target?.closest?.(
-                'textarea[name="comment"], input[name="comment"]'
-            );
+            const input = e.target?.closest?.('textarea[name="comment"], input[name="comment"]');
             if (!input) return;
 
             const oldComment = String(input.dataset.stjOldComment || '').trim();
@@ -11200,10 +11187,7 @@ function _stjCleanupDeletedRecords() {
             }
 
             const entryEl = input.closest('.world_entry');
-            const keyInput = entryEl?.querySelector?.(
-                'textarea[name="key"], input[name="key"]'
-            );
-
+            const keyInput = entryEl?.querySelector?.('textarea[name="key"], input[name="key"]');
             const oldKeys = [oldComment, ...splitKeys(input.dataset.stjOldKeys)];
             const newKeys = [newComment, ...splitKeys(keyInput?.value)];
 
@@ -11230,8 +11214,6 @@ function _stjCleanupDeletedRecords() {
                         for (const key of newKeys) {
                             window.__stjRecentImageRenames.set(String(key), Date.now());
                         }
-
-                        // 過去に削除済みのキーでも明示的な再作成・改名なら復活させる
                         window.ImageDisplayTombstones?.unmarkDeleted?.(
                             char?.name, [...oldKeys, ...newKeys]
                         );
@@ -11239,9 +11221,8 @@ function _stjCleanupDeletedRecords() {
                             'image_display_extension', ext, { immediate: true }
                         );
                         window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
-                            detail: { charName: char.name, imageMap: ext }
+                            detail: { charName: char?.name, imageMap: ext }
                         }));
-                        try { window.saveCharacterDebounced?.(); } catch (_) {}
                     }
                 }
             } catch (err) {
