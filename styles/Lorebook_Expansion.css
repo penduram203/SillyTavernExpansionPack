@@ -184,7 +184,7 @@
 
 .lbe-variable-value {
     flex: 2 1 0;
-    max-width: 7vw;
+    max-width: 7vw !important;
     width: 7vw;
     box-sizing: border-box;
     font-family: monospace;
