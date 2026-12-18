@@ -168,22 +168,32 @@
     })();
     
     // ============================================================
-    // ★ ランダム分岐機能 (Random Branch)
+    // ★ ランダム分岐機能 (Random Branch) - 修正版
     // ============================================================
     const RB_VAR_FLAG = 'ランダム分岐';
     const RB_VAR_TEXT = 'ランダム分岐選択肢';
     const RB_PROCESSED_ATTR = 'data-rb-processed';
     
-    // エントリの変数を取得するヘルパ
-    function _rbGetVariable(entry, varName) {
+    // ★ 修正: LorebookExpansion.getDataFor() を使用して変数を取得
+    async function _rbGetVariable(entry, varName) {
         if (!entry) return null;
-        const vars = entry?.extensions?.lorebook_expansion?.variables;
-        if (!Array.isArray(vars)) return null;
-        const v = vars.find(x => x.name === varName);
-        return v ? v.value : null;
+        try {
+            const worldName = window.LorebookExpansion?.getChoicesWorldName?.() || window.LorebookExpansion?.getCurrentWorldName?.();
+            if (!worldName) return null;
+            
+            // getDataFor() を通じて変数データを取得
+            const data = window.LorebookExpansion?.getDataFor?.(worldName, entry.uid, entry);
+            if (!data || !Array.isArray(data.variables)) return null;
+            
+            const v = data.variables.find(x => x.name === varName);
+            return v ? v.value : null;
+        } catch (e) {
+            console.warn('[ChoiceClick] Random Branch getVariable error:', e);
+            return null;
+        }
     }
     
-    // 選択肢ブロック(blockEl)に対して分岐ロジックを適用
+    // ★ 修正: 非同期関数として正しく await を使用
     async function _rbProcessBlock(blockEl) {
         if (blockEl.getAttribute(RB_PROCESSED_ATTR)) return;
         blockEl.setAttribute(RB_PROCESSED_ATTR, '1');
@@ -219,22 +229,21 @@
             const entry = window.LorebookExpansion?.findEntryForUserText?.(Object.values(entries), userText);
             if (!entry) return;
     
-            // 4. 変数チェック
-            const flag = _rbGetVariable(entry, RB_VAR_FLAG);
-            const text = _rbGetVariable(entry, RB_VAR_TEXT);
+            // 4. 変数チェック (★ await を追加)
+            const flag = await _rbGetVariable(entry, RB_VAR_FLAG);
+            const text = await _rbGetVariable(entry, RB_VAR_TEXT);
     
             // 「ランダム分岐」== 1 かつ 「ランダム分岐選択肢」が設定されている場合
             if (String(flag).trim() !== '1' || !text || !String(text).trim()) return;
     
             // 5. DOM書き換え
-            // 元の選択肢を収集して隠す
             const items = Array.from(blockEl.querySelectorAll('.lbe-choice-item'));
             const originalValues = [];
             
             items.forEach(it => {
-                const v = getSendValue(it); // 既存関数: 送信値（番号 or テキスト）を取得
+                const v = getSendValue(it);
                 if (v) originalValues.push(v);
-                it.style.display = 'none'; // 隠蔽
+                it.style.display = 'none';
                 it.classList.add('rb-hidden');
             });
     
