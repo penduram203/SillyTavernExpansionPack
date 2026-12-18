@@ -1492,14 +1492,13 @@ import('./sound_effects.js').catch(err => {
         container.classList.toggle('variable-battle-commands-waiting', shouldBeWaiting);
     }
 
-    // ============================================================
-    // レンダリング
-    // ============================================================
-    // variable_manager.js 内の renderPanel 関数を以下で完全に置き換え
     function renderPanel(panel, result) {
-        if (!panel) return;
+        if (!panel) {
+            console.warn('[VarManager] renderPanel: panel が null です');
+            return;
+        }
     
-        // ★ パネルを絶対配置コンテナとして再設定（CSS上書き対策）
+        // ★ パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
         panel.style.width = '100vw';
@@ -1507,23 +1506,60 @@ import('./sound_effects.js').catch(err => {
         panel.style.pointerEvents = 'none';
         panel.style.overflow = 'hidden';
         panel.style.zIndex = '10000';
+        panel.style.display = '';  // ★ 明示的に表示状態にする
+    
+        console.log('[VarManager] 📊 renderPanel 開始', {
+            resultOk: result?.ok,
+            variablesCount: Array.isArray(result?.variables) ? result.variables.length : 0,
+            battleActive: _battleActive,
+        });
     
         const variables = (result.ok && Array.isArray(result.variables)) ? result.variables : [];
     
+        // ★ デバッグ: 各変数の詳細を出力
+        if (variables.length > 0) {
+            console.log('[VarManager] 🔍 変数リスト:');
+            variables.forEach((v, idx) => {
+                console.log(`  [${idx}]`, {
+                    name: v.name,
+                    type: v.type,
+                    value: v.value,
+                    displayType: v.displayType,
+                    displayCoordX: v.displayCoordX,
+                    displayCoordY: v.displayCoordY,
+                    displayFont: v.displayFont,
+                    displayName: v.displayName,
+                });
+            });
+        } else {
+            console.warn('[VarManager] ⚠️ 変数が空です');
+        }
+    
         // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
-            vars: variables,
+            vars: variables.map(v => ({
+                name: v.name,
+                value: v.value,
+                displayType: v.displayType,
+            })),
             battleActive: _battleActive,
             cachedEnemyName: _cachedEnemyName,
         });
-        if (signature === _lastRenderKey) return;
+        if (signature === _lastRenderKey) {
+            console.log('[VarManager] ⏭️ シグネチャ変更なし → 再描画スキップ');
+            return;
+        }
         _lastRenderKey = signature;
     
         panel.innerHTML = '';
+        let renderedCount = 0;
     
         // ── 各変数を走査して displayType に応じて描画 ──
         for (const v of variables) {
-            if (!v || !v.name) continue;
+            if (!v || !v.name) {
+                console.warn('[VarManager] ⚠️ 変数名が空:', v);
+                continue;
+            }
     
             // ── displayType の決定（後方互換フォールバック付き） ──
             let dt = typeof v.displayType === 'string' ? v.displayType.trim() : '';
@@ -1531,16 +1567,26 @@ import('./sound_effects.js').catch(err => {
                 // 旧データ（displayType未設定）互換
                 if (v.name === '場所') {
                     dt = 'display';
+                    console.log(`[VarManager] 🔄 "${v.name}" → display (後方互換)`);
                 } else if (v.name === '敵キャラの現在HP' && _battleActive) {
                     dt = 'bar';
+                    console.log(`[VarManager] 🔄 "${v.name}" → bar (後方互換)`);
                 } else if (v.name === '敵キャラの名前' && _battleActive) {
                     dt = 'display';
+                    console.log(`[VarManager] 🔄 "${v.name}" → display (後方互換)`);
                 } else {
                     dt = 'none';
+                    console.log(`[VarManager] ⚠️ "${v.name}" → none (表示なし)`);
+                    continue;
                 }
             }
     
-            if (dt === 'none') continue;
+            if (dt === 'none') {
+                console.log(`[VarManager] ⏭️ "${v.name}" (displayType=none) → スキップ`);
+                continue;
+            }
+    
+            console.log(`[VarManager] 🎨 "${v.name}" を描画 (displayType=${dt})`);
     
             // ── 座標・フォントサイズの取得 ──
             const coordX = parseFloat(v.displayCoordX) || 0;
@@ -1548,12 +1594,14 @@ import('./sound_effects.js').catch(err => {
             const fontSize = parseInt(v.displayFont, 10);
             const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
     
+            console.log(`[VarManager] 📍 座標: (${coordX}, ${coordY}), フォント: ${validFont}px`);
+    
             // ============================================================
             // ★ displayType === 'display' : テキスト表示
             // ============================================================
             if (dt === 'display') {
                 let displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
-                // 敵キャラの名前はキャッシュ値を優先（バトル中のAI更新に追従）
+                // 敵キャラの名前はキャッシュ値を優先
                 if (v.name === '敵キャラの名前' && _cachedEnemyName) {
                     displayValue = _cachedEnemyName;
                 }
@@ -1570,10 +1618,16 @@ import('./sound_effects.js').catch(err => {
                     padding: 0;
                     white-space: nowrap;
                     pointer-events: auto;
+                    color: #fff;
+                    background: rgba(0,0,0,0.5);
+                    padding: 4px 8px;
+                    border-radius: 4px;
                 `;
                 panel.appendChild(el);
+                renderedCount++;
+                console.log(`[VarManager] ✅ "${v.name}" テキスト表示完了: "${displayValue}"`);
     
-                // ── 名前表示（name チェックボックス ON の場合） ──
+                // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
@@ -1589,48 +1643,60 @@ import('./sound_effects.js').catch(err => {
                         padding: 0;
                         white-space: nowrap;
                         pointer-events: auto;
+                        color: #ffd700;
+                        font-weight: bold;
                     `;
                     panel.appendChild(nameEl);
+                    console.log(`[VarManager] ✅ "${v.name}" の名前表示を追加`);
                 }
             }
             // ============================================================
-            // ★ displayType === 'bar' : バー表示（user_status.js 参考）
+            // ★ displayType === 'bar' : バー表示
             // ============================================================
             else if (dt === 'bar') {
                 const curVal = parseFloat(v.value) || 0;
-                // displayLength を最大値（100%となる値）として扱う
                 const maxVal = parseFloat(v.displayLength) || 100;
                 const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
     
-                // バー本体
+                console.log(`[VarManager] 📊 バー描画: 現在値=${curVal}, 最大値=${maxVal}, 比率=${ratio}`);
+    
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
+                    width: 200px;
+                    height: 20px;
+                    background: rgba(0,0,0,0.5);
+                    border: 2px solid #fff;
+                    border-radius: 4px;
                     pointer-events: auto;
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
                 bar.style.width = `${ratio * 100}%`;
+                bar.style.height = '100%';
+                bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
     
-                // 数値テキスト（バーの直下に表示）
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = String(Math.round(curVal));
                 valText.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
-                    top: ${coordY + 20}px;
+                    top: ${coordY + 24}px;
                     font-size: ${validFont}px;
+                    color: #fff;
                     pointer-events: auto;
                 `;
                 panel.appendChild(valText);
+                renderedCount++;
+                console.log(`[VarManager] ✅ "${v.name}" バー表示完了`);
     
-                // ── 名前表示（name チェックボックス ON の場合） ──
+                // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
@@ -1646,11 +1712,16 @@ import('./sound_effects.js').catch(err => {
                         padding: 0;
                         white-space: nowrap;
                         pointer-events: auto;
+                        color: #ffd700;
+                        font-weight: bold;
                     `;
                     panel.appendChild(nameEl);
+                    console.log(`[VarManager] ✅ "${v.name}" の名前表示を追加`);
                 }
             }
         }
+    
+        console.log(`[VarManager] 🎯 renderPanel 完了: ${renderedCount} 個の要素を描画`);
     }
 
     async function render() {
