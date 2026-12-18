@@ -1,24 +1,4 @@
 // Lorebook_Expansion.js
-//
-// ロアブックの各エントリに Img_prompt / Negative_prompt / variables / choices を
-// 追加する拡張。
-//   - Img_prompt      : 画像生成プロンプト (gic_lorebook.js が読み取る)
-//   - Negative_prompt : ネガティブプロンプト (gic_lorebook.js が読み取る)
-//   - variables       : 変数管理 (variable_manager.js が読み取る)
-//   - choices         : 応答末尾に自動表示される選択肢群 (統合テキスト)
-//
-// ★ データ保存先 (Phase 5 改修):
-//   一次: extension_settings.lorebook_expansion.data[worldName][charKey]
-//         charKey = entry.comment || entry.keys[0] || String(uid)
-//         LEX データは本来ロアブックエントリのプロパティであり、
-//         キャラクターには依存しない。per-world ストアで一元管理する。
-//         これにより、キャラとロアブックが一致しない場合も正しく反映される。
-//
-//   移行元: character.data.extensions.lorebook_expansion
-//          Phase 2〜4 で保存された旧データを起動時に per-world ストアへ移行する。
-//          ・新形式キー (worldName\x1fcharKey): 該当 world へ
-//          ・旧形式キー (charKey のみ): キャラ本来のロアブックへ
-//
 import './i18n.js';
 
 function _t(k, fb, p) {
@@ -230,25 +210,31 @@ function normalizeLexData(raw) {
                   .map(c => normalizeChoiceItem(c))
                   .filter(Boolean)
             : [],
-         variables: Array.isArray(raw.variables)
-             ? raw.variables
-                   .filter(v => v && typeof v === 'object')
-                   .map(v => ({
-                       type: v.type === 'number' ? 'number' : 'string',
-                       name: typeof v.name === 'string' ? v.name : '',
-                       value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
-                       // ★ 既存: 表示制御用プロパティ
-                       displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
-                       displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
-                       displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
-                       displayCoordY: (typeof v.displayCoordY === 'string' || typeof v.displayCoordY === 'number') ? String(v.displayCoordY) : '',
-                       // ★ 追加: font / name / nameCoord プロパティ
-                       displayFont: (typeof v.displayFont === 'string' || typeof v.displayFont === 'number') ? String(v.displayFont) : '14',
-                       displayName: v.displayName === true,
-                       nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
-                       nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
-                   }))
-             : [],
+        variables: Array.isArray(raw.variables)
+            ? raw.variables
+                  .filter(v => v && typeof v === 'object')
+                  .map(v => {
+                      const normalized = {
+                          type: v.type === 'number' ? 'number' : 'string',
+                          name: typeof v.name === 'string' ? v.name : '',
+                          value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
+                          // ★ 表示制御用プロパティ
+                          displayType: ['none', 'display', 'bar'].includes(v.displayT…eCoordY) : '',
+                      };
+                      
+                      // ★ デバッグログ
+                      if (normalized.name) {
+                          console.log('[LBE] 📝 変数を正規化:', {
+                              name: normalized.name,
+                              displayType: normalized.displayType,
+                              displayCoordX: normalized.displayCoordX,
+                              displayCoordY: normalized.displayCoordY,
+                          });
+                      }
+                      
+                      return normalized;
+                  })
+            : [],
     };
 }
 
