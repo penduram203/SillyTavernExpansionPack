@@ -237,11 +237,16 @@ function normalizeLexData(raw) {
                        type: v.type === 'number' ? 'number' : 'string',
                        name: typeof v.name === 'string' ? v.name : '',
                        value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
-                       // ★ 追加: 表示制御用プロパティ
+                       // ★ 既存: 表示制御用プロパティ
                        displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
                        displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
                        displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
                        displayCoordY: (typeof v.displayCoordY === 'string' || typeof v.displayCoordY === 'number') ? String(v.displayCoordY) : '',
+                       // ★ 追加: font / name / nameCoord プロパティ
+                       displayFont: (typeof v.displayFont === 'string' || typeof v.displayFont === 'number') ? String(v.displayFont) : '14',
+                       displayName: v.displayName === true,
+                       nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
+                       nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
                    }))
              : [],
     };
@@ -1981,22 +1986,39 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             Array.from(typeSelect.options).forEach(opt => {
                 opt.selected = (opt.value === typeSelect.value);
             });
-
-            // 1. type (ドロップダウン: none / display / bar)
+    
+            // ── 1. type (ドロップダウン: none / display / [bar]) ──
+            //    文字列変数の場合は bar を除外
             const dispTypeSelect = document.createElement('select');
             dispTypeSelect.className = 'lbe-variable-disp-type text_pole';
             dispTypeSelect.title = _t('lbe.var.disp_type_title', '表示タイプ');
             dispTypeSelect.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:auto;min-width:60px;';
-            ['none', 'display', 'bar'].forEach(optVal => {
-                const opt = document.createElement('option');
-                opt.value = optVal;
-                opt.textContent = optVal;
-                dispTypeSelect.appendChild(opt);
-            });
-            dispTypeSelect.value = v.displayType || 'none';
+    
+            const getDispTypeOptions = () => {
+                const opts = ['none', 'display'];
+                if (v.type !== 'string') opts.push('bar');
+                return opts;
+            };
+    
+            const rebuildDispTypeOptions = () => {
+                const opts = getDispTypeOptions();
+                dispTypeSelect.innerHTML = '';
+                opts.forEach(optVal => {
+                    const opt = document.createElement('option');
+                    opt.value = optVal;
+                    opt.textContent = optVal;
+                    dispTypeSelect.appendChild(opt);
+                });
+                // 現在の値が選択肢にない場合は 'none' にフォールバック
+                if (!opts.includes(v.displayType)) {
+                    v.displayType = 'none';
+                }
+                dispTypeSelect.value = v.displayType || 'none';
+            };
+            rebuildDispTypeOptions();
             row.appendChild(dispTypeSelect);
     
-            // 2. length (数値入力欄: barの時のみ有効)
+            // ── 2. length (数値入力欄: barの時のみ有効) ──
             const dispLengthInput = document.createElement('input');
             dispLengthInput.type = 'text';
             dispLengthInput.className = 'lbe-variable-disp-length text_pole';
@@ -2004,9 +2026,13 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispLengthInput.title = _t('lbe.var.disp_length_title', 'バーの長さなど');
             dispLengthInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:60px;';
             dispLengthInput.value = v.displayLength || '';
+            dispLengthInput.addEventListener('input', () => {
+                v.displayLength = dispLengthInput.value;
+                onChange(data);
+            });
             row.appendChild(dispLengthInput);
     
-            // 3. coord X (テキスト入力欄)
+            // ── 3. coord X ──
             const dispCoordXInput = document.createElement('input');
             dispCoordXInput.type = 'text';
             dispCoordXInput.className = 'lbe-variable-disp-coord-x text_pole';
@@ -2020,7 +2046,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             });
             row.appendChild(dispCoordXInput);
     
-            // 4. coord Y (テキスト入力欄)
+            // ── 4. coord Y ──
             const dispCoordYInput = document.createElement('input');
             dispCoordYInput.type = 'text';
             dispCoordYInput.className = 'lbe-variable-disp-coord-y text_pole';
@@ -2034,27 +2060,137 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             });
             row.appendChild(dispCoordYInput);
     
-            // ★ length の有効/無効を切り替えるヘルパー
-            const updateLengthState = () => {
-                const isBar = (v.displayType === 'bar');
+            // ── 5. font (ドロップダウン: 1〜100) ──
+            const dispFontSelect = document.createElement('select');
+            dispFontSelect.className = 'lbe-variable-disp-font text_pole';
+            dispFontSelect.title = _t('lbe.var.disp_font_title', 'フォントサイズ');
+            dispFontSelect.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:auto;min-width:50px;';
+            for (let i = 1; i <= 100; i++) {
+                const opt = document.createElement('option');
+                opt.value = String(i);
+                opt.textContent = String(i);
+                dispFontSelect.appendChild(opt);
+            }
+            const fontVal = parseInt(v.displayFont, 10);
+            dispFontSelect.value = (Number.isFinite(fontVal) && fontVal >= 1 && fontVal <= 100) ? String(fontVal) : '14';
+            dispFontSelect.addEventListener('change', () => {
+                v.displayFont = dispFontSelect.value;
+                onChange(data);
+            });
+            row.appendChild(dispFontSelect);
+    
+            // ── 6. name (チェックボックス) ──
+            const dispNameCheck = document.createElement('input');
+            dispNameCheck.type = 'checkbox';
+            dispNameCheck.className = 'lbe-variable-disp-name';
+            dispNameCheck.title = _t('lbe.var.disp_name_title', '名前表示ON/OFF');
+            dispNameCheck.style.cssText = 'margin:0;width:18px;height:18px;cursor:pointer;';
+            dispNameCheck.checked = v.displayName === true;
+            dispNameCheck.addEventListener('change', () => {
+                v.displayName = dispNameCheck.checked;
+                onChange(data);
+            });
+            row.appendChild(dispNameCheck);
+    
+            // ── 7. nameCoord X ──
+            const nameCoordXInput = document.createElement('input');
+            nameCoordXInput.type = 'text';
+            nameCoordXInput.className = 'lbe-variable-name-coord-x text_pole';
+            nameCoordXInput.placeholder = 'nx';
+            nameCoordXInput.title = _t('lbe.var.name_coord_x_title', '名前表示X座標');
+            nameCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            nameCoordXInput.value = v.nameCoordX || '';
+            nameCoordXInput.addEventListener('input', () => {
+                v.nameCoordX = nameCoordXInput.value;
+                onChange(data);
+            });
+            row.appendChild(nameCoordXInput);
+    
+            // ── 8. nameCoord Y ──
+            const nameCoordYInput = document.createElement('input');
+            nameCoordYInput.type = 'text';
+            nameCoordYInput.className = 'lbe-variable-name-coord-y text_pole';
+            nameCoordYInput.placeholder = 'ny';
+            nameCoordYInput.title = _t('lbe.var.name_coord_y_title', '名前表示Y座標');
+            nameCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            nameCoordYInput.value = v.nameCoordY || '';
+            nameCoordYInput.addEventListener('input', () => {
+                v.nameCoordY = nameCoordYInput.value;
+                onChange(data);
+            });
+            row.appendChild(nameCoordYInput);
+    
+            // ============================================================
+            // ★ 表示タイプに応じた有効/無効の切り替え
+            //   - none  : length, coord, nameCoord すべて無効
+            //   - display: length 無効、coord, nameCoord 有効
+            //   - bar   : length, coord, nameCoord すべて有効
+            // ============================================================
+            const updateDisplayStates = () => {
+                const dt = v.displayType;
+                const isNone = (dt === 'none');
+                const isBar  = (dt === 'bar');
+    
+                // length: bar の時だけ有効
                 dispLengthInput.disabled = !isBar;
                 dispLengthInput.style.opacity = isBar ? '1' : '0.5';
                 dispLengthInput.style.pointerEvents = isBar ? 'auto' : 'none';
                 dispLengthInput.style.cursor = isBar ? 'text' : 'not-allowed';
-            };
-            updateLengthState(); // 初期状態の反映
     
-            // type が変更された時に length の状態を更新
+                // coord (displayCoordX/Y): none の時だけ無効
+                const coordDisabled = isNone;
+                dispCoordXInput.disabled = coordDisabled;
+                dispCoordYInput.disabled = coordDisabled;
+                dispCoordXInput.style.opacity = coordDisabled ? '0.5' : '1';
+                dispCoordYInput.style.opacity = coordDisabled ? '0.5' : '1';
+                dispCoordXInput.style.pointerEvents = coordDisabled ? 'none' : 'auto';
+                dispCoordYInput.style.pointerEvents = coordDisabled ? 'none' : 'auto';
+                dispCoordXInput.style.cursor = coordDisabled ? 'not-allowed' : 'text';
+                dispCoordYInput.style.cursor = coordDisabled ? 'not-allowed' : 'text';
+    
+                // nameCoord (nameCoordX/Y): none の時だけ無効
+                const nameCoordDisabled = isNone;
+                nameCoordXInput.disabled = nameCoordDisabled;
+                nameCoordYInput.disabled = nameCoordDisabled;
+                nameCoordXInput.style.opacity = nameCoordDisabled ? '0.5' : '1';
+                nameCoordYInput.style.opacity = nameCoordDisabled ? '0.5' : '1';
+                nameCoordXInput.style.pointerEvents = nameCoordDisabled ? 'none' : 'auto';
+                nameCoordYInput.style.pointerEvents = nameCoordDisabled ? 'none' : 'auto';
+                nameCoordXInput.style.cursor = nameCoordDisabled ? 'not-allowed' : 'text';
+                nameCoordYInput.style.cursor = nameCoordDisabled ? 'not-allowed' : 'text';
+            };
+            updateDisplayStates(); // 初期状態の反映
+    
+            // ── type (表示タイプ) 変更時の処理 ──
             dispTypeSelect.addEventListener('change', () => {
                 v.displayType = dispTypeSelect.value;
-                updateLengthState();
+                updateDisplayStates();
                 onChange(data);
             });
     
-            // length の入力イベント
-            dispLengthInput.addEventListener('input', () => {
-                v.displayLength = dispLengthInput.value;
+            // ── type (データ型: number/string) 変更時の処理 ──
+            //    文字列に変更された場合、bar が選択されていたら none に戻し、選択肢から bar を削除
+            typeSelect.addEventListener('change', () => {
+                v.type = typeSelect.value === 'number' ? 'number' : 'string';
+                updateValuePlaceholder(valueInput, v.type);
+                rebuildDispTypeOptions(); // ★ 選択肢を再構築
+                updateDisplayStates();    // ★ 状態も更新
                 onChange(data);
+            });
+    
+            // 外部同期（JSON編集モーダル等）で value が変更された場合も型・プレースホルダを同期
+            typeSelect.addEventListener('input', () => {
+                v.type = typeSelect.value === 'number' ? 'number' : 'string';
+                updateValuePlaceholder(valueInput, v.type);
+                rebuildDispTypeOptions();
+                updateDisplayStates();
+                onChange(data);
+            });
+    
+            // renderVariables 再描画後に DOM 側の option 選択状態を明示的に一致させる
+            typeSelect.value = v.type === 'number' ? 'number' : 'string';
+            Array.from(typeSelect.options).forEach(opt => {
+                opt.selected = (opt.value === typeSelect.value);
             });
           
             const delBtn = document.createElement('button');
