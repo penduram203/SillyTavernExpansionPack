@@ -168,6 +168,155 @@
     })();
     
     // ============================================================
+    // ★ ランダム分岐機能 (Random Branch)
+    // ============================================================
+    const RB_VAR_FLAG = 'ランダム分岐';
+    const RB_VAR_TEXT = 'ランダム分岐選択肢';
+    const RB_PROCESSED_ATTR = 'data-rb-processed';
+    
+    // エントリの変数を取得するヘルパ
+    function _rbGetVariable(entry, varName) {
+        if (!entry) return null;
+        const vars = entry?.extensions?.lorebook_expansion?.variables;
+        if (!Array.isArray(vars)) return null;
+        const v = vars.find(x => x.name === varName);
+        return v ? v.value : null;
+    }
+    
+    // 選択肢ブロック(blockEl)に対して分岐ロジックを適用
+    async function _rbProcessBlock(blockEl) {
+        if (blockEl.getAttribute(RB_PROCESSED_ATTR)) return;
+        blockEl.setAttribute(RB_PROCESSED_ATTR, '1');
+    
+        try {
+            const ctx = _getCtx();
+            if (!ctx?.chat) return;
+            
+            // 1. 対象メッセージの特定
+            const mesEl = blockEl.closest('.mes');
+            if (!mesEl) return;
+    
+            // 2. 直前のユーザー発言を取得
+            let userText = '';
+            let prev = mesEl.previousElementSibling;
+            while (prev) {
+                if (prev.getAttribute('is_user') === 'true') {
+                    const t = prev.querySelector('.mes_text');
+                    if (t) userText = t.textContent || '';
+                    break;
+                }
+                prev = prev.previousElementSibling;
+            }
+            if (!userText) return;
+    
+            // 3. エントリの特定
+            const worldName = window.LorebookExpansion?.getChoicesWorldName?.();
+            if (!worldName) return;
+    
+            const entries = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
+            if (!entries) return;
+    
+            const entry = window.LorebookExpansion?.findEntryForUserText?.(Object.values(entries), userText);
+            if (!entry) return;
+    
+            // 4. 変数チェック
+            const flag = _rbGetVariable(entry, RB_VAR_FLAG);
+            const text = _rbGetVariable(entry, RB_VAR_TEXT);
+    
+            // 「ランダム分岐」== 1 かつ 「ランダム分岐選択肢」が設定されている場合
+            if (String(flag).trim() !== '1' || !text || !String(text).trim()) return;
+    
+            // 5. DOM書き換え
+            // 元の選択肢を収集して隠す
+            const items = Array.from(blockEl.querySelectorAll('.lbe-choice-item'));
+            const originalValues = [];
+            
+            items.forEach(it => {
+                const v = getSendValue(it); // 既存関数: 送信値（番号 or テキスト）を取得
+                if (v) originalValues.push(v);
+                it.style.display = 'none'; // 隠蔽
+                it.classList.add('rb-hidden');
+            });
+    
+            if (originalValues.length === 0) return;
+    
+            // ダミーボタン生成
+            const dummy = document.createElement('div');
+            dummy.className = 'lbe-choice-item rb-dummy';
+            dummy.textContent = String(text).trim();
+            dummy.setAttribute('data-rb-vals', JSON.stringify(originalValues));
+            dummy.setAttribute('role', 'button');
+            dummy.setAttribute('tabindex', '0');
+            dummy.title = `ランダム選択 (${originalValues.length}通り)`;
+            
+            // クリックイベント
+            dummy.addEventListener('click', (e) => _rbHandleClick(dummy, e));
+            dummy.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    _rbHandleClick(dummy, e);
+                }
+            });
+    
+            blockEl.appendChild(dummy);
+            
+        } catch (e) {
+            console.warn('[ChoiceClick] Random Branch Error:', e);
+        }
+    }
+    
+    // ダミーボタンがクリックされた時の処理
+    function _rbHandleClick(el, e) {
+        e.preventDefault();
+        e.stopPropagation();
+        
+        const raw = el.getAttribute('data-rb-vals');
+        if (!raw) return;
+        
+        let arr = [];
+        try { arr = JSON.parse(raw); } catch(_) { return; }
+        if (arr.length === 0) return;
+        
+        // ランダムに1つ選択
+        const pick = arr[Math.floor(Math.random() * arr.length)];
+        if (!pick) return;
+        
+        // 通常の選択肢クリックと同様に送信
+        const ta = document.getElementById('send_textarea');
+        if (!ta) return;
+        
+        const now = Date.now();
+        if (now - _lastClickTime < CLICK_DEBOUNCE_MS) return;
+        if (isGenerating()) {
+            try { window.toastr?.warning?.('応答生成中です'); } catch (e) {}
+            return;
+        }
+        _lastClickTime = now;
+        
+        setTextareaValue(ta, pick);
+        flashItem(el, 'sending');
+        sendMessage(ta);
+    }
+    
+    // DOM監視セットアップ
+    function _rbSetupObserver() {
+        const obs = new MutationObserver((muts) => {
+            for (const m of muts) {
+                for (const n of m.addedNodes) {
+                    if (n.nodeType !== 1) continue;
+                    // 選択肢ブロックが追加されたら処理
+                    if (n.classList?.contains('lbe-choices-block')) {
+                        _rbProcessBlock(n);
+                    } else if (n.querySelectorAll) {
+                        n.querySelectorAll('.lbe-choices-block').forEach(b => _rbProcessBlock(b));
+                    }
+                }
+            }
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+    }
+    
+    // ============================================================
     // 選択肢クリック処理
     // ============================================================
     function handleChoiceClick(item, event) {
@@ -773,7 +922,9 @@ function init() {
     bindChoiceItems();
     setupFirstMessageAsChoice();
     watchQColorInput();
-    setupGenerationEndListeners(); // ★ 追加
+    setupGenerationEndListeners();
+    _rbSetupObserver();
+    
     window.addEventListener('variable-manager-start-changed', () => {
         setTimeout(setupFirstMessageAsChoice, 50);
     });
