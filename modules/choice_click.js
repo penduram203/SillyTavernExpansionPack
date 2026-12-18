@@ -395,12 +395,16 @@
         document.addEventListener('click', (e) => {
             const item = e.target?.closest?.('.lbe-choice-item');
             if (!item) return;
+            // ★ 追加: ランダム分岐のダミー要素は通常の選択肢処理をスキップ
+            if (item.classList.contains('rb-dummy')) return;
             handleChoiceClick(item, e);
         }, true);
         document.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
             const item = e.target?.closest?.('.lbe-choice-item');
             if (!item) return;
+            // ★ 追加: ランダム分岐のダミー要素は通常の選択肢処理をスキップ
+            if (item.classList.contains('rb-dummy')) return;
             e.preventDefault();
             handleChoiceClick(item, e);
         }, true);
