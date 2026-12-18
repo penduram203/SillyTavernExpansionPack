@@ -700,10 +700,12 @@ import('./sound_effects.js').catch(err => {
         return panel;
     }
 
-    function updateTitleScreenVisibility(active) {
-        const container = ensureTitleScreen();
-        container.style.display = active ? 'flex' : 'none';
-    }
+     function updateTitleScreenVisibility(active) {
+         // ★ ensureTitleScreen() を呼び出して要素がなければ作成する
+         const container = ensureTitleScreen();
+         if (!container) return;
+         container.style.display = active ? 'flex' : 'none';
+     }
 
     async function handleTitleScreenStart() {
         console.log(LOG, '▶ スタートボタン押下: タイトル画面を終了');
@@ -1895,20 +1897,17 @@ import('./sound_effects.js').catch(err => {
             scheduleRender();
         });
     }
-
+    
     async function init() {
         if (_initialized) return;
         _initialized = true;
-
         const ready = await waitForLBE();
         if (!ready) { _initialized = false; setTimeout(init, 1000); return; }
-
         ensurePanel();
         ensureBattleCommands();
-        ensureTitleScreen();
+        // ensureTitleScreen(); // ★ 削除（render内で必要時に作成されるため）
         setupEventListeners();
         await render();
-
         setInterval(render, POLL_INTERVAL_MS);
         console.log(LOG, '初期化完了');
     }
