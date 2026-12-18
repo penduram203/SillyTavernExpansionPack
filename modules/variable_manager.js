@@ -1,70 +1,4 @@
 // variable_manager.js
-// 画面左上にロアブックの「現在のエントリ」の変数の値を表示する。
-//   - 現在のエントリ = 最後のユーザーメッセージの番号に対応するロアブックエントリ
-//   - 変数値のみを文字列として表示（ヘッダー・折りたたみ・枠なし）
-//   - 「場所」は常に表示、敵キャラの名前/HPはバトル開始後のみ表示
-//   - 「バトル開始」変数が 1 の時、AIメッセージ末尾に「バトル開始」ボタンを表示
-//   - バトル中は画面左下・高さ中央に「攻撃/防御/道具/逃走」ボタンを配置
-//   - 攻撃/防御/逃走の動作を実装（道具は未実装）
-//
-// ★ ロアブックの「00_共通ルール」エントリによる制御（v9）:
-//   - RPGモード        = 1 → 変数パネル（場所・敵情報）を表示、左下にプレイヤーHPバー表示
-//   - バトル開始       = 1 → RPGモード=1 と併せて「バトル開始」ボタンを表示
-//   - 選択肢モード     = 1 → チャット開始時の「ゲーム開始」ボタン表示（choice_click.js）
-//   - タイトル画面     = 1 → RPGモード=1 と併せてタイトル画面（スタート/ロード）を表示
-//   - チャットウィンドウ = 1 → RPGモード=1 の時のみ #sheld を表示
-//                          = 0 で非表示・クリック不能
-//                          （変数が存在しない場合は表示=true として後方互換）
-//   - バトル中の4ボタン・敵HP表示は RPGモード=1 かつ バトルモード=1 の時のみ
-//   - キャラクター管理メニューの UI設定チェックボックスは全廃。
-//
-// ★ worldbook名の解決（v9）:
-//   キャラクタがどのロアブックを使っているかを複数の候補から判定する。
-//   優先順位:
-//     1. char.data.extensions.world   (ST のキャラ設定で明示されたロアブック)
-//     2. char.data.world              (旧形式のフィールド)
-//     3. char.name                    (キャラ名と同名のロアブックがある場合)
-//     4. #world_info の選択値         (グローバルにアクティブなロアブック)
-//     5. #world_editor_select         (編集ドロップダウンの値)
-//   refreshCommonRuleFlags() は各候補を順に試し、最初に「00_共通ルール」を持つ
-//   ロアブックを採用する。これにより、編集ドロップダウンが別ロアブックを指して
-//   いても、キャラ本来のロアブックから RPGモード / 選択肢モード を正しく読める。
-//
-// ★ 2種類の「開始ボタン」の役割分担（v9）:
-//   - ゲーム開始ボタン（choice_click.js）  : 選択肢モード変数で制御
-//   - バトル開始ボタン（variable_manager.js）: RPGモード変数 かつ バトル開始変数で制御
-//
-// ★ 変数の役割分担:
-//   - RPGモード        : 変数パネル・プレイヤーHP表示・バトル開始ボタンの前提条件
-//   - バトル開始       : 「バトル開始」ボタンの表示 ON/OFF
-//   - 選択肢モード     : 「ゲーム開始」ボタンの表示 ON/OFF（choice_click.js 用）
-//   - タイトル画面     : タイトル画面（スタート/ロード）の表示 ON/OFF
-//   - チャットウィンドウ: #sheld の表示 ON/OFF（RPGモード=1 時のみ有効）
-//   - バトルモード     : 実際のバトル進行状態（1=バトル中, 0=非バトル）
-//
-// ★ バトルモード遷移:
-//   バトル開始ボタン押下 → バトルモード=1
-//   敵HP≤0 / 逃走      → バトルモード=0 → 敵HPを最大値に全回復
-//   プレイヤーHP≤0     → バトルモード=0 → 敵HPを最大値に全回復
-//                        （プレイヤーHPは維持。リセットボタン押下時のみ全回復）
-//
-// ★ 攻撃アナウンス＆ダメージフロート:
-//   攻撃ボタン押下 → 効果音 → 即座に
-//     「（攻撃者）は（対象）を攻撃した！」  ← T=0 表示、T=2000 非表示開始
-//   250ms 後、その下に
-//     「（対象）に（ダメージ）のダメージ！」 ← T=250 表示、T=2250 非表示開始
-//   両方完全消滅 (T=2450) で Promise 解決。左寄せ表示。
-//
-// ★ 効果音:
-//   - 攻撃/防御/道具/逃走ボタン押下: attack / defense / item / escape
-//   - 敵キャラの攻撃: enemy_attack
-//   - バトルコマンドボタンへのマウスホバー: interface7
-//
-// ★ バトル終了フロー:
-//   バトル終了フロートが消えるまでバトルモード=0 を書き込まない。
-//   endBattle() → 明示的 render → restoreEnemyHPFull()
-
-// ★ 効果音モジュール（window.SoundEffects を公開）を非同期ロード
 import('./sound_effects.js').catch(err => {
     console.warn('[VarManager] sound_effects.js のロードに失敗:', err);
 });
@@ -744,46 +678,26 @@ import('./sound_effects.js').catch(err => {
     // ============================================================
     // ★ タイトル画面
     // ============================================================
-    function ensureTitleScreen() {
-        let container = document.getElementById(TITLE_SCREEN_ID);
-        if (container) return container;
-
-        container = document.createElement('div');
-        container.id = TITLE_SCREEN_ID;
-        container.className = 'variable-title-screen';
-        container.style.display = 'none';
-
-        const startBtn = document.createElement('button');
-        startBtn.type = 'button';
-        startBtn.className = 'variable-title-btn variable-title-start';
-        startBtn.textContent = 'スタート';
-        startBtn.addEventListener('mouseenter', () => {
-            try { window.SoundEffects?.play?.('interface7'); } catch (e) { /* ignore */ }
-        });
-        startBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            Promise.resolve(handleTitleScreenStart()).catch(err => console.warn(LOG, err));
-        });
-        container.appendChild(startBtn);
-
-        const loadBtn = document.createElement('button');
-        loadBtn.type = 'button';
-        loadBtn.className = 'variable-title-btn variable-title-load';
-        loadBtn.textContent = 'ロード';
-        loadBtn.addEventListener('mouseenter', () => {
-            try { window.SoundEffects?.play?.('interface7'); } catch (e) { /* ignore */ }
-        });
-        loadBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            // ★ 現段階では未実装（将来のセーブデータロード用）
-            console.log(LOG, 'ロードボタンは未実装です');
-        });
-        container.appendChild(loadBtn);
-
-        document.body.appendChild(container);
-        return container;
+    // variable_manager.js 内の ensurePanel 関数を以下で置き換え
+    function ensurePanel() {
+        let panel = document.getElementById(PANEL_ID);
+        if (panel) return panel;
+        panel = document.createElement('div');
+        panel.id = PANEL_ID;
+        panel.className = 'variable-manager-panel';
+        panel.style.display = 'none';
+        // ★ 追加: 子要素を絶対配置で受け入れるためのスタイル
+        panel.style.position = 'fixed';
+        panel.style.inset = '0';
+        panel.style.width = '100vw';
+        panel.style.height = '100vh';
+        panel.style.pointerEvents = 'none';   // パネル自体はクリック透過
+        panel.style.overflow = 'hidden';
+        panel.style.zIndex = '10000';
+        panel.style.margin = '0';
+        panel.style.padding = '0';
+        document.body.appendChild(panel);
+        return panel;
     }
 
     function updateTitleScreenVisibility(active) {
@@ -1581,75 +1495,161 @@ import('./sound_effects.js').catch(err => {
     // ============================================================
     // レンダリング
     // ============================================================
+    // variable_manager.js 内の renderPanel 関数を以下で完全に置き換え
     function renderPanel(panel, result) {
         if (!panel) return;
-
-        const varMap = {};
-        if (result.ok && Array.isArray(result.variables)) {
-            for (const v of result.variables) {
-                if (v && typeof v.name === 'string' && v.name) {
-                    varMap[v.name] = v;
-                }
-            }
-        }
-
-        const locVal = varMap['場所']?.value;
-        const locationText = (locVal !== undefined && locVal !== null && String(locVal).trim())
-            ? String(locVal)
-            : '場所';
-
-        let enemyName = null;
-        let hp = null;
-        if (_battleActive) {
-            const enemyNameVal = varMap['敵キャラの名前']?.value;
-            if (enemyNameVal !== undefined && enemyNameVal !== null && String(enemyNameVal).trim()) {
-                enemyName = String(enemyNameVal);
-                _cachedEnemyName = enemyName;
-            }
-
-            const curHP = parseFloat(varMap['敵キャラの現在HP']?.value);
-            const maxHP = parseFloat(varMap['敵キャラの最大HP']?.value);
-            if (isFinite(curHP) && isFinite(maxHP) && maxHP > 0) {
-                hp = {
-                    cur: curHP,
-                    max: maxHP,
-                    ratio: Math.max(0, Math.min(1, curHP / maxHP)),
-                };
-            }
-        }
-
-        const signature = JSON.stringify({ locationText, enemyName, hp });
+    
+        // ★ パネルを絶対配置コンテナとして再設定（CSS上書き対策）
+        panel.style.position = 'fixed';
+        panel.style.inset = '0';
+        panel.style.width = '100vw';
+        panel.style.height = '100vh';
+        panel.style.pointerEvents = 'none';
+        panel.style.overflow = 'hidden';
+        panel.style.zIndex = '10000';
+    
+        const variables = (result.ok && Array.isArray(result.variables)) ? result.variables : [];
+    
+        // シグネチャ計算（再描画抑制用）
+        const signature = JSON.stringify({
+            vars: variables,
+            battleActive: _battleActive,
+            cachedEnemyName: _cachedEnemyName,
+        });
         if (signature === _lastRenderKey) return;
         _lastRenderKey = signature;
-
+    
         panel.innerHTML = '';
-
-        const locEl = document.createElement('div');
-        locEl.className = 'variable-manager-value-text variable-location';
-        locEl.textContent = locationText;
-        panel.appendChild(locEl);
-
-        if (enemyName) {
-            const nameEl = document.createElement('div');
-            nameEl.className = 'variable-manager-value-text variable-enemy-name';
-            nameEl.textContent = enemyName;
-            panel.appendChild(nameEl);
-        }
-
-        if (hp) {
-            const wrap = document.createElement('div');
-            wrap.className = 'variable-hp-bar-wrap';
-
-            const bar = document.createElement('div');
-            bar.className = 'variable-hp-bar';
-            bar.style.width = `${hp.ratio * 100}%`;
-            wrap.appendChild(bar);
-            panel.appendChild(wrap);
-
-            const hpText = document.createElement('div');
-            hpText.className = 'variable-hp-text';
-            hpText.textContent = String(Math.round(hp.cur));
-            panel.appendChild(hpText);
+    
+        // ── 各変数を走査して displayType に応じて描画 ──
+        for (const v of variables) {
+            if (!v || !v.name) continue;
+    
+            // ── displayType の決定（後方互換フォールバック付き） ──
+            let dt = typeof v.displayType === 'string' ? v.displayType.trim() : '';
+            if (!dt) {
+                // 旧データ（displayType未設定）互換
+                if (v.name === '場所') {
+                    dt = 'display';
+                } else if (v.name === '敵キャラの現在HP' && _battleActive) {
+                    dt = 'bar';
+                } else if (v.name === '敵キャラの名前' && _battleActive) {
+                    dt = 'display';
+                } else {
+                    dt = 'none';
+                }
+            }
+    
+            if (dt === 'none') continue;
+    
+            // ── 座標・フォントサイズの取得 ──
+            const coordX = parseFloat(v.displayCoordX) || 0;
+            const coordY = parseFloat(v.displayCoordY) || 0;
+            const fontSize = parseInt(v.displayFont, 10);
+            const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
+    
+            // ============================================================
+            // ★ displayType === 'display' : テキスト表示
+            // ============================================================
+            if (dt === 'display') {
+                let displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
+                // 敵キャラの名前はキャッシュ値を優先（バトル中のAI更新に追従）
+                if (v.name === '敵キャラの名前' && _cachedEnemyName) {
+                    displayValue = _cachedEnemyName;
+                }
+    
+                const el = document.createElement('div');
+                el.className = 'variable-manager-value-text variable-display-value';
+                el.textContent = displayValue;
+                el.style.cssText = `
+                    position: absolute;
+                    left: ${coordX}px;
+                    top: ${coordY}px;
+                    font-size: ${validFont}px;
+                    margin: 0;
+                    padding: 0;
+                    white-space: nowrap;
+                    pointer-events: auto;
+                `;
+                panel.appendChild(el);
+    
+                // ── 名前表示（name チェックボックス ON の場合） ──
+                if (v.displayName === true) {
+                    const nameEl = document.createElement('div');
+                    nameEl.className = 'variable-manager-value-text variable-name-label';
+                    nameEl.textContent = v.name;
+                    const nx = parseFloat(v.nameCoordX) || 0;
+                    const ny = parseFloat(v.nameCoordY) || 0;
+                    nameEl.style.cssText = `
+                        position: absolute;
+                        left: ${nx}px;
+                        top: ${ny}px;
+                        font-size: ${validFont}px;
+                        margin: 0;
+                        padding: 0;
+                        white-space: nowrap;
+                        pointer-events: auto;
+                    `;
+                    panel.appendChild(nameEl);
+                }
+            }
+            // ============================================================
+            // ★ displayType === 'bar' : バー表示（user_status.js 参考）
+            // ============================================================
+            else if (dt === 'bar') {
+                const curVal = parseFloat(v.value) || 0;
+                // displayLength を最大値（100%となる値）として扱う
+                const maxVal = parseFloat(v.displayLength) || 100;
+                const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
+    
+                // バー本体
+                const wrap = document.createElement('div');
+                wrap.className = 'variable-hp-bar-wrap variable-display-bar';
+                wrap.style.cssText = `
+                    position: absolute;
+                    left: ${coordX}px;
+                    top: ${coordY}px;
+                    pointer-events: auto;
+                `;
+                const bar = document.createElement('div');
+                bar.className = 'variable-hp-bar';
+                bar.style.width = `${ratio * 100}%`;
+                wrap.appendChild(bar);
+                panel.appendChild(wrap);
+    
+                // 数値テキスト（バーの直下に表示）
+                const valText = document.createElement('div');
+                valText.className = 'variable-hp-text';
+                valText.textContent = String(Math.round(curVal));
+                valText.style.cssText = `
+                    position: absolute;
+                    left: ${coordX}px;
+                    top: ${coordY + 20}px;
+                    font-size: ${validFont}px;
+                    pointer-events: auto;
+                `;
+                panel.appendChild(valText);
+    
+                // ── 名前表示（name チェックボックス ON の場合） ──
+                if (v.displayName === true) {
+                    const nameEl = document.createElement('div');
+                    nameEl.className = 'variable-manager-value-text variable-name-label';
+                    nameEl.textContent = v.name;
+                    const nx = parseFloat(v.nameCoordX) || 0;
+                    const ny = parseFloat(v.nameCoordY) || 0;
+                    nameEl.style.cssText = `
+                        position: absolute;
+                        left: ${nx}px;
+                        top: ${ny}px;
+                        font-size: ${validFont}px;
+                        margin: 0;
+                        padding: 0;
+                        white-space: nowrap;
+                        pointer-events: auto;
+                    `;
+                    panel.appendChild(nameEl);
+                }
+            }
         }
     }
 
