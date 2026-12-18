@@ -219,7 +219,7 @@ function normalizeLexData(raw) {
                           name: typeof v.name === 'string' ? v.name : '',
                           value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
                           // ★ 表示制御用プロパティ
-                          displayType: ['none', 'display', 'bar'].includes(v.displayT…eCoordY) : '',
+                          displayType: ['none', 'display', 'bar'].includes(v.displayT...eCoordY) : '',
                       };
                       
                       // ★ デバッグログ
