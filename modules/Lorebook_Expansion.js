@@ -1899,10 +1899,64 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             valueInput.className = 'lbe-variable-value text_pole';
             valueInput.value = v.value || '';
             updateValuePlaceholder(valueInput, v.type);
+            
+            // ★ 追加: 計算式解釈ヘルパー関数
+            const applyNumericFormula = (currentVal, inputStr) => {
+                const str = String(inputStr).trim();
+                // "+=100", "-=50", "*=1.1", "/=20" などの形式にマッチするか確認
+                const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
+                if (!match) return null;
+            
+                const op = match[1];
+                const operand = parseFloat(match[2]);
+                const base = parseFloat(currentVal);
+            
+                // 現在の値が数値として解釈できない場合は計算不可（絶対値として扱う）
+                if (isNaN(base)) return null;
+            
+                let result = base;
+                switch (op) {
+                    case '+':
+                        result = base + operand;
+                        break;
+                    case '-':
+                        result = base - operand;
+                        break;
+                    case '*':
+                        // 乗算は四捨五入して整数化
+                        result = Math.round(base * operand);
+                        break;
+                    case '/':
+                        if (operand === 0) return null; // ゼロ除算回避
+                        // 除算は四捨五入して整数化
+                        result = Math.round(base / operand);
+                        break;
+                    default:
+                        return null;
+                }
+                return String(result);
+            };
+                        
+            // 既存の input イベント（リアルタイム保存用）
             valueInput.addEventListener('input', () => {
                 v.value = valueInput.value;
                 onChange(data);
             });
+            
+            // ★ 追加: change イベント（フォーカスが外れた時やEnter押下時）で計算式を適用
+            valueInput.addEventListener('change', () => {
+                const inputStr = valueInput.value;
+                const calculated = applyNumericFormula(v.value, inputStr);
+                
+                if (calculated !== null) {
+                    // 計算式が有効なら、結果を値として設定し、入力欄も更新
+                    v.value = calculated;
+                    valueInput.value = calculated;
+                    onChange(data);
+                }
+                // 計算式でない場合は、input イベントで既に v.value に設定済み
+            });
+            
             row.appendChild(valueInput);
 
             typeSelect.addEventListener('change', () => {
