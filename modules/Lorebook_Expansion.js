@@ -1988,7 +1988,6 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             });
     
             // ── 1. type (ドロップダウン: none / display / [bar]) ──
-            //    文字列変数の場合は bar を除外
             const dispTypeSelect = document.createElement('select');
             dispTypeSelect.className = 'lbe-variable-disp-type text_pole';
             dispTypeSelect.title = _t('lbe.var.disp_type_title', '表示タイプ');
@@ -2009,7 +2008,6 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                     opt.textContent = optVal;
                     dispTypeSelect.appendChild(opt);
                 });
-                // 現在の値が選択肢にない場合は 'none' にフォールバック
                 if (!opts.includes(v.displayType)) {
                     v.displayType = 'none';
                 }
@@ -2060,7 +2058,21 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             });
             row.appendChild(dispCoordYInput);
     
-            // ── 5. font (ドロップダウン: 1〜100) ──
+            // ── 5. name (チェックボックス) ★ fontより左に配置 ──
+            const dispNameCheck = document.createElement('input');
+            dispNameCheck.type = 'checkbox';
+            dispNameCheck.className = 'lbe-variable-disp-name';
+            dispNameCheck.title = _t('lbe.var.disp_name_title', '名前表示ON/OFF');
+            dispNameCheck.style.cssText = 'margin:0;width:18px;height:18px;cursor:pointer;';
+            dispNameCheck.checked = v.displayName === true;
+            dispNameCheck.addEventListener('change', () => {
+                v.displayName = dispNameCheck.checked;
+                updateDisplayStates(); // ★ name変更時も表示状態を更新
+                onChange(data);
+            });
+            row.appendChild(dispNameCheck);
+    
+            // ── 6. font (ドロップダウン: 1〜100) ★ nameの右に配置 ──
             const dispFontSelect = document.createElement('select');
             dispFontSelect.className = 'lbe-variable-disp-font text_pole';
             dispFontSelect.title = _t('lbe.var.disp_font_title', 'フォントサイズ');
@@ -2078,19 +2090,6 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 onChange(data);
             });
             row.appendChild(dispFontSelect);
-    
-            // ── 6. name (チェックボックス) ──
-            const dispNameCheck = document.createElement('input');
-            dispNameCheck.type = 'checkbox';
-            dispNameCheck.className = 'lbe-variable-disp-name';
-            dispNameCheck.title = _t('lbe.var.disp_name_title', '名前表示ON/OFF');
-            dispNameCheck.style.cssText = 'margin:0;width:18px;height:18px;cursor:pointer;';
-            dispNameCheck.checked = v.displayName === true;
-            dispNameCheck.addEventListener('change', () => {
-                v.displayName = dispNameCheck.checked;
-                onChange(data);
-            });
-            row.appendChild(dispNameCheck);
     
             // ── 7. nameCoord X ──
             const nameCoordXInput = document.createElement('input');
@@ -2121,15 +2120,24 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             row.appendChild(nameCoordYInput);
     
             // ============================================================
-            // ★ 表示タイプに応じた有効/無効の切り替え
-            //   - none  : length, coord, nameCoord すべて無効
-            //   - display: length 無効、coord, nameCoord 有効
-            //   - bar   : length, coord, nameCoord すべて有効
+            // ★ 表示タイプとnameチェックボックスに応じた有効/無効の切り替え
+            //
+            //   length      : bar の時だけ有効
+            //   coord (x,y) : none の時だけ無効（display/barで有効）
+            //   font        : type !== 'none' かつ name === true の時だけ有効
+            //   nameCoord   : type !== 'none' かつ name === true の時だけ有効
             // ============================================================
             const updateDisplayStates = () => {
-                const dt = v.displayType;
-                const isNone = (dt === 'none');
-                const isBar  = (dt === 'bar');
+                const dt = v.type === 'number' ? (v.displayType || 'none') : 'none';
+                // 文字列変数の場合は displayType は none または display のみ
+                const effectiveType = (v.type === 'string') ? (dt === 'bar' ? 'none' : dt) : dt;
+    
+                const isNone = (effectiveType === 'none');
+                const isBar  = (effectiveType === 'bar');
+                const isNameOn = (v.displayName === true);
+    
+                // font / nameCoord が有効になる条件: type が none でなく、かつ name がオン
+                const nameRelatedEnabled = (!isNone) && isNameOn;
     
                 // length: bar の時だけ有効
                 dispLengthInput.disabled = !isBar;
@@ -2148,16 +2156,21 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 dispCoordXInput.style.cursor = coordDisabled ? 'not-allowed' : 'text';
                 dispCoordYInput.style.cursor = coordDisabled ? 'not-allowed' : 'text';
     
-                // nameCoord (nameCoordX/Y): none の時だけ無効
-                const nameCoordDisabled = isNone;
-                nameCoordXInput.disabled = nameCoordDisabled;
-                nameCoordYInput.disabled = nameCoordDisabled;
-                nameCoordXInput.style.opacity = nameCoordDisabled ? '0.5' : '1';
-                nameCoordYInput.style.opacity = nameCoordDisabled ? '0.5' : '1';
-                nameCoordXInput.style.pointerEvents = nameCoordDisabled ? 'none' : 'auto';
-                nameCoordYInput.style.pointerEvents = nameCoordDisabled ? 'none' : 'auto';
-                nameCoordXInput.style.cursor = nameCoordDisabled ? 'not-allowed' : 'text';
-                nameCoordYInput.style.cursor = nameCoordDisabled ? 'not-allowed' : 'text';
+                // font: type !== 'none' かつ name === true の時だけ有効
+                dispFontSelect.disabled = !nameRelatedEnabled;
+                dispFontSelect.style.opacity = nameRelatedEnabled ? '1' : '0.5';
+                dispFontSelect.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
+                dispFontSelect.style.cursor = nameRelatedEnabled ? 'pointer' : 'not-allowed';
+    
+                // nameCoord (nameCoordX/Y): type !== 'none' かつ name === true の時だけ有効
+                nameCoordXInput.disabled = !nameRelatedEnabled;
+                nameCoordYInput.disabled = !nameRelatedEnabled;
+                nameCoordXInput.style.opacity = nameRelatedEnabled ? '1' : '0.5';
+                nameCoordYInput.style.opacity = nameRelatedEnabled ? '1' : '0.5';
+                nameCoordXInput.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
+                nameCoordYInput.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
+                nameCoordXInput.style.cursor = nameRelatedEnabled ? 'text' : 'not-allowed';
+                nameCoordYInput.style.cursor = nameRelatedEnabled ? 'text' : 'not-allowed';
             };
             updateDisplayStates(); // 初期状態の反映
     
@@ -2169,16 +2182,14 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             });
     
             // ── type (データ型: number/string) 変更時の処理 ──
-            //    文字列に変更された場合、bar が選択されていたら none に戻し、選択肢から bar を削除
             typeSelect.addEventListener('change', () => {
                 v.type = typeSelect.value === 'number' ? 'number' : 'string';
                 updateValuePlaceholder(valueInput, v.type);
-                rebuildDispTypeOptions(); // ★ 選択肢を再構築
-                updateDisplayStates();    // ★ 状態も更新
+                rebuildDispTypeOptions();
+                updateDisplayStates();
                 onChange(data);
             });
     
-            // 外部同期（JSON編集モーダル等）で value が変更された場合も型・プレースホルダを同期
             typeSelect.addEventListener('input', () => {
                 v.type = typeSelect.value === 'number' ? 'number' : 'string';
                 updateValuePlaceholder(valueInput, v.type);
@@ -2187,12 +2198,11 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 onChange(data);
             });
     
-            // renderVariables 再描画後に DOM 側の option 選択状態を明示的に一致させる
             typeSelect.value = v.type === 'number' ? 'number' : 'string';
             Array.from(typeSelect.options).forEach(opt => {
                 opt.selected = (opt.value === typeSelect.value);
             });
-          
+
             const delBtn = document.createElement('button');
             delBtn.type = 'button';
             delBtn.className = 'lbe-variable-del menu_button';
