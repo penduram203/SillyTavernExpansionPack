@@ -1818,6 +1818,11 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         } catch (e) { /* ignore */ }
+        // ★ 追加: LEX データ更新時に再描画
+        //   Lorebook_Expansion.js で変数を変更した時に発火されるイベント
+        window.addEventListener('lbe-lex-data-updated', () => {
+            scheduleRender();
+        });
     }
 
     async function init() {
