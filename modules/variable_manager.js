@@ -83,6 +83,93 @@ import('./sound_effects.js').catch(err => {
     let _initialized = false;
     // ★ 追加: 変数名ごとの表示設定と最新の値を保持するグローバルキャッシュ
     let _variableStateCache = {}; 
+    // ★ 追加: 変数の表示設定を永続化するためのヘルパー群
+    let _saveDisplaySettingsTimer = null;
+    
+    function saveDisplaySettingsToStorage() {
+        const charName = getCurrentCharName();
+        if (!charName) return;
+        const s = _ensureExtSettings();
+        if (!s) return;
+        if (!s.displaySettingsByChar || typeof s.displaySettingsByChar !== 'object') {
+            s.displaySettingsByChar = {};
+        }
+        
+        const settings = {};
+        for (const [name, state] of Object.entries(_variableStateCache)) {
+            if (!state || typeof state !== 'object') continue;
+            settings[name] = {
+                displayType: state.displayType || 'none',
+                displayLength: state.displayLength || '',
+                displayCoordX: state.displayCoordX || '',
+                displayCoordY: state.displayCoordY || '',
+                displayFont: state.displayFont || '14',
+                displayName: state.displayName === true,
+                nameCoordX: state.nameCoordX || '',
+                nameCoordY: state.nameCoordY || '',
+            };
+        }
+        s.displaySettingsByChar[charName] = settings;
+        try {
+            const ctx = getSTContext();
+            if (typeof ctx?.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced();
+        } catch (e) { /* ignore */ }
+    }
+    
+    function scheduleSaveDisplaySettings() {
+        if (_saveDisplaySettingsTimer) clearTimeout(_saveDisplaySettingsTimer);
+        _saveDisplaySettingsTimer = setTimeout(() => {
+            _saveDisplaySettingsTimer = null;
+            saveDisplaySettingsToStorage();
+        }, 500);
+    }
+    
+    function loadDisplaySettingsFromStorage() {
+        const charName = getCurrentCharName();
+        if (!charName) return;
+        const s = _ensureExtSettings();
+        if (!s?.displaySettingsByChar?.[charName]) return;
+        
+        const saved = s.displaySettingsByChar[charName];
+        if (!saved || typeof saved !== 'object') return;
+        
+        let restoredCount = 0;
+        for (const [name, settings] of Object.entries(saved)) {
+            if (!settings || typeof settings !== 'object') continue;
+            if (!_variableStateCache[name]) {
+                // 新規登録（値は後で getCurrentVariables で更新される）
+                _variableStateCache[name] = {
+                    value: '',
+                    displayType: settings.displayType || 'none',
+                    displayLength: settings.displayLength || '',
+                    displayCoordX: settings.displayCoordX || '',
+                    displayCoordY: settings.displayCoordY || '',
+                    displayFont: settings.displayFont || '14',
+                    displayName: settings.displayName === true,
+                    nameCoordX: settings.nameCoordX || '',
+                    nameCoordY: settings.nameCoordY || '',
+                };
+                restoredCount++;
+            } else {
+                // 既存キャッシュの表示設定のみ上書き（値は維持）
+                const c = _variableStateCache[name];
+                if (settings.displayType) c.displayType = settings.displayType;
+                if (settings.displayLength !== undefined) c.displayLength = settings.displayLength;
+                if (settings.displayCoordX !== undefined) c.displayCoordX = settings.displayCoordX;
+                if (settings.displayCoordY !== undefined) c.displayCoordY = settings.displayCoordY;
+                if (settings.displayFont !== undefined) c.displayFont = settings.displayFont;
+                if (settings.displayName !== undefined) c.displayName = settings.displayName;
+                if (settings.nameCoordX !== undefined) c.nameCoordX = settings.nameCoordX;
+                if (settings.nameCoordY !== undefined) c.nameCoordY = settings.nameCoordY;
+                restoredCount++;
+            }
+        }
+        if (restoredCount > 0) {
+            console.log(LOG, `💾 表示設定を復元: ${charName} (${restoredCount}件)`);
+            // 復元後は再描画が必要
+            _lastRenderKey = '';
+        }
+    }
     // ★ バトル状態
     let _battleActive = false;
     let _battlePrevChatHidden = null;
@@ -1582,6 +1669,8 @@ import('./sound_effects.js').catch(err => {
                     };
                 }
             }
+            // ★ 追加: キャッシュ更新後に永続化をスケジュール
+            scheduleSaveDisplaySettings();
         }
     
         // 2. キャッシュから描画すべき変数を抽出する
@@ -1833,7 +1922,7 @@ import('./sound_effects.js').catch(err => {
                         
                         // ★ 追加: 変数表示キャッシュを完全にクリア（別キャラの変数表示を防止）
                         _variableStateCache = {};
-
+                        loadDisplaySettingsFromStorage();
 
                         // 2) body の UI 制御クラスをすべて解除
                         //    （これがないと旧キャラの hide 設定が残る）
@@ -1907,15 +1996,15 @@ import('./sound_effects.js').catch(err => {
     async function init() {
         if (_initialized) return;
         _initialized = true;
-        
-        // ★ 追加: 初期化時に変数表示キャッシュをクリア
-        _variableStateCache = {};
-        
         const ready = await waitForLBE();
         if (!ready) { _initialized = false; setTimeout(init, 1000); return; }
         ensurePanel();
         ensureBattleCommands();
         setupEventListeners();
+        
+        // ★ 追加: 起動時にキャラクターが選択済みなら表示設定を復元
+        loadDisplaySettingsFromStorage();
+        
         await render();
         setInterval(render, POLL_INTERVAL_MS);
         console.log(LOG, '初期化完了');
