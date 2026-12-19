@@ -2096,8 +2096,15 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             delBtn.title = _t('lbe.choice.del_title', 'この選択肢を削除');
             delBtn.style.cssText = 'width:auto;margin:0;padding:2px 6px;height:auto;line-height:1.2;font-size:12px;flex-shrink:0;';
             delBtn.addEventListener('click', () => {
-                data.choices.splice(idx, 1);
-                renderChoices();
+                const deletedVarName = v.name;  // ★ 削除する変数名を保持
+                data.variables.splice(idx, 1);
+                
+                // ★ 追加: キャッシュからも即座に削除
+                if (deletedVarName && window.VariableManager?._removeFromCache) {
+                    window.VariableManager._removeFromCache(deletedVarName);
+                }
+                
+                renderVariables();
                 onChange(data);
             });
             row.appendChild(delBtn);
