@@ -1620,7 +1620,16 @@ import('./sound_effects.js').catch(err => {
             console.warn(LOG, '全変数値の復元に失敗:', e);
         }
     }
-        
+    
+    // ★ 追加: キャッシュから特定の変数を削除する関数
+    function _removeFromCache(varName) {
+        if (!varName || !_variableStateCache[varName]) return;
+        delete _variableStateCache[varName];
+        console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
+        _lastRenderKey = '';
+        scheduleRender();
+    }
+    
     function renderPanel(panel, result) {
         if (!panel) return;
     
@@ -2068,6 +2077,7 @@ import('./sound_effects.js').catch(err => {
         showAttackSequenceAsync,
         showBattleEndFloatAsync,
         updateBattleCommandsState,
+        _removeFromCache,  // ★ 追加
         _debug: () => ({
             worldName: getWorldName(),
             worldNameCandidates: getWorldNameCandidates(),
