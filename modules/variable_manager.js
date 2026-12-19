@@ -694,7 +694,7 @@ import('./sound_effects.js').catch(err => {
         panel.style.height = '100vh';
         panel.style.pointerEvents = 'none';   // パネル自体はクリック透過
         panel.style.overflow = 'hidden';
-        panel.style.zIndex = '10000';
+        panel.style.zIndex = '3000';
         panel.style.margin = '0';
         panel.style.padding = '0';
         document.body.appendChild(panel);
