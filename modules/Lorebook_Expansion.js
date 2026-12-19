@@ -209,22 +209,38 @@ function normalizeLexData(raw) {
                 return '';
             }).filter(Boolean)
             : [],
+
         variables: Array.isArray(raw.variables)
             ? raw.variables
-                .filter(v => v && typeof v === 'object')
-                .map(v => ({
-                    type: v.type === 'number' ? 'number' : 'string',
-                    name: typeof v.name === 'string' ? v.name : '',
-                    value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
-                    displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
-                    displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
-                    displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
-                    displayCoordY: (typeof v.displayCoordY === 'string' || typeof v.displayCoordY === 'number') ? String(v.displayCoordY) : '',
-                    displayFont: (typeof v.displayFont === 'string' || typeof v.displayFont === 'number') ? String(v.displayFont) : '14',
-                    displayName: v.displayName === true,
-                    nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
-                    nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
-                }))
+                  .filter(v => v && typeof v === 'object')
+                  .map(v => {
+                      const normalized = {
+                          type: v.type === 'number' ? 'number' : 'string',
+                          name: typeof v.name === 'string' ? v.name : '',
+                          value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
+                          // ★ 表示制御用プロパティ
+                          displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
+                          displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
+                          displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
+                          displayCoordY: (typeof v.displayCoordY === 'string' || typeof v.displayCoordY === 'number') ? String(v.displayCoordY) : '',
+                          displayFont: (typeof v.displayFont === 'string' || typeof v.displayFont === 'number') ? String(v.displayFont) : '14',
+                          displayName: v.displayName === true,
+                          nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
+                          nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
+                      };
+                      
+                      // ★ デバッグログ
+                      if (normalized.name) {
+                          console.log('[LBE] 📝 変数を正規化:', {
+                              name: normalized.name,
+                              displayType: normalized.displayType,
+                              displayCoordX: normalized.displayCoordX,
+                              displayCoordY: normalized.displayCoordY,
+                          });
+                      }
+                      
+                      return normalized;
+                  })
             : [],
     };
 }
