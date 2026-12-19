@@ -147,6 +147,7 @@ function normalizeLexData(raw) {
             variables: [],
         };
     }
+    
     // ── templates の正規化 ──
     let templates = [];
     if (Array.isArray(raw.templates) && raw.templates.length > 0) {
@@ -173,6 +174,7 @@ function normalizeLexData(raw) {
                 : '1280x720',
         }];
     }
+    
     // ── selectedTemplate の正規化 ──
     let selectedTemplate = '0';
     const rawSel = typeof raw.selectedTemplate === 'string' ? raw.selectedTemplate.trim() : '';
@@ -183,6 +185,7 @@ function normalizeLexData(raw) {
     } else {
         selectedTemplate = '0';
     }
+    
     // ── ミラー ──
     const mirrorIdx = selectedTemplate === 'random' ? 0 : parseInt(selectedTemplate, 10);
     const mirror = templates[mirrorIdx] || {
@@ -190,6 +193,7 @@ function normalizeLexData(raw) {
         negative_prompt: '',
         resolution: '1280x720',
     };
+    
     return {
         img_prompt: mirror.img_prompt,
         negative_prompt: mirror.negative_prompt,
@@ -197,9 +201,18 @@ function normalizeLexData(raw) {
         templates,
         selectedTemplate,
         choices: Array.isArray(raw.choices)
-            ? raw.choices.map(c => normalizeChoiceItem(c)).filter(Boolean)
+            ? raw.choices.map(c => {
+                if (typeof c === 'string') return c.trim();
+                if (c && typeof c === 'object') {
+                    const num = (c.id ?? c.number ?? c.code ?? c.num ?? '').toString().trim();
+                    const txt = (c.text ?? c.content ?? c.label ?? '').toString().trim();
+                    if (num && txt) return txt.startsWith(num) ? txt : `${num}${txt}`;
+                    return num || txt;
+                }
+                return '';
+            }).filter(Boolean)
             : [],
-        // ★ 表示制御プロパティの正規化
+        // ★ 表示制御プロパティの正規化（ここにスペースが入らないように注意）
         variables: Array.isArray(raw.variables)
             ? raw.variables
                 .filter(v => v && typeof v === 'object')
