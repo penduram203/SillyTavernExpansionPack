@@ -1536,10 +1536,20 @@ import('./sound_effects.js').catch(err => {
             console.warn(LOG, '全変数表示設定のロードに失敗:', e);
         }
     }
-    
+        
     function renderPanel(panel, result) {
         if (!panel) return;
-    
+   
+        // ★ 追加: result が ok でない場合（キャラクター未選択、worldNameなし等）は
+        // キャッシュを完全にクリアし、パネルを非表示にする
+        if (!result.ok) {
+            _variableStateCache = {};
+            panel.innerHTML = '';
+            panel.style.display = 'none';
+            _lastRenderKey = '';
+            return;
+        }
+
         // ★ パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
@@ -1803,11 +1813,8 @@ import('./sound_effects.js').catch(err => {
                     const charChanged = (_lastResetCharName !== currentCharName);
                     const prevCharName = _lastResetCharName;
                     _lastResetCharName = currentCharName;
-
                     if (_battleActive && !_battleEndingInProgress && !_actionInProgress) endBattle();
-
                     // ★ キャラが変わった場合は即座にフラグと UI をリセット
-                    //   （旧キャラの変数で UI が非表示のまま引き継がれるのを防ぐ）
                     if (charChanged) {
                         if (prevCharName !== null || currentCharName !== null) {
                             console.log(
@@ -1815,12 +1822,15 @@ import('./sound_effects.js').catch(err => {
                                 `(旧="${prevCharName || '(none)'}", 新="${currentCharName || '(none)'}")`
                             );
                         }
-
                         // 1) フラグを即座にデフォルトへ（UI 表示状態）
                         _commonRuleFlags = { ok: false, rpgMode: false, choicesMode: false, titleScreen: false, chatWindow: true, worldName: null };
                         _commonRuleFlagsLastRefresh = 0;
                         _commonRuleFlagsCharName = null;
                         _lastBattleStartVar = false;
+                        
+                        // ★ 追加: 変数表示キャッシュを完全にクリア（別キャラの変数表示を防止）
+                        _variableStateCache = {};
+
 
                         // 2) body の UI 制御クラスをすべて解除
                         //    （これがないと旧キャラの hide 設定が残る）
@@ -1894,15 +1904,15 @@ import('./sound_effects.js').catch(err => {
     async function init() {
         if (_initialized) return;
         _initialized = true;
+        
+        // ★ 追加: 初期化時に変数表示キャッシュをクリア
+        _variableStateCache = {};
+        
         const ready = await waitForLBE();
         if (!ready) { _initialized = false; setTimeout(init, 1000); return; }
         ensurePanel();
         ensureBattleCommands();
         setupEventListeners();
-        
-        // ★ 追加: 初期化時に全エントリの表示設定をロードしてキャッシュに復元
-        await loadAllVariableDisplaySettings();
-        
         await render();
         setInterval(render, POLL_INTERVAL_MS);
         console.log(LOG, '初期化完了');
