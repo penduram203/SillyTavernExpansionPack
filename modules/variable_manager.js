@@ -137,9 +137,10 @@ import('./sound_effects.js').catch(err => {
         for (const [name, settings] of Object.entries(saved)) {
             if (!settings || typeof settings !== 'object') continue;
             if (!_variableStateCache[name]) {
-                // 新規登録（値は後で getCurrentVariables で更新される）
+                // ★ 修正: 値は復元せず、表示設定のみを復元
+                // 値は loadAllVariableDisplaySettings で全エントリから取得される
                 _variableStateCache[name] = {
-                    value: '',
+                    value: null,  // ★ 未設定状態を示す null に変更
                     displayType: settings.displayType || 'none',
                     displayLength: settings.displayLength || '',
                     displayCoordX: settings.displayCoordX || '',
@@ -149,7 +150,6 @@ import('./sound_effects.js').catch(err => {
                     nameCoordX: settings.nameCoordX || '',
                     nameCoordY: settings.nameCoordY || '',
                 };
-                restoredCount++;
             } else {
                 // 既存キャッシュの表示設定のみ上書き（値は維持）
                 const c = _variableStateCache[name];
@@ -1573,11 +1573,10 @@ import('./sound_effects.js').catch(err => {
         container.classList.toggle('variable-battle-commands-waiting', shouldBeWaiting);
     }
 
-    // ★ 追加: 全エントリの変数表示設定をキャッシュに復元する関数
+    // ★ 修正: 全エントリをスキャンして、表示設定と値の両方を復元
     let _displaySettingsLoaded = false;
     
     async function loadAllVariableDisplaySettings() {
-        if (_displaySettingsLoaded) return;
         const worldName = getWorldName();
         if (!worldName) return;
     
@@ -1594,33 +1593,31 @@ import('./sound_effects.js').catch(err => {
                     for (const v of data.variables) {
                         if (v && typeof v.name === 'string' && v.name) {
                             const dt = v.displayType || 'none';
-                            if (dt !== 'none') {
-                                if (!_variableStateCache[v.name]) {
-                                    // 新規登録
-                                    _variableStateCache[v.name] = {
-                                        value: v.value,
-                                        displayType: dt,
-                                        displayLength: v.displayLength || '',
-                                        displayCoordX: v.displayCoordX || '',
-                                        displayCoordY: v.displayCoordY || '',
-                                        displayFont: v.displayFont || '14',
-                                        displayName: v.displayName === true,
-                                        nameCoordX: v.nameCoordX || '',
-                                        nameCoordY: v.nameCoordY || '',
-                                    };
-                                } else {
-                                    // 既にキャッシュにある場合は、値だけ最新のエントリから取得したもので更新（表示設定は維持）
-                                    _variableStateCache[v.name].value = v.value;
-                                }
+                            // ★ 修正: キャッシュに既にエントリがある場合は値を更新、なければ新規登録
+                            if (!_variableStateCache[v.name]) {
+                                _variableStateCache[v.name] = {
+                                    value: v.value,
+                                    displayType: dt,
+                                    displayLength: v.displayLength || '',
+                                    displayCoordX: v.displayCoordX || '',
+                                    displayCoordY: v.displayCoordY || '',
+                                    displayFont: v.displayFont || '14',
+                                    displayName: v.displayName === true,
+                                    nameCoordX: v.nameCoordX || '',
+                                    nameCoordY: v.nameCoordY || '',
+                                };
+                            } else {
+                                // 既存キャッシュの値を最新のエントリの値で上書き
+                                _variableStateCache[v.name].value = v.value;
                             }
                         }
                     }
                 }
             }
             _displaySettingsLoaded = true;
-            console.log(LOG, '全エントリの変数表示設定をキャッシュに復元しました');
+            console.log(LOG, '💾 全エントリの変数値を表示設定とともに復元しました');
         } catch (e) {
-            console.warn(LOG, '全変数表示設定のロードに失敗:', e);
+            console.warn(LOG, '全変数値の復元に失敗:', e);
         }
     }
         
@@ -1922,7 +1919,11 @@ import('./sound_effects.js').catch(err => {
                         
                         // ★ 追加: 変数表示キャッシュを完全にクリア（別キャラの変数表示を防止）
                         _variableStateCache = {};
+                        // ★ 追加: 新しいキャラクターの表示設定と値を復元（非同期実行）
                         loadDisplaySettingsFromStorage();
+                        loadAllVariableDisplaySettings().then(() => {
+                            scheduleRender();
+                        }).catch(e => console.warn(LOG, e));
 
                         // 2) body の UI 制御クラスをすべて解除
                         //    （これがないと旧キャラの hide 設定が残る）
@@ -1996,14 +1997,19 @@ import('./sound_effects.js').catch(err => {
     async function init() {
         if (_initialized) return;
         _initialized = true;
+        
+        // ★ 追加: 初期化時に変数表示キャッシュをクリア
+        _variableStateCache = {};
+        
         const ready = await waitForLBE();
         if (!ready) { _initialized = false; setTimeout(init, 1000); return; }
         ensurePanel();
         ensureBattleCommands();
         setupEventListeners();
         
-        // ★ 追加: 起動時にキャラクターが選択済みなら表示設定を復元
+        // ★ 修正: 表示設定を復元した後に、全エントリの値も復元
         loadDisplaySettingsFromStorage();
+        await loadAllVariableDisplaySettings();  // ★ 追加
         
         await render();
         setInterval(render, POLL_INTERVAL_MS);
