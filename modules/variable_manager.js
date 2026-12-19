@@ -81,7 +81,8 @@ import('./sound_effects.js').catch(err => {
     let _lastRenderKey = '';
     let _renderInFlight = false;
     let _initialized = false;
-
+    // ★ 追加: 変数名ごとの表示設定と最新の値を保持するグローバルキャッシュ
+    let _variableStateCache = {}; 
     // ★ バトル状態
     let _battleActive = false;
     let _battlePrevChatHidden = null;
@@ -1496,20 +1497,6 @@ import('./sound_effects.js').catch(err => {
 
     function renderPanel(panel, result) {
         if (!panel) return;
-        // ★ 追加: result の内容をコンソールに出力
-        console.log('[VarManager] 📊 renderPanel result:', result);
-        if (result.entry) {
-            console.log('[VarManager] 📊 renderPanel entry:', result.entry);
-        }
-        
-        const varMap = {};
-        if (result.ok && Array.isArray(result.variables)) {
-            for (const v of result.variables) {
-                if (v && typeof v.name === 'string' && v.name) {
-                    varMap[v.name] = v;
-                }
-            }
-        }
     
         // ★ パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
@@ -1519,38 +1506,50 @@ import('./sound_effects.js').catch(err => {
         panel.style.pointerEvents = 'none';
         panel.style.overflow = 'hidden';
         panel.style.zIndex = '10000';
-        panel.style.display = '';  // ★ 明示的に表示状態にする
+        panel.style.display = '';
     
-        console.log('[VarManager] 📊 renderPanel 開始', {
-            resultOk: result?.ok,
-            variablesCount: Array.isArray(result?.variables) ? result.variables.length : 0,
-            battleActive: _battleActive,
-        });
+        // 1. 今回取得できた変数でグローバルキャッシュを更新する
+        if (result.ok && Array.isArray(result.variables)) {
+            for (const v of result.variables) {
+                if (v && typeof v.name === 'string' && v.name) {
+                    _variableStateCache[v.name] = {
+                        value: v.value,
+                        displayType: v.displayType || 'none',
+                        displayLength: v.displayLength || '',
+                        displayCoordX: v.displayCoordX || '',
+                        displayCoordY: v.displayCoordY || '',
+                        displayFont: v.displayFont || '14',
+                        displayName: v.displayName === true,
+                        nameCoordX: v.nameCoordX || '',
+                        nameCoordY: v.nameCoordY || '',
+                    };
+                }
+            }
+        }
     
-        const variables = (result.ok && Array.isArray(result.variables)) ? result.variables : [];
-    
-        // ★ デバッグ: 各変数の詳細を出力
-        if (variables.length > 0) {
-            console.log('[VarManager] 🔍 変数リスト:');
-            variables.forEach((v, idx) => {
-                console.log(`  [${idx}]`, {
-                    name: v.name,
-                    type: v.type,
-                    value: v.value,
-                    displayType: v.displayType,
-                    displayCoordX: v.displayCoordX,
-                    displayCoordY: v.displayCoordY,
-                    displayFont: v.displayFont,
-                    displayName: v.displayName,
+        // 2. キャッシュから描画すべき変数を抽出する
+        //    （表示設定が 'none' でないもののみを対象にする）
+        const variablesToRender = [];
+        for (const [name, state] of Object.entries(_variableStateCache)) {
+            if (state.displayType && state.displayType !== 'none') {
+                variablesToRender.push({
+                    name: name,
+                    value: state.value,
+                    displayType: state.displayType,
+                    displayLength: state.displayLength,
+                    displayCoordX: state.displayCoordX,
+                    displayCoordY: state.displayCoordY,
+                    displayFont: state.displayFont,
+                    displayName: state.displayName,
+                    nameCoordX: state.nameCoordX,
+                    nameCoordY: state.nameCoordY,
                 });
-            });
-        } else {
-            console.warn('[VarManager] ⚠️ 変数が空です');
+            }
         }
     
         // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
-            vars: variables.map(v => ({
+            vars: variablesToRender.map(v => ({
                 name: v.name,
                 value: v.value,
                 displayType: v.displayType,
@@ -1559,7 +1558,6 @@ import('./sound_effects.js').catch(err => {
             cachedEnemyName: _cachedEnemyName,
         });
         if (signature === _lastRenderKey) {
-            console.log('[VarManager] ⏭️ シグネチャ変更なし → 再描画スキップ');
             return;
         }
         _lastRenderKey = signature;
@@ -1568,46 +1566,17 @@ import('./sound_effects.js').catch(err => {
         let renderedCount = 0;
     
         // ── 各変数を走査して displayType に応じて描画 ──
-        for (const v of variables) {
-            if (!v || !v.name) {
-                console.warn('[VarManager] ⚠️ 変数名が空:', v);
-                continue;
-            }
+        for (const v of variablesToRender) {
+            if (!v || !v.name) continue;
     
-            // ── displayType の決定（後方互換フォールバック付き） ──
-            let dt = typeof v.displayType === 'string' ? v.displayType.trim() : '';
-            if (!dt) {
-                // 旧データ（displayType未設定）互換
-                if (v.name === '場所') {
-                    dt = 'display';
-                    console.log(`[VarManager] 🔄 "${v.name}" → display (後方互換)`);
-                } else if (v.name === '敵キャラの現在HP' && _battleActive) {
-                    dt = 'bar';
-                    console.log(`[VarManager] 🔄 "${v.name}" → bar (後方互換)`);
-                } else if (v.name === '敵キャラの名前' && _battleActive) {
-                    dt = 'display';
-                    console.log(`[VarManager] 🔄 "${v.name}" → display (後方互換)`);
-                } else {
-                    dt = 'none';
-                    console.log(`[VarManager] ⚠️ "${v.name}" → none (表示なし)`);
-                    continue;
-                }
-            }
-    
-            if (dt === 'none') {
-                console.log(`[VarManager] ⏭️ "${v.name}" (displayType=none) → スキップ`);
-                continue;
-            }
-    
-            console.log(`[VarManager] 🎨 "${v.name}" を描画 (displayType=${dt})`);
+            const dt = v.displayType;
+            if (dt === 'none') continue;
     
             // ── 座標・フォントサイズの取得 ──
             const coordX = parseFloat(v.displayCoordX) || 0;
             const coordY = parseFloat(v.displayCoordY) || 0;
             const fontSize = parseInt(v.displayFont, 10);
             const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
-    
-            console.log(`[VarManager] 📍 座標: (${coordX}, ${coordY}), フォント: ${validFont}px`);
     
             // ============================================================
             // ★ displayType === 'display' : テキスト表示
@@ -1638,7 +1607,6 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(el);
                 renderedCount++;
-                console.log(`[VarManager] ✅ "${v.name}" テキスト表示完了: "${displayValue}"`);
     
                 // ── 名前表示 ──
                 if (v.displayName === true) {
@@ -1660,7 +1628,6 @@ import('./sound_effects.js').catch(err => {
                         font-weight: bold;
                     `;
                     panel.appendChild(nameEl);
-                    console.log(`[VarManager] ✅ "${v.name}" の名前表示を追加`);
                 }
             }
             // ============================================================
@@ -1670,8 +1637,6 @@ import('./sound_effects.js').catch(err => {
                 const curVal = parseFloat(v.value) || 0;
                 const maxVal = parseFloat(v.displayLength) || 100;
                 const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
-    
-                console.log(`[VarManager] 📊 バー描画: 現在値=${curVal}, 最大値=${maxVal}, 比率=${ratio}`);
     
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
@@ -1707,7 +1672,6 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-                console.log(`[VarManager] ✅ "${v.name}" バー表示完了`);
     
                 // ── 名前表示 ──
                 if (v.displayName === true) {
@@ -1729,12 +1693,9 @@ import('./sound_effects.js').catch(err => {
                         font-weight: bold;
                     `;
                     panel.appendChild(nameEl);
-                    console.log(`[VarManager] ✅ "${v.name}" の名前表示を追加`);
                 }
             }
         }
-    
-        console.log(`[VarManager] 🎯 renderPanel 完了: ${renderedCount} 個の要素を描画`);
     }
 
     async function render() {
