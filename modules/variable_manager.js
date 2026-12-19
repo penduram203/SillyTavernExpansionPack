@@ -1539,17 +1539,16 @@ import('./sound_effects.js').catch(err => {
         
     function renderPanel(panel, result) {
         if (!panel) return;
-   
-        // ★ 追加: result が ok でない場合（キャラクター未選択、worldNameなし等）は
-        // キャッシュを完全にクリアし、パネルを非表示にする
+    
+        // ★ 修正: result.ok でない場合（キャラ未選択など）は、
+        // キャッシュをクリアせず、単にパネルを非表示にするだけ
         if (!result.ok) {
-            _variableStateCache = {};
             panel.innerHTML = '';
             panel.style.display = 'none';
             _lastRenderKey = '';
             return;
         }
-
+    
         // ★ パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
@@ -1557,13 +1556,19 @@ import('./sound_effects.js').catch(err => {
         panel.style.height = '100vh';
         panel.style.pointerEvents = 'none';
         panel.style.overflow = 'hidden';
-        panel.style.zIndex = '3000';
+        panel.style.zIndex = '10000';
         panel.style.display = '';
     
-        // 1. 今回取得できた変数でグローバルキャッシュを更新する
+        // ============================================================
+        // ★ 修正: 現在のエントリの変数でキャッシュを「マージ更新」する
+        //   ※ 削除は行わない（別エントリの変数設定を維持するため）
+        //   ※ キャッシュのクリアは resetOnChange（キャラ変更時）でのみ実行される
+        // ============================================================
         if (result.ok && Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
+                    // 既存のキャッシュがあれば、値と表示設定を最新で上書き
+                    // なければ新規登録
                     _variableStateCache[v.name] = {
                         value: v.value,
                         displayType: v.displayType || 'none',
@@ -1621,7 +1626,6 @@ import('./sound_effects.js').catch(err => {
             if (!v || !v.name) continue;
     
             const dt = v.displayType;
-            // ★ 修正: 「場所」などの専用処理を削除し、displayType のみで判定
             if (dt === 'none') continue;
     
             // ── 座標・フォントサイズの取得 ──
@@ -1635,7 +1639,6 @@ import('./sound_effects.js').catch(err => {
             // ============================================================
             if (dt === 'display') {
                 let displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
-                // 敵キャラの名前はキャッシュ値を優先
                 if (v.name === '敵キャラの名前' && _cachedEnemyName) {
                     displayValue = _cachedEnemyName;
                 }
