@@ -1497,7 +1497,7 @@ import('./sound_effects.js').catch(err => {
 
     function renderPanel(panel, result) {
         if (!panel) return;
-    
+   
         // ★ パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
@@ -1506,17 +1506,14 @@ import('./sound_effects.js').catch(err => {
         panel.style.pointerEvents = 'none';
         panel.style.overflow = 'hidden';
         panel.style.zIndex = '10000';
-        panel.style.display = '';
-    
-        // ============================================================
-        // ★ 修正: 現在の有効な変数でキャッシュを更新し、無効になった変数を削除する
-        // ============================================================
-        const currentVarNames = new Set();
-        
+        panel.style.display = '';  // ★ 明示的に表示状態にする
+   
+        // 1. 今回取得できた変数でグローバルキャッシュを更新する
+        //    ※ ここでは「追加・更新」のみ行い、既存のキャッシュは削除しない
+        //    これにより、他エントリで設定された変数の表示設定が維持される
         if (result.ok && Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
-                    currentVarNames.add(v.name);
                     _variableStateCache[v.name] = {
                         value: v.value,
                         displayType: v.displayType || 'none',
@@ -1531,16 +1528,7 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         }
-    
-        // キャッシュに残っているが、現在の有効な変数リストに含まれないものを削除する
-        // （これにより、変数名変更時の「旧名」の残骸が自動的に消去される）
-        for (const cachedName of Object.keys(_variableStateCache)) {
-            if (!currentVarNames.has(cachedName)) {
-                delete _variableStateCache[cachedName];
-            }
-        }
-        // ============================================================
-    
+   
         // 2. キャッシュから描画すべき変数を抽出する
         //    （表示設定が 'none' でないもののみを対象にする）
         const variablesToRender = [];
@@ -1560,7 +1548,7 @@ import('./sound_effects.js').catch(err => {
                 });
             }
         }
-    
+   
         // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
             vars: variablesToRender.map(v => ({
@@ -1575,23 +1563,23 @@ import('./sound_effects.js').catch(err => {
             return;
         }
         _lastRenderKey = signature;
-    
+   
         panel.innerHTML = '';
         let renderedCount = 0;
-    
+   
         // ── 各変数を走査して displayType に応じて描画 ──
         for (const v of variablesToRender) {
             if (!v || !v.name) continue;
-    
+   
             const dt = v.displayType;
             if (dt === 'none') continue;
-    
+   
             // ── 座標・フォントサイズの取得 ──
             const coordX = parseFloat(v.displayCoordX) || 0;
             const coordY = parseFloat(v.displayCoordY) || 0;
             const fontSize = parseInt(v.displayFont, 10);
             const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
-    
+   
             // ============================================================
             // ★ displayType === 'display' : テキスト表示
             // ============================================================
@@ -1601,7 +1589,7 @@ import('./sound_effects.js').catch(err => {
                 if (v.name === '敵キャラの名前' && _cachedEnemyName) {
                     displayValue = _cachedEnemyName;
                 }
-    
+   
                 const el = document.createElement('div');
                 el.className = 'variable-manager-value-text variable-display-value';
                 el.textContent = displayValue;
@@ -1621,7 +1609,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(el);
                 renderedCount++;
-    
+   
                 // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
@@ -1651,7 +1639,7 @@ import('./sound_effects.js').catch(err => {
                 const curVal = parseFloat(v.value) || 0;
                 const maxVal = parseFloat(v.displayLength) || 100;
                 const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
-    
+   
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
@@ -1672,7 +1660,7 @@ import('./sound_effects.js').catch(err => {
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-    
+   
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = String(Math.round(curVal));
@@ -1686,7 +1674,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-    
+   
                 // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
