@@ -1496,7 +1496,7 @@ import('./sound_effects.js').catch(err => {
         panel.style.height = '100vh';
         panel.style.pointerEvents = 'none';
         panel.style.overflow = 'hidden';
-        panel.style.zIndex = '10000';
+        panel.style.zIndex = '3000';
         panel.style.display = '';
     
         // 1. 今回取得できた変数でグローバルキャッシュを更新する
