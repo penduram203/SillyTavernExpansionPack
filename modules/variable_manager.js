@@ -1473,7 +1473,6 @@ import('./sound_effects.js').catch(err => {
         if (!container) return;
 
         const charName = getCurrentCharName();
-        const shouldShow = isVisibleForChar(charName) && _battleActive;
         container.style.display = shouldShow ? '' : 'none';
 
         if (!shouldShow) {
