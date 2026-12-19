@@ -1495,9 +1495,20 @@ import('./sound_effects.js').catch(err => {
     }
 
     function renderPanel(panel, result) {
-        if (!panel) {
-            console.warn('[VarManager] renderPanel: panel が null です');
-            return;
+        if (!panel) return;
+        // ★ 追加: result の内容をコンソールに出力
+        console.log('[VarManager] 📊 renderPanel result:', result);
+        if (result.entry) {
+            console.log('[VarManager] 📊 renderPanel entry:', result.entry);
+        }
+        
+        const varMap = {};
+        if (result.ok && Array.isArray(result.variables)) {
+            for (const v of result.variables) {
+                if (v && typeof v.name === 'string' && v.name) {
+                    varMap[v.name] = v;
+                }
+            }
         }
     
         // ★ パネルを絶対配置コンテナとして再設定
