@@ -793,14 +793,6 @@ import('./sound_effects.js').catch(err => {
         } catch (e) { return null; }
     }
 
-    // ============================================================
-    // ★ 表示制御（ロアブックの共通ルール変数ベース）
-    // ============================================================
-    function isVisibleForChar(charName) {
-        if (!charName) return false;
-        return _commonRuleFlags.rpgMode === true;
-    }
-
     function isStartButtonEnabledForChar(charName) {
         if (!charName) return false;
         return _commonRuleFlags.choicesMode === true;
@@ -1497,7 +1489,7 @@ import('./sound_effects.js').catch(err => {
 
     function renderPanel(panel, result) {
         if (!panel) return;
-   
+    
         // ★ パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
@@ -1506,11 +1498,9 @@ import('./sound_effects.js').catch(err => {
         panel.style.pointerEvents = 'none';
         panel.style.overflow = 'hidden';
         panel.style.zIndex = '10000';
-        panel.style.display = '';  // ★ 明示的に表示状態にする
-   
+        panel.style.display = '';
+    
         // 1. 今回取得できた変数でグローバルキャッシュを更新する
-        //    ※ ここでは「追加・更新」のみ行い、既存のキャッシュは削除しない
-        //    これにより、他エントリで設定された変数の表示設定が維持される
         if (result.ok && Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
@@ -1528,9 +1518,8 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         }
-   
+    
         // 2. キャッシュから描画すべき変数を抽出する
-        //    （表示設定が 'none' でないもののみを対象にする）
         const variablesToRender = [];
         for (const [name, state] of Object.entries(_variableStateCache)) {
             if (state.displayType && state.displayType !== 'none') {
@@ -1548,7 +1537,7 @@ import('./sound_effects.js').catch(err => {
                 });
             }
         }
-   
+    
         // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
             vars: variablesToRender.map(v => ({
@@ -1563,23 +1552,24 @@ import('./sound_effects.js').catch(err => {
             return;
         }
         _lastRenderKey = signature;
-   
+    
         panel.innerHTML = '';
         let renderedCount = 0;
-   
+    
         // ── 各変数を走査して displayType に応じて描画 ──
         for (const v of variablesToRender) {
             if (!v || !v.name) continue;
-   
+    
             const dt = v.displayType;
+            // ★ 変更: 場所変数の専用処理は削除。displayType のみで判定
             if (dt === 'none') continue;
-   
+    
             // ── 座標・フォントサイズの取得 ──
             const coordX = parseFloat(v.displayCoordX) || 0;
             const coordY = parseFloat(v.displayCoordY) || 0;
             const fontSize = parseInt(v.displayFont, 10);
             const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
-   
+    
             // ============================================================
             // ★ displayType === 'display' : テキスト表示
             // ============================================================
@@ -1589,7 +1579,7 @@ import('./sound_effects.js').catch(err => {
                 if (v.name === '敵キャラの名前' && _cachedEnemyName) {
                     displayValue = _cachedEnemyName;
                 }
-   
+    
                 const el = document.createElement('div');
                 el.className = 'variable-manager-value-text variable-display-value';
                 el.textContent = displayValue;
@@ -1609,7 +1599,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(el);
                 renderedCount++;
-   
+    
                 // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
@@ -1639,7 +1629,7 @@ import('./sound_effects.js').catch(err => {
                 const curVal = parseFloat(v.value) || 0;
                 const maxVal = parseFloat(v.displayLength) || 100;
                 const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
-   
+    
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
@@ -1660,7 +1650,7 @@ import('./sound_effects.js').catch(err => {
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-   
+    
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = String(Math.round(curVal));
@@ -1674,7 +1664,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-   
+    
                 // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
@@ -1703,55 +1693,37 @@ import('./sound_effects.js').catch(err => {
     async function render() {
         ensureBattleCommands();
         updateBattleCommandsState();
-
         if (_renderInFlight) return;
         _renderInFlight = true;
         try {
             await refreshCommonRuleFlags();
-
-            // ★ 選択肢モード / RPGモード時はユーザー発言を非表示
-            //    rpgMode または choicesMode が true の時だけ body に
-            //    varmgr-hide-user-messages を付与する。
-            //    CSS 側で .mes[is_user="true"] を display:none にする。
+            
+            // ★ 変更: RPGモード時のユーザー発言非表示は維持（選択肢モードの制御に使用）
             try {
                 const hideUserMessages =
                     _commonRuleFlags.rpgMode === true ||
                     _commonRuleFlags.choicesMode === true;
                 document.body.classList.toggle('varmgr-hide-user-messages', hideUserMessages);
             } catch (e) { /* ignore */ }
-
+            
             // ★ タイトル画面: RPGモード=1 かつ タイトル画面=1 の時のみ表示
-            //    場所・プレイヤー情報・チャットウィンドウを CSS で非表示にし、
-            //    画面中央にスタート / ロードボタンを表示する。
             try {
                 const titleActive = isTitleScreenActive();
                 document.body.classList.toggle('varmgr-title-screen', titleActive);
                 updateTitleScreenVisibility(titleActive);
             } catch (e) { /* ignore */ }
-
+            
             // ★ チャットウィンドウ: RPGモード=1 かつ チャットウィンドウ=0 の時のみ非表示
-            //    （タイトル画面=1 の場合は既に varmgr-title-screen で非表示になっている）
             try {
                 const hideChat = shouldHideChatWindow();
                 document.body.classList.toggle('varmgr-hide-chat-window', hideChat);
             } catch (e) { /* ignore */ }
-
-            const charName = getCurrentCharName();
+            
+            // ★ 変更: isVisibleForChar チェックを削除
+            // パネルは常に表示状態にする（displayType='none' でない変数があれば描画される）
             const panel = ensurePanel();
-
-            if (!isVisibleForChar(charName)) {
-                if (_battleActive && !_battleEndingInProgress) endBattle();
-                removeBattleStartButton();
-                if (panel) {
-                    panel.innerHTML = '';
-                    panel.style.display = 'none';
-                }
-                _lastRenderKey = '';
-                return;
-            }
-
-            panel.style.display = '';
-
+            panel.style.display = '';  // ★ 常に表示
+            
             const result = await getCurrentVariables();
             updateBattleUI(result);
             renderPanel(panel, result);
@@ -1906,7 +1878,6 @@ import('./sound_effects.js').catch(err => {
         tryMatchCommonRule,
         getWorldNameCandidates,
         getWorldName,
-        isVisibleForChar,
         isStartButtonEnabledForChar,
         shouldShowBattleStartButton,
         // ★ バトル開始変数のキャッシュを返す（keyconfig.js が参照）
