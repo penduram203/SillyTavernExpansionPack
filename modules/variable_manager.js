@@ -1620,6 +1620,88 @@ import('./sound_effects.js').catch(err => {
             console.warn(LOG, '全変数値の復元に失敗:', e);
         }
     }
+
+    // ★ 追加: ロアブック上に存在しない変数をキャッシュ＆ストレージから一掃する
+    async function purgeOrphanedVariables() {
+        const charName = getCurrentCharName();
+        if (!charName) return 0;
+        
+        const worldName = getWorldName();
+        if (!worldName) return 0;
+        
+        // 1. ロアブックの全エントリをスキャンして変数名のホワイトリストを作成
+        const validVarNames = new Set();
+        try {
+            const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+            if (entries) {
+                const entryList = Array.isArray(entries) ? entries : Object.values(entries);
+                for (const entry of entryList) {
+                    if (!entry || entry.uid === null || entry.uid === undefined) continue;
+                    try {
+                        const data = window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                        if (data && Array.isArray(data.variables)) {
+                            for (const v of data.variables) {
+                                if (v && typeof v.name === 'string' && v.name) {
+                                    validVarNames.add(v.name);
+                                }
+                            }
+                        }
+                    } catch (e) { /* ignore per-entry error */ }
+                }
+            }
+        } catch (e) {
+            console.warn(LOG, 'purgeOrphanedVariables: エントリ取得失敗', e);
+            return 0;
+        }
+        
+        // 2. メモリキャッシュから残骸を削除
+        let removedFromCache = 0;
+        for (const cachedName of Object.keys(_variableStateCache)) {
+            if (!validVarNames.has(cachedName)) {
+                delete _variableStateCache[cachedName];
+                removedFromCache++;
+            }
+        }
+        
+        // 3. 永続化ストレージからも残骸を削除
+        let removedFromStorage = 0;
+        try {
+            const s = _ensureExtSettings();
+            if (s?.displaySettingsByChar?.[charName]) {
+                const saved = s.displaySettingsByChar[charName];
+                for (const savedName of Object.keys(saved)) {
+                    if (!validVarNames.has(savedName)) {
+                        delete saved[savedName];
+                        removedFromStorage++;
+                    }
+                }
+                if (removedFromStorage > 0) {
+                    try {
+                        const ctx = getSTContext();
+                        if (typeof ctx?.saveSettingsDebounced === 'function') {
+                            ctx.saveSettingsDebounced();
+                        }
+                    } catch (e) { /* ignore */ }
+                }
+            }
+        } catch (e) {
+            console.warn(LOG, 'purgeOrphanedVariables: ストレージクリーニング失敗', e);
+        }
+        
+        const totalRemoved = removedFromCache + removedFromStorage;
+        if (totalRemoved > 0) {
+            console.log(
+                LOG,
+                `🧹 孤立した変数を削除: キャッシュ=${removedFromCache}件, ` +
+                `ストレージ=${removedFromStorage}件 (char="${charName}", world="${worldName}", ` +
+                `有効変数=${validVarNames.size}件)`
+            );
+            _lastRenderKey = '';
+            scheduleRender();
+        }
+        
+        return totalRemoved;
+    }
     
     // ★ 追加: キャッシュから特定の変数を削除する関数
     function _removeFromCache(varName) {
@@ -1934,14 +2016,16 @@ import('./sound_effects.js').catch(err => {
                         _commonRuleFlagsLastRefresh = 0;
                         _commonRuleFlagsCharName = null;
                         _lastBattleStartVar = false;
-                        
-                        // ★ 追加: 変数表示キャッシュを完全にクリア（別キャラの変数表示を防止）
+
+                        // ★ キャラ変更時にキャッシュをクリア
                         _variableStateCache = {};
-                        // ★ 追加: 新しいキャラクターの表示設定と値を復元（非同期実行）
+                        
+                        // ★ 新しいキャラクターの表示設定と値を復元し、孤立変数を掃除
                         loadDisplaySettingsFromStorage();
-                        loadAllVariableDisplaySettings().then(() => {
-                            scheduleRender();
-                        }).catch(e => console.warn(LOG, e));
+                        loadAllVariableDisplaySettings()
+                            .then(() => purgeOrphanedVariables())
+                            .then(() => scheduleRender())
+                            .catch(e => console.warn(LOG, e));
 
                         // 2) body の UI 制御クラスをすべて解除
                         //    （これがないと旧キャラの hide 設定が残る）
@@ -2045,19 +2129,16 @@ import('./sound_effects.js').catch(err => {
     async function init() {
         if (_initialized) return;
         _initialized = true;
-        
-        // ★ 追加: 初期化時に変数表示キャッシュをクリア
-        _variableStateCache = {};
-        
         const ready = await waitForLBE();
         if (!ready) { _initialized = false; setTimeout(init, 1000); return; }
         ensurePanel();
         ensureBattleCommands();
         setupEventListeners();
         
-        // ★ 修正: 表示設定を復元した後に、全エントリの値も復元
+        // ★ 追加: 起動時に表示設定を復元し、孤立した変数を掃除
         loadDisplaySettingsFromStorage();
-        await loadAllVariableDisplaySettings();  // ★ 追加
+        await loadAllVariableDisplaySettings();
+        await purgeOrphanedVariables();
         
         await render();
         setInterval(render, POLL_INTERVAL_MS);
@@ -2117,6 +2198,7 @@ import('./sound_effects.js').catch(err => {
         showBattleEndFloatAsync,
         updateBattleCommandsState,
         _removeFromCache,  // ★ 追加
+        purgeOrphanedVariables,
         _debug: () => ({
             worldName: getWorldName(),
             worldNameCandidates: getWorldNameCandidates(),
