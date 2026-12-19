@@ -1508,10 +1508,15 @@ import('./sound_effects.js').catch(err => {
         panel.style.zIndex = '10000';
         panel.style.display = '';
     
-        // 1. 今回取得できた変数でグローバルキャッシュを更新する
+        // ============================================================
+        // ★ 修正: 現在の有効な変数でキャッシュを更新し、無効になった変数を削除する
+        // ============================================================
+        const currentVarNames = new Set();
+        
         if (result.ok && Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
+                    currentVarNames.add(v.name);
                     _variableStateCache[v.name] = {
                         value: v.value,
                         displayType: v.displayType || 'none',
@@ -1526,6 +1531,15 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         }
+    
+        // キャッシュに残っているが、現在の有効な変数リストに含まれないものを削除する
+        // （これにより、変数名変更時の「旧名」の残骸が自動的に消去される）
+        for (const cachedName of Object.keys(_variableStateCache)) {
+            if (!currentVarNames.has(cachedName)) {
+                delete _variableStateCache[cachedName];
+            }
+        }
+        // ============================================================
     
         // 2. キャッシュから描画すべき変数を抽出する
         //    （表示設定が 'none' でないもののみを対象にする）
