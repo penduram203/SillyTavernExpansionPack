@@ -199,23 +199,23 @@ function normalizeLexData(raw) {
         choices: Array.isArray(raw.choices)
             ? raw.choices.map(c => normalizeChoiceItem(c)).filter(Boolean)
             : [],
-        // ★ ここが表示制御プロパティを追加する重要な部分です
+        // ★ 表示制御プロパティの正規化
         variables: Array.isArray(raw.variables)
             ? raw.variables
-                  .filter(v => v && typeof v === 'object')
-                  .map(v => ({
-                      type: v.type === 'number' ? 'number' : 'string',
-                      name: typeof v.name === 'string' ? v.name : '',
-                      value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
-                      displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
-                      displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
-                      displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
-                      displayCoordY: (typeof v.displayCoordY === 'string' || typeof v.displayCoordY === 'number') ? String(v.displayCoordY) : '',
-                      displayFont: (typeof v.displayFont === 'string' || typeof v.displayFont === 'number') ? String(v.displayFont) : '14',
-                      displayName: v.displayName === true,
-                      nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
-                      nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
-                  }))
+                .filter(v => v && typeof v === 'object')
+                .map(v => ({
+                    type: v.type === 'number' ? 'number' : 'string',
+                    name: typeof v.name === 'string' ? v.name : '',
+                    value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
+                    displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
+                    displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
+                    displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
+                    displayCoordY: (typeof v.displayCoordY === 'string' || typeof v.displayCoordY === 'number') ? String(v.displayCoordY) : '',
+                    displayFont: (typeof v.displayFont === 'string' || typeof v.displayFont === 'number') ? String(v.displayFont) : '14',
+                    displayName: v.displayName === true,
+                    nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
+                    nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
+                }))
             : [],
     };
 }
@@ -345,14 +345,6 @@ function pruneDeletedLexEntries(worldName, entries) {
     }
 }
 
-// ============================================================
-// ★ ST が表示用に comment へ付加する注釈を除去して正規化する
-//   - "00_共通ルール（常時有効）" → "00_共通ルール"
-//   - "001（無効）"               → "001"
-//   - "foo(Disabled)"             → "foo"
-//   - "foo(Constant)"             → "foo"
-//   これにより per-world store のキーが保存時・読込時で一致する。
-// ============================================================
 function normalizeEntryComment(comment) {
     if (typeof comment !== 'string') return '';
     let s = comment.trim();
