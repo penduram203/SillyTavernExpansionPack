@@ -1486,6 +1486,57 @@ import('./sound_effects.js').catch(err => {
         container.classList.toggle('variable-battle-commands-waiting', shouldBeWaiting);
     }
 
+    // ★ 追加: 全エントリの変数表示設定をキャッシュに復元する関数
+    let _displaySettingsLoaded = false;
+    
+    async function loadAllVariableDisplaySettings() {
+        if (_displaySettingsLoaded) return;
+        const worldName = getWorldName();
+        if (!worldName) return;
+    
+        try {
+            const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+            if (!entries) return;
+    
+            const entryList = Array.isArray(entries) ? entries : Object.values(entries);
+            for (const entry of entryList) {
+                if (!entry || entry.uid === null || entry.uid === undefined) continue;
+                
+                const data = window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                if (data && Array.isArray(data.variables)) {
+                    for (const v of data.variables) {
+                        if (v && typeof v.name === 'string' && v.name) {
+                            const dt = v.displayType || 'none';
+                            if (dt !== 'none') {
+                                if (!_variableStateCache[v.name]) {
+                                    // 新規登録
+                                    _variableStateCache[v.name] = {
+                                        value: v.value,
+                                        displayType: dt,
+                                        displayLength: v.displayLength || '',
+                                        displayCoordX: v.displayCoordX || '',
+                                        displayCoordY: v.displayCoordY || '',
+                                        displayFont: v.displayFont || '14',
+                                        displayName: v.displayName === true,
+                                        nameCoordX: v.nameCoordX || '',
+                                        nameCoordY: v.nameCoordY || '',
+                                    };
+                                } else {
+                                    // 既にキャッシュにある場合は、値だけ最新のエントリから取得したもので更新（表示設定は維持）
+                                    _variableStateCache[v.name].value = v.value;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _displaySettingsLoaded = true;
+            console.log(LOG, '全エントリの変数表示設定をキャッシュに復元しました');
+        } catch (e) {
+            console.warn(LOG, '全変数表示設定のロードに失敗:', e);
+        }
+    }
+    
     function renderPanel(panel, result) {
         if (!panel) return;
     
@@ -1847,8 +1898,11 @@ import('./sound_effects.js').catch(err => {
         if (!ready) { _initialized = false; setTimeout(init, 1000); return; }
         ensurePanel();
         ensureBattleCommands();
-        // ensureTitleScreen(); // ★ 削除（render内で必要時に作成されるため）
         setupEventListeners();
+        
+        // ★ 追加: 初期化時に全エントリの表示設定をロードしてキャッシュに復元
+        await loadAllVariableDisplaySettings();
+        
         await render();
         setInterval(render, POLL_INTERVAL_MS);
         console.log(LOG, '初期化完了');
