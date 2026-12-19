@@ -230,14 +230,14 @@ function normalizeLexData(raw) {
                       };
                       
                       // ★ デバッグログ
-                      if (normalized.name) {
-                          console.log('[LBE] 📝 変数を正規化:', {
-                              name: normalized.name,
-                              displayType: normalized.displayType,
-                              displayCoordX: normalized.displayCoordX,
-                              displayCoordY: normalized.displayCoordY,
-                          });
-                      }
+                      //if (normalized.name) {
+                          //console.log('[LBE] 📝 変数を正規化:', {
+                          //    name: normalized.name,
+                          //    displayType: normalized.displayType,
+                          //    displayCoordX: normalized.displayCoordX,
+                          //    displayCoordY: normalized.displayCoordY,
+                          //});
+                      //}
                       
                       return normalized;
                   })
