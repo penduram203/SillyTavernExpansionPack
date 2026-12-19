@@ -1471,15 +1471,15 @@ import('./sound_effects.js').catch(err => {
     function updateBattleCommandsState() {
         const container = document.getElementById(BATTLE_COMMANDS_ID);
         if (!container) return;
-
-        const charName = getCurrentCharName();
+        
+        // ★ 修正: isVisibleForChar を削除し、_battleActive のみで判定
+        const shouldShow = _battleActive;
+        
         container.style.display = shouldShow ? '' : 'none';
-
         if (!shouldShow) {
             container.classList.remove('variable-battle-commands-waiting');
             return;
         }
-
         const bs = getBattleState();
         const isPlayerTurn = Number(bs.player_turn) === 1;
         const shouldBeWaiting = !isPlayerTurn || _actionInProgress;
@@ -1560,7 +1560,7 @@ import('./sound_effects.js').catch(err => {
             if (!v || !v.name) continue;
     
             const dt = v.displayType;
-            // ★ 変更: 場所変数の専用処理は削除。displayType のみで判定
+            // ★ 修正: 「場所」などの専用処理を削除し、displayType のみで判定
             if (dt === 'none') continue;
     
             // ── 座標・フォントサイズの取得 ──
@@ -1696,32 +1696,29 @@ import('./sound_effects.js').catch(err => {
         _renderInFlight = true;
         try {
             await refreshCommonRuleFlags();
-            
-            // ★ 変更: RPGモード時のユーザー発言非表示は維持（選択肢モードの制御に使用）
+            // ★ 選択肢モード / RPGモード時はユーザー発言を非表示
             try {
                 const hideUserMessages =
                     _commonRuleFlags.rpgMode === true ||
                     _commonRuleFlags.choicesMode === true;
                 document.body.classList.toggle('varmgr-hide-user-messages', hideUserMessages);
             } catch (e) { /* ignore */ }
-            
             // ★ タイトル画面: RPGモード=1 かつ タイトル画面=1 の時のみ表示
             try {
                 const titleActive = isTitleScreenActive();
                 document.body.classList.toggle('varmgr-title-screen', titleActive);
                 updateTitleScreenVisibility(titleActive);
             } catch (e) { /* ignore */ }
-            
             // ★ チャットウィンドウ: RPGモード=1 かつ チャットウィンドウ=0 の時のみ非表示
             try {
                 const hideChat = shouldHideChatWindow();
                 document.body.classList.toggle('varmgr-hide-chat-window', hideChat);
             } catch (e) { /* ignore */ }
             
-            // ★ 変更: isVisibleForChar チェックを削除
-            // パネルは常に表示状態にする（displayType='none' でない変数があれば描画される）
             const panel = ensurePanel();
-            panel.style.display = '';  // ★ 常に表示
+            
+            // ★ 修正: isVisibleForChar による早期リターンを削除し、常にパネルを表示状態にする
+            panel.style.display = '';
             
             const result = await getCurrentVariables();
             updateBattleUI(result);
