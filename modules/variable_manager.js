@@ -2007,7 +2007,37 @@ import('./sound_effects.js').catch(err => {
         } catch (e) { /* ignore */ }
         // ★ 追加: LEX データ更新時に再描画
         //   Lorebook_Expansion.js で変数を変更した時に発火されるイベント
-        window.addEventListener('lbe-lex-data-updated', () => {
+        // ★ 修正: LEX データ更新時にキャッシュも更新して再描画
+        //   Lorebook_Expansion.js で変数を変更した時に発火されるイベント
+        window.addEventListener('lbe-lex-data-updated', (e) => {
+            const { data } = e.detail || {};
+            
+            // ★ 追加: イベントデータの変数をキャッシュに反映
+            if (data && Array.isArray(data.variables)) {
+                for (const v of data.variables) {
+                    if (v && typeof v.name === 'string' && v.name) {
+                        // キャッシュに既にエントリがある場合は値と表示設定を上書き
+                        // なければ新規登録
+                        _variableStateCache[v.name] = {
+                            value: v.value,
+                            displayType: v.displayType || 'none',
+                            displayLength: v.displayLength || '',
+                            displayCoordX: v.displayCoordX || '',
+                            displayCoordY: v.displayCoordY || '',
+                            displayFont: v.displayFont || '14',
+                            displayName: v.displayName === true,
+                            nameCoordX: v.nameCoordX || '',
+                            nameCoordY: v.nameCoordY || '',
+                        };
+                    }
+                }
+            }
+            
+            // ★ 追加: キャッシュ更新後に永続化をスケジュール
+            if (data && Array.isArray(data.variables) && data.variables.length > 0) {
+                scheduleSaveDisplaySettings();
+            }
+            
             scheduleRender();
         });
     }
