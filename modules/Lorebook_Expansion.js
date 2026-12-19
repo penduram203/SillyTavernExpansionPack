@@ -2002,12 +2002,12 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             delBtn.type = 'button'; delBtn.className = 'lbe-variable-del menu_button';
             delBtn.textContent = '✕'; delBtn.title = 'この変数を削除';
             
-            // ★ 修正: クリック時にキャッシュからも削除する
+            // ★ 修正: splice の前に削除する変数名を確実に取得
             delBtn.addEventListener('click', () => {
-                const deletedVarName = v.name; // 削除する変数名を保持
+                const deletedVarName = data.variables[idx]?.name;
                 data.variables.splice(idx, 1);
                 
-                // ★ 追加: 変数マネージャーのキャッシュからも即座に削除
+                // ★ 追加: キャッシュからも即座に削除
                 if (deletedVarName && window.VariableManager?._removeFromCache) {
                     window.VariableManager._removeFromCache(deletedVarName);
                 }
