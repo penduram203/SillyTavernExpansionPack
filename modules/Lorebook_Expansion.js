@@ -134,6 +134,7 @@ function extractChoiceTriggerText(choiceStr) {
     if (!str) return '';
     return str;
 }
+
 function normalizeLexData(raw) {
     if (!raw || typeof raw !== 'object') {
         return {
@@ -184,8 +185,11 @@ function normalizeLexData(raw) {
     }
     // ── ミラー ──
     const mirrorIdx = selectedTemplate === 'random' ? 0 : parseInt(selectedTemplate, 10);
-    const mirror = templates[mirrorIdx] || { img_prompt: '', negative_prompt: '', resolution: '1280x720' };
-    
+    const mirror = templates[mirrorIdx] || {
+        img_prompt: '',
+        negative_prompt: '',
+        resolution: '1280x720',
+    };
     return {
         img_prompt: mirror.img_prompt,
         negative_prompt: mirror.negative_prompt,
@@ -195,7 +199,7 @@ function normalizeLexData(raw) {
         choices: Array.isArray(raw.choices)
             ? raw.choices.map(c => normalizeChoiceItem(c)).filter(Boolean)
             : [],
-        // ★ 表示制御プロパティをここに追加
+        // ★ ここが表示制御プロパティを追加する重要な部分です
         variables: Array.isArray(raw.variables)
             ? raw.variables
                   .filter(v => v && typeof v === 'object')
