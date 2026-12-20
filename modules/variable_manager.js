@@ -2065,31 +2065,14 @@ import('./sound_effects.js').catch(err => {
         if (_renderInFlight) return;
         _renderInFlight = true;
         try {
-            await refreshCommonRuleFlags();
-            // ★ 選択肢モード / RPGモード時はユーザー発言を非表示
-            try {
-                const hideUserMessages =
-                    _commonRuleFlags.rpgMode === true ||
-                    _commonRuleFlags.choicesMode === true;
-                document.body.classList.toggle('varmgr-hide-user-messages', hideUserMessages);
-            } catch (e) { /* ignore */ }
-            // ★ タイトル画面: RPGモード=1 かつ タイトル画面=1 の時のみ表示
-            try {
-                const titleActive = isTitleScreenActive();
-                document.body.classList.toggle('varmgr-title-screen', titleActive);
-                updateTitleScreenVisibility(titleActive);
-            } catch (e) { /* ignore */ }
-            // ★ チャットウィンドウ: RPGモード=1 かつ チャットウィンドウ=0 の時のみ非表示
-            try {
-                const hideChat = shouldHideChatWindow();
-                document.body.classList.toggle('varmgr-hide-chat-window', hideChat);
-            } catch (e) { /* ignore */ }
+            // ★ 修正: RPGモードに依存するUI制御（hideUserMessages, titleActive, hideChat）を削除
             
             const panel = ensurePanel();
             
-            // ★ 修正: isVisibleForChar による早期リターンを削除し、常にパネルを表示状態にする
+            // ★ 修正: 常に変数パネルを表示状態にする
             panel.style.display = '';
             
+            // 現在の変数を取得し、UIとパネルを更新する
             const result = await getCurrentVariables();
             updateBattleUI(result);
             renderPanel(panel, result);
