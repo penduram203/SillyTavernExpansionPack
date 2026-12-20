@@ -2059,10 +2059,15 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             });
         });
 
+        // ★ ボタンコンテナを作成（「＋ 変数を追加」と「更新」を横並びにする）
+        const buttonContainer = document.createElement('div');
+        buttonContainer.style.cssText = 'display:flex;gap:4px;align-items:center;';
+        
+        // 「＋ 変数を追加」ボタン
         const addBtn = document.createElement('button');
         addBtn.type = 'button'; addBtn.className = 'lbe-variable-add menu_button';
         addBtn.textContent = '＋ 変数を追加';
-        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); align-self: flex-start;';
+        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
         addBtn.addEventListener('click', () => {
             if (!Array.isArray(data.variables)) data.variables = [];
             data.variables.push({ 
@@ -2073,7 +2078,36 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             renderVariables();
             onChange(data);
         });
-        varsContainer.appendChild(addBtn);
+        buttonContainer.appendChild(addBtn);
+        
+        // ★ 追加: 「更新」ボタン
+        const refreshBtn = document.createElement('button');
+        refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
+        refreshBtn.textContent = '🔄 更新';
+        refreshBtn.title = '変数キャッシュを掃除して即座に反映';
+        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
+        refreshBtn.addEventListener('click', async () => {
+            // 1. 変数マネージャーのキャッシュを掃除
+            if (window.VariableManager?.purgeOrphanedVariables) {
+                const removed = await window.VariableManager.purgeOrphanedVariables();
+                console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+            }
+            
+            // 2. 即座に再描画
+            if (window.VariableManager?.refresh) {
+                window.VariableManager.refresh();
+            }
+            
+            // 3. ユーザーにフィードバック
+            try {
+                if (window.toastr?.success) {
+                    window.toastr.success('変数を更新しました', '', { timeOut: 1500 });
+                }
+            } catch (e) { /* ignore */ }
+        });
+        buttonContainer.appendChild(refreshBtn);
+         
+        varsContainer.appendChild(buttonContainer);
     };
 
     renderVariables();
