@@ -1792,11 +1792,17 @@ import('./sound_effects.js').catch(err => {
         const evaluateFormula = (baseVal, formulaStr) => {
             const str = String(formulaStr).trim();
             const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
-            if (!match) return null;
+            if (!match) {
+                console.log(LOG, `計算式フォーマット不一致: "${formulaStr}"`);
+                return null;
+            }
             const op = match[1];
             const operand = parseFloat(match[2]);
             const base = parseFloat(baseVal);
-            if (isNaN(base)) return null;
+            if (isNaN(base)) {
+                console.warn(LOG, `計算式のベース値が無効です: baseVal="${baseVal}", formula="${formulaStr}"`);
+                return null;
+            }
             let r = base;
             switch (op) {
                 case '+': r = base + operand; break;
@@ -1804,6 +1810,7 @@ import('./sound_effects.js').catch(err => {
                 case '*': r = Math.round(base * operand); break;
                 case '/': if (operand === 0) return null; r = Math.round(base / operand); break;
             }
+            console.log(LOG, `🧮 計算式評価成功: ${baseVal} ${op}= ${operand} → ${r}`);
             return String(r);
         };
          
@@ -1826,26 +1833,32 @@ import('./sound_effects.js').catch(err => {
             }, 0);
         };
         
-        // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価）
+        // 1. 現在表示中のエントリの変数でキャッシュを更新（最新値で上書き）
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
                     let value = v.value;
-                    
                     // ★ 数値変数で計算式形式の場合は評価して値を確定
                     if (v.type === 'number' && value) {
-                        // キャッシュに既存値があればそれをベースに、なければ現在の値をベースに
-                        const baseValue = _variableStateCache[v.name]?.value ?? value;
-                        const calculated = evaluateFormula(baseValue, value);
-                        if (calculated !== null) {
-                            value = calculated;
-                            // ロアブックに書き戻し
-                            if (result.worldName && result.uid != null && result.entry) {
-                                persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                        const cachedValue = _variableStateCache[v.name]?.value;
+                        // キャッシュに有効な数値がある場合のみ計算式を適用
+                        if (cachedValue !== undefined && cachedValue !== null && !isNaN(parseFloat(cachedValue))) {
+                            const calculated = evaluateFormula(cachedValue, value);
+                            if (calculated !== null) {
+                                value = calculated;
+                                // ロアブックに書き戻し
+                                if (result.worldName && result.uid != null && result.entry) {
+                                    persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                                }
+                            } else {
+                                console.warn(LOG, `計算式評価失敗のため、既存値 "${cachedValue}" を維持します: ${v.name}="${value}"`);
+                                value = cachedValue; // 計算に失敗した場合は既存値を維持
                             }
+                        } else {
+                            console.warn(LOG, `ベース値がないため計算式を適用できません: ${v.name}="${value}"`);
+                            // ベース値がない場合、計算式をそのまま値として保持する（描画時は 0 として扱われる可能性があるため警告を出す）
                         }
                     }
-                    
                     _variableStateCache[v.name] = {
                         value: value,
                         type: v.type || 'string',
