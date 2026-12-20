@@ -1702,6 +1702,24 @@ import('./sound_effects.js').catch(err => {
         
         return totalRemoved;
     }
+    
+    // ★ 追加: キャッシュから特定の変数を削除する関数
+    function _removeFromCache(varName) {
+        if (!varName || !_variableStateCache[varName]) return;
+        delete _variableStateCache[varName];
+        console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
+        _lastRenderKey = '';
+        scheduleRender();
+    }
+
+    // ★ 追加: キャッシュから特定の変数を削除する関数
+    function _removeFromCache(varName) {
+        if (!varName || !_variableStateCache[varName]) return;
+        delete _variableStateCache[varName];
+        console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
+        _lastRenderKey = '';
+        scheduleRender();
+    }
 
     // ★ 追加: 全エントリの変数状態をキャッシュに反映する
     async function refreshAllVariableStates() {
@@ -1741,7 +1759,9 @@ import('./sound_effects.js').catch(err => {
             }
             
             // 永続化ストレージにも保存
-            scheduleSaveDisplaySettings();
+            if (typeof scheduleSaveDisplaySettings === 'function') {
+                scheduleSaveDisplaySettings();
+            }
             
             // 再描画
             _lastRenderKey = '';
@@ -1751,24 +1771,6 @@ import('./sound_effects.js').catch(err => {
         } catch (e) {
             console.warn(LOG, 'refreshAllVariableStates エラー:', e);
         }
-    }
-    
-    // ★ 追加: キャッシュから特定の変数を削除する関数
-    function _removeFromCache(varName) {
-        if (!varName || !_variableStateCache[varName]) return;
-        delete _variableStateCache[varName];
-        console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
-        _lastRenderKey = '';
-        scheduleRender();
-    }
-
-    // ★ 追加: キャッシュから特定の変数を削除する関数
-    function _removeFromCache(varName) {
-        if (!varName || !_variableStateCache[varName]) return;
-        delete _variableStateCache[varName];
-        console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
-        _lastRenderKey = '';
-        scheduleRender();
     }
     
     function renderPanel(panel, result) {
