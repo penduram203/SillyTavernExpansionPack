@@ -2087,18 +2087,25 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         refreshBtn.title = '変数キャッシュを掃除して即座に反映';
         refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; width: 5vw; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
         refreshBtn.addEventListener('click', async () => {
-            // 1. 変数マネージャーのキャッシュを掃除
-            if (window.VariableManager?.purgeOrphanedVariables) {
-                const removed = await window.VariableManager.purgeOrphanedVariables();
-                console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+            // 1. 全エントリの変数状態をキャッシュに反映（座標・表示設定・値のすべて）
+            if (window.VariableManager?.refreshAllVariableStates) {
+                await window.VariableManager.refreshAllVariableStates();
             }
             
-            // 2. 即座に再描画
+            // 2. 孤立した変数を掃除
+            if (window.VariableManager?.purgeOrphanedVariables) {
+                const removed = await window.VariableManager.purgeOrphanedVariables();
+                if (removed > 0) {
+                    console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+                }
+            }
+            
+            // 3. 即座に再描画
             if (window.VariableManager?.refresh) {
                 window.VariableManager.refresh();
             }
             
-            // 3. ユーザーにフィードバック
+            // 4. ユーザーにフィードバック
             try {
                 if (window.toastr?.success) {
                     window.toastr.success('変数を更新しました', '', { timeOut: 1500 });
