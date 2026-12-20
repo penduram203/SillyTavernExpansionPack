@@ -1873,10 +1873,11 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         }
         return String(result);
     };
-
+    
     const renderVariables = () => {
         varsContainer.innerHTML = '';
         const variables = Array.isArray(data.variables) ? data.variables : [];
+         
         // ★ 追加: 現在の data.variables 内のペアも検出（即座にUI無効化するため）
         const localPairedNowNames = new Set();
         {
@@ -1899,16 +1900,16 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 }
             }
         }
-         
+        
         variables.forEach((v, idx) => {
             const row = document.createElement('div');
             row.className = 'lbe-variable-row';
             row.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
+            
             // ★ 修正: ローカルなペア判定とグローバルなペア判定を組み合わせる
-            //   これにより、更新ボタンを押さなくても即座に _now 側のUIが無効化される
             const isPairedNow = localPairedNowNames.has(v.name) || 
                                (window.VariableManager?.isVariablePairedNow?.(v.name) || false);
-    
+            
             // 1. type
             const typeSelect = document.createElement('select');
             typeSelect.className = 'lbe-variable-type text_pole';
@@ -1918,14 +1919,14 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             typeSelect.appendChild(optNum); typeSelect.appendChild(optStr);
             typeSelect.value = v.type === 'number' ? 'number' : 'string';
             row.appendChild(typeSelect);
-    
+            
             // 2. name
             const nameInput = document.createElement('input');
             nameInput.type = 'text'; nameInput.className = 'lbe-variable-name text_pole';
             nameInput.placeholder = '変数名'; nameInput.value = v.name || '';
             nameInput.addEventListener('input', () => { v.name = nameInput.value; onChange(data); });
             row.appendChild(nameInput);
-    
+            
             // 3. value
             const valueInput = document.createElement('input');
             valueInput.type = 'text'; valueInput.className = 'lbe-variable-value text_pole';
@@ -1937,13 +1938,15 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 if (calculated !== null) { v.value = calculated; valueInput.value = calculated; onChange(data); }
             });
             row.appendChild(valueInput);
-    
+            
+            // ★ 修正: type変更時に renderVariables() を再呼び出ししてUIを更新
             typeSelect.addEventListener('change', () => {
                 v.type = typeSelect.value === 'number' ? 'number' : 'string';
                 updateValuePlaceholder(valueInput, v.type);
                 onChange(data);
+                renderVariables();  // ★ 追加: UIを再描画してdispTypeSelectの選択肢を更新
             });
-    
+            
             // 4. displayType
             const dispTypeSelect = document.createElement('select');
             dispTypeSelect.className = 'lbe-variable-disp-type text_pole';
@@ -1962,7 +1965,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             };
             rebuildOpts();
             row.appendChild(dispTypeSelect);
-    
+            
             // 5. displayLength
             const dispLengthInput = document.createElement('input');
             dispLengthInput.type = 'text'; dispLengthInput.className = 'lbe-variable-disp-length text_pole';
@@ -1972,7 +1975,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispLengthInput.value = v.displayLength || '';
             dispLengthInput.addEventListener('input', () => { v.displayLength = dispLengthInput.value; onChange(data); });
             row.appendChild(dispLengthInput);
-    
+            
             // 6. displayCoordX
             const dispCoordXInput = document.createElement('input');
             dispCoordXInput.type = 'text'; dispCoordXInput.className = 'lbe-variable-disp-coord-x text_pole';
@@ -1982,7 +1985,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispCoordXInput.value = v.displayCoordX || '';
             dispCoordXInput.addEventListener('input', () => { v.displayCoordX = dispCoordXInput.value; onChange(data); });
             row.appendChild(dispCoordXInput);
-    
+            
             // 7. displayCoordY
             const dispCoordYInput = document.createElement('input');
             dispCoordYInput.type = 'text'; dispCoordYInput.className = 'lbe-variable-disp-coord-y text_pole';
@@ -1992,7 +1995,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispCoordYInput.value = v.displayCoordY || '';
             dispCoordYInput.addEventListener('input', () => { v.displayCoordY = dispCoordYInput.value; onChange(data); });
             row.appendChild(dispCoordYInput);
-    
+            
             // 8. displayName (checkbox)
             const dispNameCheck = document.createElement('input');
             dispNameCheck.type = 'checkbox'; dispNameCheck.className = 'lbe-variable-disp-name';
@@ -2001,7 +2004,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispNameCheck.checked = v.displayName === true;
             dispNameCheck.addEventListener('change', () => { v.displayName = dispNameCheck.checked; updateDisplayStates(); onChange(data); });
             row.appendChild(dispNameCheck);
-    
+            
             // 9. displayFont
             const dispFontSelect = document.createElement('select');
             dispFontSelect.className = 'lbe-variable-disp-font text_pole';
@@ -2015,7 +2018,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispFontSelect.value = (Number.isFinite(fontVal) && fontVal >= 1 && fontVal <= 100) ? String(fontVal) : '14';
             dispFontSelect.addEventListener('change', () => { v.displayFont = dispFontSelect.value; onChange(data); });
             row.appendChild(dispFontSelect);
-    
+            
             // 10. nameCoordX
             const nameCoordXInput = document.createElement('input');
             nameCoordXInput.type = 'text'; nameCoordXInput.className = 'lbe-variable-name-coord-x text_pole';
@@ -2025,7 +2028,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             nameCoordXInput.value = v.nameCoordX || '';
             nameCoordXInput.addEventListener('input', () => { v.nameCoordX = nameCoordXInput.value; onChange(data); });
             row.appendChild(nameCoordXInput);
-    
+            
             // 11. nameCoordY
             const nameCoordYInput = document.createElement('input');
             nameCoordYInput.type = 'text'; nameCoordYInput.className = 'lbe-variable-name-coord-y text_pole';
@@ -2035,27 +2038,24 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             nameCoordYInput.value = v.nameCoordY || '';
             nameCoordYInput.addEventListener('input', () => { v.nameCoordY = nameCoordYInput.value; onChange(data); });
             row.appendChild(nameCoordYInput);
-    
+            
             // 12. delete button
             const delBtn = document.createElement('button');
             delBtn.type = 'button'; delBtn.className = 'lbe-variable-del menu_button';
             delBtn.textContent = '✕'; delBtn.title = 'この変数を削除';
             delBtn.addEventListener('click', () => {
-                const deletedVarName = v.name; // ★ 削除する変数名を保持
+                const deletedVarName = v.name;
                 data.variables.splice(idx, 1);
-                
-                // ★ 追加: キャッシュからも即座に削除
                 if (deletedVarName && window.VariableManager?._removeFromCache) {
                     window.VariableManager._removeFromCache(deletedVarName);
                 }
-                
                 renderVariables();
                 onChange(data);
             });
             row.appendChild(delBtn);
-    
+            
             varsContainer.appendChild(row);
-    
+            
             // ============================================================
             // ★ 表示状態の更新関数（ペアの_now側は全表示設定を無効化）
             // ============================================================
@@ -2065,7 +2065,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 const isNone = (effectiveType === 'none');
                 const isBar = (effectiveType === 'bar');
                 const isNameOn = (v.displayName === true);
-    
+                
                 // ★ ペアの_now側は、すべての表示設定UIを半透明・クリック不能にする
                 if (isPairedNow) {
                     const disabledInputs = [
@@ -2080,44 +2080,44 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                     }
                     return;
                 }
-    
+                
                 // 通常の表示状態制御
                 const nameRelatedEnabled = (!isNone) && isNameOn;
-    
+                
                 dispLengthInput.disabled = !isBar;
                 dispLengthInput.style.opacity = isBar ? '1' : '0.5';
                 dispLengthInput.style.pointerEvents = isBar ? 'auto' : 'none';
                 dispLengthInput.style.cursor = isBar ? 'text' : 'not-allowed';
-    
+                
                 const coordDisabled = isNone;
                 dispCoordXInput.disabled = coordDisabled; dispCoordYInput.disabled = coordDisabled;
                 dispCoordXInput.style.opacity = coordDisabled ? '0.5' : '1'; dispCoordYInput.style.opacity = coordDisabled ? '0.5' : '1';
                 dispCoordXInput.style.pointerEvents = coordDisabled ? 'none' : 'auto'; dispCoordYInput.style.pointerEvents = coordDisabled ? 'none' : 'auto';
                 dispCoordXInput.style.cursor = coordDisabled ? 'not-allowed' : 'text'; dispCoordYInput.style.cursor = coordDisabled ? 'not-allowed' : 'text';
-    
+                
                 dispFontSelect.disabled = !nameRelatedEnabled;
                 dispFontSelect.style.opacity = nameRelatedEnabled ? '1' : '0.5';
                 dispFontSelect.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
                 dispFontSelect.style.cursor = nameRelatedEnabled ? 'pointer' : 'not-allowed';
-    
+                
                 nameCoordXInput.disabled = !nameRelatedEnabled; nameCoordYInput.disabled = !nameRelatedEnabled;
                 nameCoordXInput.style.opacity = nameRelatedEnabled ? '1' : '0.5'; nameCoordYInput.style.opacity = nameRelatedEnabled ? '1' : '0.5';
                 nameCoordXInput.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none'; nameCoordYInput.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
                 nameCoordXInput.style.cursor = nameRelatedEnabled ? 'text' : 'not-allowed'; nameCoordYInput.style.cursor = nameRelatedEnabled ? 'text' : 'not-allowed';
             };
             updateDisplayStates();
-    
+            
             dispTypeSelect.addEventListener('change', () => {
                 v.displayType = dispTypeSelect.value;
                 updateDisplayStates();
                 onChange(data);
             });
         });
-    
+        
         // 「＋ 変数を追加」と「🔄 更新」ボタン
         const buttonContainer = document.createElement('div');
         buttonContainer.style.cssText = 'display:flex;gap:4px;align-items:center;';
-    
+        
         const addBtn = document.createElement('button');
         addBtn.type = 'button'; addBtn.className = 'lbe-variable-add menu_button';
         addBtn.textContent = '＋ 変数を追加';
@@ -2133,35 +2133,25 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             onChange(data);
         });
         buttonContainer.appendChild(addBtn);
-    
-        // ★ 追加: 「更新」ボタン
+        
         const refreshBtn = document.createElement('button');
         refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
         refreshBtn.textContent = '🔄 更新';
         refreshBtn.title = '変数キャッシュを掃除して即座に反映';
         refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; width: 5vw; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
-         
-        // ★ 修正: クリック時に全エントリの状態をキャッシュに反映させる
         refreshBtn.addEventListener('click', async () => {
-            // 1. 全エントリの変数状態（座標・表示設定・値のすべて）をキャッシュに反映
             if (window.VariableManager?.refreshAllVariableStates) {
                 await window.VariableManager.refreshAllVariableStates();
             }
-            
-            // 2. 孤立した変数を掃除
             if (window.VariableManager?.purgeOrphanedVariables) {
                 const removed = await window.VariableManager.purgeOrphanedVariables();
-                if (removed > 0) {
-                    console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
-                }
+                if (removed > 0) console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
             }
-            
-            // 3. 即座に再描画
             if (window.VariableManager?.refresh) {
                 window.VariableManager.refresh();
             }
-             
-            // 4. ユーザーにフィードバック
+            // ★ 追加: 更新後にUIも再描画してペア判定を反映
+            renderVariables();
             try {
                 if (window.toastr?.success) {
                     window.toastr.success('変数を更新しました', '', { timeOut: 1500 });
@@ -2169,10 +2159,10 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             } catch (e) { /* ignore */ }
         });
         buttonContainer.appendChild(refreshBtn);
-    
+        
         varsContainer.appendChild(buttonContainer);
     };
-
+    
     renderVariables();
 
     const choicesContainer = document.createElement('div');
@@ -2207,19 +2197,11 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             delBtn.title = _t('lbe.choice.del_title', 'この選択肢を削除');
             delBtn.style.cssText = 'width:auto;margin:0;padding:2px 6px;height:auto;line-height:1.2;font-size:12px;flex-shrink:0;';
             delBtn.addEventListener('click', () => {
-                const deletedVarName = v.name;  // ★ 削除する変数名を保持
-                data.variables.splice(idx, 1);
-                
-                // ★ 追加: キャッシュからも即座に削除
-                if (deletedVarName && window.VariableManager?._removeFromCache) {
-                    window.VariableManager._removeFromCache(deletedVarName);
-                }
-                
-                renderVariables();
+                data.choices.splice(idx, 1);  // ★ 修正: data.choices を操作
+                renderChoices();              // ★ 修正: renderChoices() を呼び出し
                 onChange(data);
             });
             row.appendChild(delBtn);
-
             choicesContainer.appendChild(row);
         });
 
