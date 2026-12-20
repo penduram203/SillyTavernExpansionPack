@@ -2133,17 +2133,12 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         });
         buttonContainer.appendChild(addBtn);
     
-        const refreshBtn = document.createElement('button');
-        refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
-        refreshBtn.textContent = '🔄 更新';
-        refreshBtn.title = '変数キャッシュを掃除して即座に反映';
-        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; width: 5vw; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
         // ★ 追加: 「更新」ボタン
         const refreshBtn = document.createElement('button');
         refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
         refreshBtn.textContent = '🔄 更新';
         refreshBtn.title = '変数キャッシュを掃除して即座に反映';
-        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
+        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; width: 5vw; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
          
         // ★ 修正: クリック時に全エントリの状態をキャッシュに反映させる
         refreshBtn.addEventListener('click', async () => {
