@@ -1974,38 +1974,40 @@ import('./sound_effects.js').catch(err => {
                 }
             }
             // ============================================================
-            // ★ displayType === 'bar' : バー表示 (lengthをpxとして使用)
+            // ★ displayType === 'bar' : バー表示
             // ============================================================
             else if (dt === 'bar') {
-                const curVal = parseFloat(v.value) || 0;
-                
-                // ★ 修正: displayLength を px として使用
-                const barWidthPx = parseFloat(v.displayLength);
-                const validBarWidth = (Number.isFinite(barWidthPx) && barWidthPx > 0) ? barWidthPx : 200;
-                
-                let ratio = 1;
-                let displayText = String(Math.round(curVal));
-                
-                // ペアリング処理（_max と _now）が有効な場合
+                let barOuterWidthPx;
+                let barInnerWidthPx;
+                let displayText;
+    
                 if (v._isPaired) {
-                    const maxVal = parseFloat(v.value) || 0; // v.value は _max の値
+                    // ★ ペアが成立している場合の計算
+                    // _max の value が最大値、_now の value が現在値
+                    // displayLength がバーの最大幅（px）
+                    const maxVal = parseFloat(v.value) || 0;
                     const nowVal = parseFloat(v._nowValue) || 0;
-                    ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
+                    barOuterWidthPx = parseFloat(v.displayLength) || 200;
+                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
+                    barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
                 } else {
-                    // 単独変数の場合、displayLength を最大値として扱う（既存の挙動）
-                    // ただし、表示幅は validBarWidth (px) を使用する
-                    const maxValForRatio = validBarWidth; 
-                    ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
+                    // ★ 既存の挙動（ペアなし）
+                    const curVal = parseFloat(v.value) || 0;
+                    const maxVal = parseFloat(v.displayLength) || 100;
+                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
+                    barOuterWidthPx = 200;
+                    barInnerWidthPx = barOuterWidthPx * ratio;
+                    displayText = String(Math.round(curVal));
                 }
-   
+    
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: ${validBarWidth}px;  /* ★ 修正: 変数を使用 */
+                    width: ${barOuterWidthPx}px;
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -2014,12 +2016,12 @@ import('./sound_effects.js').catch(err => {
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
-                bar.style.width = `${ratio * 100}%`;
+                bar.style.width = `${barInnerWidthPx}px`;
                 bar.style.height = '100%';
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-   
+    
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = displayText;
@@ -2033,8 +2035,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-   
-                // ── 名前表示 ──
+    
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
