@@ -1804,29 +1804,25 @@ import('./sound_effects.js').catch(err => {
             }
         }
     
-        // 2. キャッシュから描画対象の変数を抽出し、ペアリング処理を行う
+        // 2. キャッシュからすべての変数を抽出（ペアリング用）
         const allVars = [];
         for (const [name, state] of Object.entries(_variableStateCache)) {
-            if (state.displayType && state.displayType !== 'none') {
-                allVars.push({
-                    name: name,
-                    value: state.value,
-                    type: state.type,
-                    displayType: state.displayType,
-                    displayLength: state.displayLength,
-                    displayCoordX: state.displayCoordX,
-                    displayCoordY: state.displayCoordY,
-                    displayFont: state.displayFont,
-                    displayName: state.displayName,
-                    nameCoordX: state.nameCoordX,
-                    nameCoordY: state.nameCoordY,
-                });
-            }
+            allVars.push({
+                name: name,
+                value: state.value,
+                type: state.type,
+                displayType: state.displayType,
+                displayLength: state.displayLength,
+                displayCoordX: state.displayCoordX,
+                displayCoordY: state.displayCoordY,
+                displayFont: state.displayFont,
+                displayName: state.displayName,
+                nameCoordX: state.nameCoordX,
+                nameCoordY: state.nameCoordY,
+            });
         }
     
-        // ============================================================
-        // ★ ペアリング処理: キャッシュ全体に対して _max と _now の組み合わせを検出
-        // ============================================================
+        // 3. ペアリング処理
         const maxVars = new Map();
         const nowVars = new Map();
         const singles = [];
@@ -1849,15 +1845,15 @@ import('./sound_effects.js').catch(err => {
             }
         }
     
-        const variablesToRender = [...singles];
+        const variablesToRender = [];
     
         for (const [prefix, maxVar] of maxVars) {
             if (nowVars.has(prefix)) {
                 const nowVar = nowVars.get(prefix);
-                // ペア成立: _max の表示設定を優先し、_now の値を現在値として組み合わせる
+                // ペア成立: _max の表示設定を優先
                 variablesToRender.push({
-                    name: maxVar.name, // 表示名は _max の名前（後でプレフィックスに変換して表示）
-                    value: maxVar.value, // 最大値として使用
+                    name: maxVar.name,
+                    value: maxVar.value,
                     type: maxVar.type,
                     displayType: maxVar.displayType,
                     displayLength: maxVar.displayLength,
@@ -1869,24 +1865,27 @@ import('./sound_effects.js').catch(err => {
                     nameCoordY: maxVar.nameCoordY,
                     _isPaired: true,
                     _pairPrefix: prefix,
-                    _nowValue: nowVar.value, // 現在値として _now の値を使用
+                    _nowValue: nowVar.value,
                     _nowName: nowVar.name,
                 });
-                nowVars.delete(prefix);
             } else {
-                // _max 単独
-                singles.push(maxVar);
+                variablesToRender.push(maxVar);
             }
         }
     
-        // 残った _now 単独の変数
-        for (const v of nowVars.values()) {
+        // 残った _now 単独の変数と、数値以外の変数を追加
+        for (const v of singles) {
             variablesToRender.push(v);
         }
     
+        // 4. 描画対象をフィルタリング（displayType が 'none' でないもののみ）
+        const finalVariablesToRender = variablesToRender.filter(v => 
+            v.displayType && v.displayType !== 'none'
+        );
+    
         // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
-            vars: variablesToRender.map(v => ({
+            vars: finalVariablesToRender.map(v => ({
                 name: v.name,
                 value: v.value,
                 displayType: v.displayType,
@@ -1904,7 +1903,7 @@ import('./sound_effects.js').catch(err => {
         panel.innerHTML = '';
         let renderedCount = 0;
     
-        for (const v of variablesToRender) {
+        for (const v of finalVariablesToRender) {
             if (!v || !v.name) continue;
     
             const dt = v.displayType;
@@ -1980,21 +1979,18 @@ import('./sound_effects.js').catch(err => {
                 let displayText;
     
                 if (v._isPaired) {
-                    // ペアが成立している場合の計算
-                    const maxVal = parseFloat(v.value) || 0;       // _max の値
-                    const nowVal = parseFloat(v._nowValue) || 0;   // _now の値
-                    barOuterWidthPx = parseFloat(v.displayLength) || 200; // length を px として使用
-                    
+                    const maxVal = parseFloat(v.value) || 0;
+                    const nowVal = parseFloat(v._nowValue) || 0;
+                    barOuterWidthPx = parseFloat(v.displayLength) || 200;
                     const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
                     
                     console.log(`[VarManager] 📊 バー描画 (ペア): 変数名="${v._pairPrefix}", _max=${maxVal}, _now=${nowVal}, length=${barOuterWidthPx}px, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                 } else {
-                    // 既存の挙動（ペアなし）
                     const curVal = parseFloat(v.value) || 0;
                     const maxValForRatio = parseFloat(v.displayLength) || 100;
-                    barOuterWidthPx = 200; // ペアなしの場合は固定幅
+                    barOuterWidthPx = 200;
                     const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = String(Math.round(curVal));
@@ -2256,6 +2252,19 @@ import('./sound_effects.js').catch(err => {
         init();
     }
 
+    // ★ 追加: 指定した変数名が _now 側としてペアリングされているか判定する
+    function isVariablePairedNow(varName) {
+        if (!varName || typeof varName !== 'string' || !varName.endsWith('_now')) return false;
+        const prefix = varName.slice(0, -4);
+        if (!prefix) return false;
+        
+        const maxVar = _variableStateCache[`${prefix}_max`];
+        const nowVar = _variableStateCache[varName];
+        
+        // 両方が存在し、かつ数値型の場合のみ true
+        return !!(maxVar && nowVar && maxVar.type === 'number' && nowVar.type === 'number');
+    }
+    
     window.VariableManager = {
         refresh: render,
         getCurrentVariables,
@@ -2305,6 +2314,7 @@ import('./sound_effects.js').catch(err => {
         purgeOrphanedVariables,
         refreshAllVariableStates,  // ★ この行を追加
         _removeFromCache,          // ★ この行を追加
+        isVariablePairedNow,
         _debug: () => ({
             worldName: getWorldName(),
             worldNameCandidates: getWorldNameCandidates(),
