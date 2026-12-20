@@ -1981,40 +1981,41 @@ import('./sound_effects.js').catch(err => {
                 }
             }
             // ============================================================
-            // ★ displayType === 'bar' : バー表示
+            // ★ displayType === 'bar' : バー表示 (lengthをpxとして使用)
             // ============================================================
             else if (dt === 'bar') {
-                let barOuterWidthPx;
+                const curVal = parseFloat(v.value) || 0;
+                const lengthVal = parseFloat(v.displayLength);
+                
+                // ★ lengthが数値として有効ならそれをpxとして使用、そうでなければ200pxをデフォルト
+                const barOuterWidthPx = (Number.isFinite(lengthVal) && lengthVal > 0) ? lengthVal : 200;
+                
+                // ペアリング有無による比率計算の分岐
                 let barInnerWidthPx;
                 let displayText;
-    
+                
                 if (v._isPaired) {
-                    // ★ ペアが成立している場合
-                    // _max の value が最大値、_now の value が現在値
-                    // displayLength がバーの最大幅（px）
+                    // ペア成立時: _max の値を最大値、_now の値を現在値とする
                     const maxVal = parseFloat(v.value) || 0;
                     const nowVal = parseFloat(v._nowValue) || 0;
-                    barOuterWidthPx = parseFloat(v.displayLength) || 200;
                     const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
                 } else {
-                    // ★ 既存の挙動（ペアなし）
-                    const curVal = parseFloat(v.value) || 0;
-                    const maxVal = parseFloat(v.displayLength) || 100;
-                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
-                    barOuterWidthPx = 200;
+                    // 単独変数時: value / length が比率となる (lengthが0以下の場合は100をデフォルト)
+                    const maxValForRatio = (Number.isFinite(lengthVal) && lengthVal > 0) ? lengthVal : 100;
+                    const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = String(Math.round(curVal));
                 }
-    
+   
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: ${barOuterWidthPx}px;
+                    width: ${barOuterWidthPx}px;  /* ★ 修正: 変数を使用 */
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -2023,12 +2024,12 @@ import('./sound_effects.js').catch(err => {
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
-                bar.style.width = `${barInnerWidthPx}px`;
+                bar.style.width = `${barInnerWidthPx}px`;  /* ★ 修正: px指定に変更 */
                 bar.style.height = '100%';
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-    
+   
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = displayText;
@@ -2042,7 +2043,8 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-    
+   
+                // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
