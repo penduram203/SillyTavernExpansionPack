@@ -1711,16 +1711,7 @@ import('./sound_effects.js').catch(err => {
         _lastRenderKey = '';
         scheduleRender();
     }
-
-    // ★ 追加: キャッシュから特定の変数を削除する関数
-    function _removeFromCache(varName) {
-        if (!varName || !_variableStateCache[varName]) return;
-        delete _variableStateCache[varName];
-        console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
-        _lastRenderKey = '';
-        scheduleRender();
-    }
-
+    
     // ★ 追加: 全エントリの変数状態をキャッシュに反映する
     async function refreshAllVariableStates() {
         const worldName = getWorldName();
@@ -1987,28 +1978,25 @@ import('./sound_effects.js').catch(err => {
             // ============================================================
             else if (dt === 'bar') {
                 const curVal = parseFloat(v.value) || 0;
-                const lengthVal = parseFloat(v.displayLength);
                 
-                // ★ lengthが数値として有効ならそれをpxとして使用、そうでなければ200pxをデフォルト
-                const barOuterWidthPx = (Number.isFinite(lengthVal) && lengthVal > 0) ? lengthVal : 200;
+                // ★ 修正: displayLength を px として使用
+                const barWidthPx = parseFloat(v.displayLength);
+                const validBarWidth = (Number.isFinite(barWidthPx) && barWidthPx > 0) ? barWidthPx : 200;
                 
-                // ペアリング有無による比率計算の分岐
-                let barInnerWidthPx;
-                let displayText;
+                let ratio = 1;
+                let displayText = String(Math.round(curVal));
                 
+                // ペアリング処理（_max と _now）が有効な場合
                 if (v._isPaired) {
-                    // ペア成立時: _max の値を最大値、_now の値を現在値とする
-                    const maxVal = parseFloat(v.value) || 0;
+                    const maxVal = parseFloat(v.value) || 0; // v.value は _max の値
                     const nowVal = parseFloat(v._nowValue) || 0;
-                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
-                    barInnerWidthPx = barOuterWidthPx * ratio;
+                    ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
                     displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
                 } else {
-                    // 単独変数時: value / length が比率となる (lengthが0以下の場合は100をデフォルト)
-                    const maxValForRatio = (Number.isFinite(lengthVal) && lengthVal > 0) ? lengthVal : 100;
-                    const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
-                    barInnerWidthPx = barOuterWidthPx * ratio;
-                    displayText = String(Math.round(curVal));
+                    // 単独変数の場合、displayLength を最大値として扱う（既存の挙動）
+                    // ただし、表示幅は validBarWidth (px) を使用する
+                    const maxValForRatio = validBarWidth; 
+                    ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
                 }
    
                 const wrap = document.createElement('div');
@@ -2017,7 +2005,7 @@ import('./sound_effects.js').catch(err => {
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: ${barOuterWidthPx}px;  /* ★ 修正: 変数を使用 */
+                    width: ${validBarWidth}px;  /* ★ 修正: 変数を使用 */
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -2026,7 +2014,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
-                bar.style.width = `${barInnerWidthPx}px`;  /* ★ 修正: px指定に変更 */
+                bar.style.width = `${ratio * 100}%`;
                 bar.style.height = '100%';
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
@@ -2329,9 +2317,9 @@ import('./sound_effects.js').catch(err => {
         showAttackSequenceAsync,
         showBattleEndFloatAsync,
         updateBattleCommandsState,
-        _removeFromCache,  // ★ 追加
         purgeOrphanedVariables,
-        refreshAllVariableStates,
+        refreshAllVariableStates,  // ★ この行を追加
+        _removeFromCache,          // ★ この行を追加
         _debug: () => ({
             worldName: getWorldName(),
             worldNameCandidates: getWorldNameCandidates(),
