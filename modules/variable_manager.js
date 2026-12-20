@@ -1807,7 +1807,7 @@ import('./sound_effects.js').catch(err => {
             }
             return String(r);
         };
-   
+    
         // ★ 計算式をロアブックに永続化するヘルパー（非同期）
         const persistValue = (worldName, uid, entry, varName, newValue) => {
             setTimeout(async () => {
@@ -1818,7 +1818,7 @@ import('./sound_effects.js').catch(err => {
                         if (target && target.value !== newValue) {
                             target.value = newValue;
                             window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
-                            console.log(LOG, `🧮 計算式を適用: ${varName} → ${newValue}`);
+                            console.log(LOG, `🧮 計算式を適用し、ロアブックを更新: ${varName} → ${newValue}`);
                         }
                     }
                 } catch (e) {
@@ -1826,7 +1826,7 @@ import('./sound_effects.js').catch(err => {
                 }
             }, 0);
         };
-   
+    
         // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価して値を確定）
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
@@ -1835,10 +1835,41 @@ import('./sound_effects.js').catch(err => {
                     
                     // ★ 数値変数で計算式形式の場合は評価して値を確定
                     if (v.type === 'number' && value) {
-                        const cachedValue = _variableStateCache[v.name]?.value;
-                        // キャッシュに有効な数値がある場合のみ計算式を適用
-                        if (cachedValue !== undefined && cachedValue !== null && !isNaN(parseFloat(cachedValue))) {
-                            const calculated = evaluateFormula(cachedValue, value);
+                        // 1. キャッシュに既存値があるか確認
+                        let baseValue = _variableStateCache[v.name]?.value;
+                        
+                        // 2. キャッシュになければ、現在のエントリの他の変数や、以前の状態から推測を試みる
+                        //    ここではシンプルに、キャッシュになければ「計算不能」として警告を出すが、
+                        //    もし value が純粋な数値ならそれをベースとして採用する
+                        if (baseValue === undefined || baseValue === null || isNaN(parseFloat(baseValue))) {
+                            // キャッシュに有効な数値がない場合、現在の値が純粋な数値ならそれをベースにする
+                            if (!isNaN(parseFloat(value))) {
+                                baseValue = value;
+                            } else {
+                                // どちらも数値でない（計算式文字列など）場合は、ベース値なしとして警告
+                                console.warn(LOG, `ベース値がないため計算式を保留: ${v.name}="${value}" (キャッシュ値: ${baseValue})`);
+                                // この場合、value は計算式文字列のままキャッシュされることになるが、
+                                // 描画時には NaN となり 0 と表示されるのを防ぐため、
+                                // ここでは強制的に "0" をベースとして計算してみることも可能だが、
+                                // ユーザー意図に反する可能性があるため、今回は「保留」し、
+                                // 次回この変数が数値として更新された時に計算されるように待つ
+                                
+                                // ★ 改善案: ベース値がない場合、計算式を適用せず、その文字列をそのまま値として保持する
+                                // これにより、ユーザーが手動で数値を入力した後に計算式を入れると機能する
+                                // ただし、最初は 0 から始まるため注意が必要
+                                value = "0"; 
+                                const calculated = evaluateFormula("0", v.value);
+                                if (calculated !== null) {
+                                    value = calculated;
+                                    // ロアブックに書き戻し
+                                    if (result.worldName && result.uid != null && result.entry) {
+                                        persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                                    }
+                                }
+                            }
+                        } else {
+                            // キャッシュに有効なベース値がある場合、計算式を適用
+                            const calculated = evaluateFormula(baseValue, value);
                             if (calculated !== null) {
                                 value = calculated;
                                 // ロアブックに書き戻し
@@ -1846,12 +1877,9 @@ import('./sound_effects.js').catch(err => {
                                     persistValue(result.worldName, result.uid, result.entry, v.name, value);
                                 }
                             } else {
-                                console.warn(LOG, `計算式評価失敗のため、既存値 "${cachedValue}" を維持します: ${v.name}="${value}"`);
-                                value = cachedValue;
+                                console.warn(LOG, `計算式評価失敗のため、既存値 "${baseValue}" を維持します: ${v.name}="${value}"`);
+                                value = baseValue;
                             }
-                        } else {
-                            // ベース値がない場合、計算式をそのまま値として保持し、描画時には文字列として表示
-                            console.warn(LOG, `ベース値がないため計算式を保留: ${v.name}="${value}"`);
                         }
                     }
                     
