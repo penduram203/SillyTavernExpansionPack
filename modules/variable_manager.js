@@ -1774,16 +1774,7 @@ import('./sound_effects.js').catch(err => {
     function renderPanel(panel, result) {
         if (!panel) return;
     
-        // ★ 修正: result.ok でない場合（キャラ未選択など）は、
-        // キャッシュをクリアせず、単にパネルを非表示にするだけ
-        if (!result.ok) {
-            panel.innerHTML = '';
-            panel.style.display = 'none';
-            _lastRenderKey = '';
-            return;
-        }
-    
-        // ★ パネルを絶対配置コンテナとして再設定
+        // パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
         panel.style.width = '100vw';
@@ -1793,18 +1784,20 @@ import('./sound_effects.js').catch(err => {
         panel.style.zIndex = '10000';
         panel.style.display = '';
     
-        // ============================================================
-        // ★ 修正: 現在のエントリの変数でキャッシュを「マージ更新」する
-        //   ※ 削除は行わない（別エントリの変数設定を維持するため）
-        //   ※ キャッシュのクリアは resetOnChange（キャラ変更時）でのみ実行される
-        // ============================================================
-        if (result.ok && Array.isArray(result.variables)) {
+        if (!result.ok) {
+            panel.innerHTML = '';
+            panel.style.display = 'none';
+            _lastRenderKey = '';
+            return;
+        }
+    
+        // 1. キャッシュを更新（type も保存するように追加）
+        if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
-                    // 既存のキャッシュがあれば、値と表示設定を最新で上書き
-                    // なければ新規登録
                     _variableStateCache[v.name] = {
                         value: v.value,
+                        type: v.type || 'string',
                         displayType: v.displayType || 'none',
                         displayLength: v.displayLength || '',
                         displayCoordX: v.displayCoordX || '',
@@ -1816,17 +1809,16 @@ import('./sound_effects.js').catch(err => {
                     };
                 }
             }
-            // ★ 追加: キャッシュ更新後に永続化をスケジュール
-            scheduleSaveDisplaySettings();
         }
     
-        // 2. キャッシュから描画すべき変数を抽出する
-        const variablesToRender = [];
+        // 2. キャッシュから描画対象の変数を抽出
+        const allVars = [];
         for (const [name, state] of Object.entries(_variableStateCache)) {
             if (state.displayType && state.displayType !== 'none') {
-                variablesToRender.push({
+                allVars.push({
                     name: name,
                     value: state.value,
+                    type: state.type,
                     displayType: state.displayType,
                     displayLength: state.displayLength,
                     displayCoordX: state.displayCoordX,
@@ -1839,12 +1831,74 @@ import('./sound_effects.js').catch(err => {
             }
         }
     
-        // シグネチャ計算（再描画抑制用）
+        // ============================================================
+        // ★ 3. ペアリング処理: _max と _now の組み合わせを検出
+        // ============================================================
+        const maxVars = new Map(); // prefix -> varObj
+        const nowVars = new Map(); // prefix -> varObj
+        const singles = [];
+    
+        for (const v of allVars) {
+            if (v.type !== 'number') {
+                singles.push(v);
+                continue;
+            }
+            if (v.name.endsWith('_max')) {
+                const prefix = v.name.slice(0, -4);
+                if (prefix) maxVars.set(prefix, v);
+                else singles.push(v);
+            } else if (v.name.endsWith('_now')) {
+                const prefix = v.name.slice(0, -4);
+                if (prefix) nowVars.set(prefix, v);
+                else singles.push(v);
+            } else {
+                singles.push(v);
+            }
+        }
+    
+        const variablesToRender = [...singles];
+    
+        for (const [prefix, maxVar] of maxVars) {
+            if (nowVars.has(prefix)) {
+                const nowVar = nowVars.get(prefix);
+                // ペア成立: _max の表示設定を優先し、_now の値を組み合わせる
+                variablesToRender.push({
+                    name: maxVar.name,
+                    value: maxVar.value,
+                    type: maxVar.type,
+                    displayType: maxVar.displayType,
+                    displayLength: maxVar.displayLength,
+                    displayCoordX: maxVar.displayCoordX,
+                    displayCoordY: maxVar.displayCoordY,
+                    displayFont: maxVar.displayFont,
+                    displayName: maxVar.displayName,
+                    nameCoordX: maxVar.nameCoordX,
+                    nameCoordY: maxVar.nameCoordY,
+                    _isPaired: true,
+                    _pairPrefix: prefix,
+                    _nowValue: nowVar.value,
+                    _nowName: nowVar.name,
+                });
+                nowVars.delete(prefix);
+            } else {
+                // _max 単独
+                singles.push(maxVar);
+            }
+        }
+    
+        // 残った _now 単独の変数
+        for (const v of nowVars.values()) {
+            variablesToRender.push(v);
+        }
+    
+        // シグネチャ計算
         const signature = JSON.stringify({
             vars: variablesToRender.map(v => ({
                 name: v.name,
                 value: v.value,
                 displayType: v.displayType,
+                _isPaired: v._isPaired || false,
+                _nowValue: v._nowValue || null,
             })),
             battleActive: _battleActive,
             cachedEnemyName: _cachedEnemyName,
@@ -1857,14 +1911,12 @@ import('./sound_effects.js').catch(err => {
         panel.innerHTML = '';
         let renderedCount = 0;
     
-        // ── 各変数を走査して displayType に応じて描画 ──
         for (const v of variablesToRender) {
             if (!v || !v.name) continue;
     
             const dt = v.displayType;
             if (dt === 'none') continue;
     
-            // ── 座標・フォントサイズの取得 ──
             const coordX = parseFloat(v.displayCoordX) || 0;
             const coordY = parseFloat(v.displayCoordY) || 0;
             const fontSize = parseInt(v.displayFont, 10);
@@ -1874,9 +1926,17 @@ import('./sound_effects.js').catch(err => {
             // ★ displayType === 'display' : テキスト表示
             // ============================================================
             if (dt === 'display') {
-                let displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
-                if (v.name === '敵キャラの名前' && _cachedEnemyName) {
-                    displayValue = _cachedEnemyName;
+                let displayValue;
+                if (v._isPaired) {
+                    // ペアの場合は「現在値 / 最大値」形式で表示
+                    const maxVal = parseFloat(v.value) || 0;
+                    const nowVal = parseFloat(v._nowValue) || 0;
+                    displayValue = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
+                } else {
+                    displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
+                    if (v.name === '敵キャラの名前' && _cachedEnemyName) {
+                        displayValue = _cachedEnemyName;
+                    }
                 }
     
                 const el = document.createElement('div');
@@ -1888,22 +1948,21 @@ import('./sound_effects.js').catch(err => {
                     top: ${coordY}px;
                     font-size: ${validFont}px;
                     margin: 0;
-                    padding: 0;
+                    padding: 4px 8px;
                     white-space: nowrap;
                     pointer-events: auto;
                     color: #fff;
                     background: rgba(0,0,0,0.5);
-                    padding: 4px 8px;
                     border-radius: 4px;
                 `;
                 panel.appendChild(el);
                 renderedCount++;
     
-                // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
-                    nameEl.textContent = v.name;
+                    // ペアの場合はプレフィックス名（_max を除いた名前）を表示
+                    nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
                     const nx = parseFloat(v.nameCoordX) || 0;
                     const ny = parseFloat(v.nameCoordY) || 0;
                     nameEl.style.cssText = `
@@ -1925,21 +1984,37 @@ import('./sound_effects.js').catch(err => {
             // ★ displayType === 'bar' : バー表示
             // ============================================================
             else if (dt === 'bar') {
-                const curVal = parseFloat(v.value) || 0;
-                // ★ 修正: displayLengthをpxとして使用
-                const barWidthPx = parseFloat(v.displayLength) || 100;
-                
-                // バーの幅はbarWidthPx、現在値に応じてバーの内部幅を調整
-                const ratio = barWidthPx > 0 ? Math.max(0, Math.min(1, curVal / barWidthPx)) : 0;
-                console.log(`[VarManager] 📊 バー描画: 現在値=${curVal}, バー幅=${barWidthPx}px, 比率=${ratio}`);
-                
+                let barOuterWidthPx;
+                let barInnerWidthPx;
+                let displayText;
+    
+                if (v._isPaired) {
+                    // ★ ペアが成立している場合
+                    // _max の value が最大値、_now の value が現在値
+                    // displayLength がバーの最大幅（px）
+                    const maxVal = parseFloat(v.value) || 0;
+                    const nowVal = parseFloat(v._nowValue) || 0;
+                    barOuterWidthPx = parseFloat(v.displayLength) || 200;
+                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
+                    barInnerWidthPx = barOuterWidthPx * ratio;
+                    displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
+                } else {
+                    // ★ 既存の挙動（ペアなし）
+                    const curVal = parseFloat(v.value) || 0;
+                    const maxVal = parseFloat(v.displayLength) || 100;
+                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
+                    barOuterWidthPx = 200;
+                    barInnerWidthPx = barOuterWidthPx * ratio;
+                    displayText = String(Math.round(curVal));
+                }
+    
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: ${barWidthPx}px;  // ★ 修正: lengthをpxとして使用
+                    width: ${barOuterWidthPx}px;
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -1948,15 +2023,15 @@ import('./sound_effects.js').catch(err => {
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
-                bar.style.width = `${ratio * 100}%`;
+                bar.style.width = `${barInnerWidthPx}px`;
                 bar.style.height = '100%';
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-                
+    
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
-                valText.textContent = String(Math.round(curVal));
+                valText.textContent = displayText;
                 valText.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
@@ -1967,13 +2042,11 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-                console.log(`[VarManager] ✅ "${v.name}" バー表示完了`);
-                
-                // ── 名前表示 ──
+    
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
-                    nameEl.textContent = v.name;
+                    nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
                     const nx = parseFloat(v.nameCoordX) || 0;
                     const ny = parseFloat(v.nameCoordY) || 0;
                     nameEl.style.cssText = `
@@ -1989,7 +2062,6 @@ import('./sound_effects.js').catch(err => {
                         font-weight: bold;
                     `;
                     panel.appendChild(nameEl);
-                    console.log(`[VarManager] ✅ "${v.name}" の名前表示を追加`);
                 }
             }
         }
