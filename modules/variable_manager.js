@@ -1770,7 +1770,6 @@ import('./sound_effects.js').catch(err => {
     function renderPanel(panel, result) {
         if (!panel) return;
     
-        // パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
         panel.style.width = '100vw';
@@ -1787,12 +1786,65 @@ import('./sound_effects.js').catch(err => {
             return;
         }
     
-        // 1. 現在表示中のエントリの変数でキャッシュを更新（最新値で上書き）
+        // ============================================================
+        // ★ 計算式評価ヘルパー (+=3, -=22, *=3, /=40 形式)
+        // ============================================================
+        const evaluateFormula = (baseVal, formulaStr) => {
+            const str = String(formulaStr).trim();
+            const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
+            if (!match) return null;
+            const op = match[1];
+            const operand = parseFloat(match[2]);
+            const base = parseFloat(baseVal);
+            if (isNaN(base)) return null;
+            let r = base;
+            switch (op) {
+                case '+': r = base + operand; break;
+                case '-': r = base - operand; break;
+                case '*': r = Math.round(base * operand); break;
+                case '/': if (operand === 0) return null; r = Math.round(base / operand); break;
+            }
+            return String(r);
+        };
+    
+        // ★ 計算式をロアブックに永続化するヘルパー（非同期）
+        const persistValue = (worldName, uid, entry, varName, newValue) => {
+            setTimeout(async () => {
+                try {
+                    const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
+                    if (data && Array.isArray(data.variables)) {
+                        const target = data.variables.find(v => v.name === varName);
+                        if (target && target.value !== newValue) {
+                            target.value = newValue;
+                            window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
+                            console.log(LOG, `🧮 計算式を適用: ${varName} → ${newValue}`);
+                        }
+                    }
+                } catch (e) {
+                    console.warn(LOG, '計算式の永続化に失敗:', e);
+                }
+            }, 0);
+        };
+    
+        // 1. キャッシュを更新（計算式も評価して値を確定）
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
+                    let value = v.value;
+                    // ★ 数値変数で計算式形式の場合は評価して値を確定
+                    if (v.type === 'number' && value) {
+                        const baseValue = _variableStateCache[v.name]?.value ?? value;
+                        const calculated = evaluateFormula(baseValue, value);
+                        if (calculated !== null) {
+                            value = calculated;
+                            // ロアブックに書き戻し
+                            if (result.worldName && result.uid != null && result.entry) {
+                                persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                            }
+                        }
+                    }
                     _variableStateCache[v.name] = {
-                        value: v.value,
+                        value: value,
                         type: v.type || 'string',
                         displayType: v.displayType || 'none',
                         displayLength: v.displayLength || '',
@@ -1853,7 +1905,6 @@ import('./sound_effects.js').catch(err => {
         for (const [prefix, maxVar] of maxVars) {
             if (nowVars.has(prefix)) {
                 const nowVar = nowVars.get(prefix);
-                // ペア成立: _max の表示設定を優先
                 variablesToRender.push({
                     name: maxVar.name,
                     value: maxVar.value,
@@ -1871,22 +1922,25 @@ import('./sound_effects.js').catch(err => {
                     _nowValue: nowVar.value,
                     _nowName: nowVar.name,
                 });
+                nowVars.delete(prefix);
             } else {
                 variablesToRender.push(maxVar);
             }
         }
     
-        // 残った _now 単独の変数と、数値以外の変数を追加
         for (const v of singles) {
             variablesToRender.push(v);
         }
+        for (const v of nowVars.values()) {
+            variablesToRender.push(v);
+        }
     
-        // 4. 描画対象をフィルタリング（displayType が 'none' でないもののみ）
-        const finalVariablesToRender = variablesToRender.filter(v => 
+        // 4. 描画対象をフィルタリング
+        const finalVariablesToRender = variablesToRender.filter(v =>
             v.displayType && v.displayType !== 'none'
         );
     
-        // シグネチャ計算（再描画抑制用）
+        // シグネチャ計算
         const signature = JSON.stringify({
             vars: finalVariablesToRender.map(v => ({
                 name: v.name,
@@ -1923,9 +1977,9 @@ import('./sound_effects.js').catch(err => {
             if (dt === 'display') {
                 let displayValue;
                 if (v._isPaired) {
-                    const maxVal = parseFloat(v.value) || 0;
+                    // ★ 要件①: ペアの場合は現在値のみ表示（最大値は並べない）
                     const nowVal = parseFloat(v._nowValue) || 0;
-                    displayValue = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
+                    displayValue = String(Math.round(nowVal));
                 } else {
                     displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
                     if (v.name === '敵キャラの名前' && _cachedEnemyName) {
@@ -1958,18 +2012,41 @@ import('./sound_effects.js').catch(err => {
                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
                     const nx = parseFloat(v.nameCoordX) || 0;
                     const ny = parseFloat(v.nameCoordY) || 0;
-                    nameEl.style.cssText = `
-                        position: absolute;
-                        left: ${nx}px;
-                        top: ${ny}px;
-                        font-size: ${validFont}px;
-                        margin: 0;
-                        padding: 0;
-                        white-space: nowrap;
-                        pointer-events: auto;
-                        color: #ffd700;
-                        font-weight: bold;
-                    `;
+                    
+                    // ★ 要件②: ペアの場合は白文字・黒縁取り、それ以外は黄色
+                    if (v._isPaired) {
+                        nameEl.style.cssText = `
+                            position: absolute;
+                            left: ${nx}px;
+                            top: ${ny}px;
+                            font-size: ${validFont}px;
+                            margin: 0;
+                            padding: 0;
+                            white-space: nowrap;
+                            pointer-events: auto;
+                            color: #ffffff;
+                            font-weight: bold;
+                            text-shadow: 
+                                -1px -1px 0 #000,
+                                1px -1px 0 #000,
+                                -1px 1px 0 #000,
+                                1px 1px 0 #000,
+                                0 0 4px rgba(0,0,0,0.8);
+                        `;
+                    } else {
+                        nameEl.style.cssText = `
+                            position: absolute;
+                            left: ${nx}px;
+                            top: ${ny}px;
+                            font-size: ${validFont}px;
+                            margin: 0;
+                            padding: 0;
+                            white-space: nowrap;
+                            pointer-events: auto;
+                            color: #ffd700;
+                            font-weight: bold;
+                        `;
+                    }
                     panel.appendChild(nameEl);
                 }
             }
@@ -1987,9 +2064,8 @@ import('./sound_effects.js').catch(err => {
                     barOuterWidthPx = parseFloat(v.displayLength) || 200;
                     const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
-                    displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
-                    
-                    console.log(`[VarManager] 📊 バー描画 (ペア): 変数名="${v._pairPrefix}", _max=${maxVal}, _now=${nowVal}, length=${barOuterWidthPx}px, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
+                    // ★ 要件①: ペアの場合は現在値のみ表示
+                    displayText = String(Math.round(nowVal));
                 } else {
                     const curVal = parseFloat(v.value) || 0;
                     const maxValForRatio = parseFloat(v.displayLength) || 100;
@@ -1997,8 +2073,6 @@ import('./sound_effects.js').catch(err => {
                     const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = String(Math.round(curVal));
-                    
-                    console.log(`[VarManager] 📊 バー描画 (単体): 変数名="${v.name}", value=${curVal}, length=${maxValForRatio}, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                 }
     
                 const wrap = document.createElement('div');
@@ -2042,18 +2116,41 @@ import('./sound_effects.js').catch(err => {
                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
                     const nx = parseFloat(v.nameCoordX) || 0;
                     const ny = parseFloat(v.nameCoordY) || 0;
-                    nameEl.style.cssText = `
-                        position: absolute;
-                        left: ${nx}px;
-                        top: ${ny}px;
-                        font-size: ${validFont}px;
-                        margin: 0;
-                        padding: 0;
-                        white-space: nowrap;
-                        pointer-events: auto;
-                        color: #ffd700;
-                        font-weight: bold;
-                    `;
+                    
+                    // ★ 要件②: ペアの場合は白文字・黒縁取り
+                    if (v._isPaired) {
+                        nameEl.style.cssText = `
+                            position: absolute;
+                            left: ${nx}px;
+                            top: ${ny}px;
+                            font-size: ${validFont}px;
+                            margin: 0;
+                            padding: 0;
+                            white-space: nowrap;
+                            pointer-events: auto;
+                            color: #ffffff;
+                            font-weight: bold;
+                            text-shadow: 
+                                -1px -1px 0 #000,
+                                1px -1px 0 #000,
+                                -1px 1px 0 #000,
+                                1px 1px 0 #000,
+                                0 0 4px rgba(0,0,0,0.8);
+                        `;
+                    } else {
+                        nameEl.style.cssText = `
+                            position: absolute;
+                            left: ${nx}px;
+                            top: ${ny}px;
+                            font-size: ${validFont}px;
+                            margin: 0;
+                            padding: 0;
+                            white-space: nowrap;
+                            pointer-events: auto;
+                            color: #ffd700;
+                            font-weight: bold;
+                        `;
+                    }
                     panel.appendChild(nameEl);
                 }
             }
