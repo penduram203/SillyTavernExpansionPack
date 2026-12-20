@@ -1767,437 +1767,423 @@ import('./sound_effects.js').catch(err => {
         }
     }
     
-    function renderPanel(panel, result) {
-        if (!panel) return;
-   
-        // パネルを絶対配置コンテナとして再設定
-        panel.style.position = 'fixed';
-        panel.style.inset = '0';
-        panel.style.width = '100vw';
-        panel.style.height = '100vh';
-        panel.style.pointerEvents = 'none';
-        panel.style.overflow = 'hidden';
-        panel.style.zIndex = '10000';
-        panel.style.display = '';
-   
-        if (!result.ok) {
-            panel.innerHTML = '';
-            panel.style.display = 'none';
-            _lastRenderKey = '';
-            return;
-        }
-   
-        // ============================================================
-        // ★ 計算式評価ヘルパー (+=3, -=22, *=3, /=40 形式)
-        // ============================================================
-        const evaluateFormula = (baseVal, formulaStr) => {
-            const str = String(formulaStr).trim();
-            const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
-            if (!match) return null;
-            const op = match[1];
-            const operand = parseFloat(match[2]);
-            const base = parseFloat(baseVal);
-            if (isNaN(base)) return null;
-            let r = base;
-            switch (op) {
-                case '+': r = base + operand; break;
-                case '-': r = base - operand; break;
-                case '*': r = Math.round(base * operand); break;
-                case '/': if (operand === 0) return null; r = Math.round(base / operand); break;
-            }
-            return String(r);
-        };
+     function renderPanel(panel, result) {
+         if (!panel) return;
     
-        // ★ 計算式をロアブックに永続化するヘルパー（非同期）
-        const persistValue = (worldName, uid, entry, varName, newValue) => {
-            setTimeout(async () => {
-                try {
-                    const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
-                    if (data && Array.isArray(data.variables)) {
-                        const target = data.variables.find(v => v.name === varName);
-                        if (target && target.value !== newValue) {
-                            // ★ 修正: 数値型の場合、数値として保存
-                            if (target.type === 'number') {
-                                const numVal = Number(newValue);
-                                target.value = isNaN(numVal) ? '0' : String(numVal);
-                            } else {
-                                target.value = newValue;
-                            }
-                            window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
-                            console.log(LOG, `🧮 計算式を適用し、ロアブックを更新: ${varName} → ${target.value}`);
-                        }
-                    }
-                } catch (e) {
-                    console.warn(LOG, '計算式の永続化に失敗:', e);
-                }
-            }, 0);
-        };
+         // パネルを絶対配置コンテナとして再設定
+         panel.style.position = 'fixed';
+         panel.style.inset = '0';
+         panel.style.width = '100vw';
+         panel.style.height = '100vh';
+         panel.style.pointerEvents = 'none';
+         panel.style.overflow = 'hidden';
+         panel.style.zIndex = '10000';
+         panel.style.display = '';
     
-        // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価して値を確定）
-        if (Array.isArray(result.variables)) {
-            for (const v of result.variables) {
-                if (v && typeof v.name === 'string' && v.name) {
-                    let value = v.value;
-                    
-                    // ★ 数値変数で計算式形式の場合は評価して値を確定
-                    if (v.type === 'number' && value) {
-                        const cachedValue = _variableStateCache[v.name]?.value;
-                        const isFormula = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/.test(String(value).trim());
-                        
-                        if (isFormula) {
-                            // 計算式が入力されている場合
-                            if (cachedValue !== undefined && cachedValue !== null && !isNaN(parseFloat(cachedValue))) {
-                                // ベース値がある場合：計算を実行
-                                const calculated = evaluateFormula(cachedValue, value);
-                                if (calculated !== null) {
-                                    value = calculated;
-                                    // ロアブックに書き戻し
-                                    if (result.worldName && result.uid != null && result.entry) {
-                                        persistValue(result.worldName, result.uid, result.entry, v.name, value);
-                                    }
-                                    console.log(LOG, `🧮 計算式適用成功: ${v.name} = ${cachedValue} ${value} → ${calculated}`);
-                                } else {
-                                    console.warn(LOG, `計算式評価失敗: ${v.name} (base=${cachedValue}, formula=${value})`);
-                                    value = cachedValue;
-                                }
-                            } else {
-                                // ベース値がない場合：計算式をそのまま保持し、警告を出す
-                                console.warn(LOG, `⚠️ ベース値がないため計算式を保留: ${v.name}="${value}"。別エントリで初期値を設定してください。`);
-                                // value は計算式文字列のまま保持される（次回ベース値が見つかれば計算される）
-                            }
-                        } else {
-                            // 計算式ではない場合：数値としてパース
-                            const numVal = parseFloat(value);
-                            if (!isNaN(numVal)) {
-                                value = String(numVal);
-                            } else {
-                                console.warn(LOG, `⚠️ 数値として解釈できない値: ${v.name}="${value}" → 0に設定`);
-                                value = '0';
-                            }
-                        }
-                    }
-                    
-                    _variableStateCache[v.name] = {
-                        value: value,
-                        type: v.type || 'string',
-                        displayType: v.displayType || 'none',
-                        displayLength: v.displayLength || '',
-                        displayCoordX: v.displayCoordX || '',
-                        displayCoordY: v.displayCoordY || '',
-                        displayFont: v.displayFont || '14',
-                        displayName: v.displayName === true,
-                        nameCoordX: v.nameCoordX || '',
-                        nameCoordY: v.nameCoordY || '',
-                    };
-                }
-            }
-        }
-   
-        // 2. キャッシュからすべての変数を抽出（ペアリング用）
-        const allVars = [];
-        for (const [name, state] of Object.entries(_variableStateCache)) {
-            allVars.push({
-                name: name,
-                value: state.value,
-                type: state.type,
-                displayType: state.displayType,
-                displayLength: state.displayLength,
-                displayCoordX: state.displayCoordX,
-                displayCoordY: state.displayCoordY,
-                displayFont: state.displayFont,
-                displayName: state.displayName,
-                nameCoordX: state.nameCoordX,
-                nameCoordY: state.nameCoordY,
-            });
-        }
-   
-        // 3. ペアリング処理
-        const maxVars = new Map();
-        const nowVars = new Map();
-        const singles = [];
-   
-        for (const v of allVars) {
-            if (v.type !== 'number') {
-                singles.push(v);
-                continue;
-            }
-            if (v.name.endsWith('_max')) {
-                const prefix = v.name.slice(0, -4);
-                if (prefix) maxVars.set(prefix, v);
-                else singles.push(v);
-            } else if (v.name.endsWith('_now')) {
-                const prefix = v.name.slice(0, -4);
-                if (prefix) nowVars.set(prefix, v);
-                else singles.push(v);
-            } else {
-                singles.push(v);
-            }
-        }
-   
-        const variablesToRender = [];
-   
-        for (const [prefix, maxVar] of maxVars) {
-            if (nowVars.has(prefix)) {
-                const nowVar = nowVars.get(prefix);
-                // ペア成立: _max の表示設定を優先
-                variablesToRender.push({
-                    name: maxVar.name,
-                    value: maxVar.value,
-                    type: maxVar.type,
-                    displayType: maxVar.displayType,
-                    displayLength: maxVar.displayLength,
-                    displayCoordX: maxVar.displayCoordX,
-                    displayCoordY: maxVar.displayCoordY,
-                    displayFont: maxVar.displayFont,
-                    displayName: maxVar.displayName,
-                    nameCoordX: maxVar.nameCoordX,
-                    nameCoordY: maxVar.nameCoordY,
-                    _isPaired: true,
-                    _pairPrefix: prefix,
-                    _nowValue: nowVar.value,
-                    _nowName: nowVar.name,
-                });
-            } else {
-                variablesToRender.push(maxVar);
-            }
-        }
-   
-        // 残った _now 単独の変数と、数値以外の変数を追加
-        for (const v of singles) {
-            variablesToRender.push(v);
-        }
-        for (const v of nowVars.values()) {
-            variablesToRender.push(v);
-        }
-   
-        // 4. 描画対象をフィルタリング（displayType が 'none' でないもののみ）
-        const finalVariablesToRender = variablesToRender.filter(v => 
-            v.displayType && v.displayType !== 'none'
-        );
-   
-        // シグネチャ計算（再描画抑制用）
-        const signature = JSON.stringify({
-            vars: finalVariablesToRender.map(v => ({
-                name: v.name,
-                value: v.value,
-                displayType: v.displayType,
-                _isPaired: v._isPaired || false,
-                _nowValue: v._nowValue || null,
-            })),
-            battleActive: _battleActive,
-            cachedEnemyName: _cachedEnemyName,
-        });
-        if (signature === _lastRenderKey) {
-            return;
-        }
-        _lastRenderKey = signature;
-   
-        panel.innerHTML = '';
-        let renderedCount = 0;
-   
-        for (const v of finalVariablesToRender) {
-            if (!v || !v.name) continue;
-   
-            const dt = v.displayType;
-            if (dt === 'none') continue;
-   
-            const coordX = parseFloat(v.displayCoordX) || 0;
-            const coordY = parseFloat(v.displayCoordY) || 0;
-            const fontSize = parseInt(v.displayFont, 10);
-            const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
-   
-            // ============================================================
-            // ★ displayType === 'display' : テキスト表示
-            // ============================================================
-            if (dt === 'display') {
-                let displayValue;
-                if (v._isPaired) {
-                    // ★ 要件①: ペアの場合は現在値のみ表示（最大値は並べない）
-                    const nowVal = parseFloat(v._nowValue) || 0;
-                    displayValue = String(Math.round(nowVal));
-                } else {
-                    // 数値に変換できない場合（計算式保留中など）は、そのまま文字列として表示
-                    const numVal = parseFloat(v.value);
-                    displayValue = (v.value !== undefined && v.value !== null && !isNaN(numVal)) 
-                        ? String(Math.round(numVal)) 
-                        : String(v.value); 
-                        
-                    if (v.name === '敵キャラの名前' && _cachedEnemyName) {
-                        displayValue = _cachedEnemyName;
-                    }
-                }
-   
-                const el = document.createElement('div');
-                el.className = 'variable-manager-value-text variable-display-value';
-                el.textContent = displayValue;
-                el.style.cssText = `
-                    position: absolute;
-                    left: ${coordX}px;
-                    top: ${coordY}px;
-                    font-size: ${validFont}px;
-                    margin: 0;
-                    padding: 4px 8px;
-                    white-space: nowrap;
-                    pointer-events: auto;
-                    color: #fff;
-                    background: rgba(0,0,0,0.5);
-                    border-radius: 4px;
-                `;
-                panel.appendChild(el);
-                renderedCount++;
-   
-                if (v.displayName === true) {
-                    const nameEl = document.createElement('div');
-                    nameEl.className = 'variable-manager-value-text variable-name-label';
-                    nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
-                    const nx = parseFloat(v.nameCoordX) || 0;
-                    const ny = parseFloat(v.nameCoordY) || 0;
-                    
-                    // ★ 要件②: ペアの場合は白文字・黒縁取り、それ以外は黄色
-                    if (v._isPaired) {
-                        nameEl.style.cssText = `
-                            position: absolute;
-                            left: ${nx}px;
-                            top: ${ny}px;
-                            font-size: ${validFont}px;
-                            margin: 0;
-                            padding: 0;
-                            white-space: nowrap;
-                            pointer-events: auto;
-                            color: #ffffff;
-                            font-weight: bold;
-                            text-shadow: 
-                                -1px -1px 0 #000,
-                                1px -1px 0 #000,
-                                -1px 1px 0 #000,
-                                1px 1px 0 #000,
-                                0 0 4px rgba(0,0,0,0.8);
-                        `;
-                    } else {
-                        nameEl.style.cssText = `
-                            position: absolute;
-                            left: ${nx}px;
-                            top: ${ny}px;
-                            font-size: ${validFont}px;
-                            margin: 0;
-                            padding: 0;
-                            white-space: nowrap;
-                            pointer-events: auto;
-                            color: #ffd700;
-                            font-weight: bold;
-                        `;
-                    }
-                    panel.appendChild(nameEl);
-                }
-            }
-            // ============================================================
-            // ★ displayType === 'bar' : バー表示
-            // ============================================================
-            else if (dt === 'bar') {
-                let barOuterWidthPx;
-                let barInnerWidthPx;
-                let displayText;
-   
-                if (v._isPaired) {
-                    // ペアが成立している場合
-                    const maxVal = parseFloat(v.value) || 0;
-                    const nowVal = parseFloat(v._nowValue) || 0;
-                    barOuterWidthPx = parseFloat(v.displayLength) || 200;
-                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
-                    barInnerWidthPx = barOuterWidthPx * ratio;
-                    // ★ 要件①: ペアの場合は現在値のみ表示
-                    displayText = String(Math.round(nowVal));
-                } else {
-                    // 単独変数の場合
-                    const curVal = parseFloat(v.value) || 0;
-                    const maxValForRatio = parseFloat(v.displayLength) || 100;
-                    barOuterWidthPx = 200;
-                    const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
-                    barInnerWidthPx = barOuterWidthPx * ratio;
-                    displayText = String(Math.round(curVal));
-                }
-   
-                const wrap = document.createElement('div');
-                wrap.className = 'variable-hp-bar-wrap variable-display-bar';
-                wrap.style.cssText = `
-                    position: absolute;
-                    left: ${coordX}px;
-                    top: ${coordY}px;
-                    width: ${barOuterWidthPx}px;
-                    height: 20px;
-                    background: rgba(0,0,0,0.5);
-                    border: 2px solid #fff;
-                    border-radius: 4px;
-                    pointer-events: auto;
-                `;
-                const bar = document.createElement('div');
-                bar.className = 'variable-hp-bar';
-                bar.style.width = `${barInnerWidthPx}px`;
-                bar.style.height = '100%';
-                bar.style.background = '#4caf50';
-                wrap.appendChild(bar);
-                panel.appendChild(wrap);
-   
-                const valText = document.createElement('div');
-                valText.className = 'variable-hp-text';
-                valText.textContent = displayText;
-                valText.style.cssText = `
-                    position: absolute;
-                    left: ${coordX}px;
-                    top: ${coordY + 24}px;
-                    font-size: ${validFont}px;
-                    color: #fff;
-                    pointer-events: auto;
-                `;
-                panel.appendChild(valText);
-                renderedCount++;
-   
-                if (v.displayName === true) {
-                    const nameEl = document.createElement('div');
-                    nameEl.className = 'variable-manager-value-text variable-name-label';
-                    nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
-                    const nx = parseFloat(v.nameCoordX) || 0;
-                    const ny = parseFloat(v.nameCoordY) || 0;
-                    
-                    // ★ 要件②: ペアの場合は白文字・黒縁取り
-                    if (v._isPaired) {
-                        nameEl.style.cssText = `
-                            position: absolute;
-                            left: ${nx}px;
-                            top: ${ny}px;
-                            font-size: ${validFont}px;
-                            margin: 0;
-                            padding: 0;
-                            white-space: nowrap;
-                            pointer-events: auto;
-                            color: #ffffff;
-                            font-weight: bold;
-                            text-shadow: 
-                                -1px -1px 0 #000,
-                                1px -1px 0 #000,
-                                -1px 1px 0 #000,
-                                1px 1px 0 #000,
-                                0 0 4px rgba(0,0,0,0.8);
-                        `;
-                    } else {
-                        nameEl.style.cssText = `
-                            position: absolute;
-                            left: ${nx}px;
-                            top: ${ny}px;
-                            font-size: ${validFont}px;
-                            margin: 0;
-                            padding: 0;
-                            white-space: nowrap;
-                            pointer-events: auto;
-                            color: #ffd700;
-                            font-weight: bold;
-                        `;
-                    }
-                    panel.appendChild(nameEl);
-                }
-            }
-        }
-    }
+         if (!result.ok) {
+             panel.innerHTML = '';
+             panel.style.display = 'none';
+             _lastRenderKey = '';
+             return;
+         }
+    
+         // ============================================================
+         // ★ 計算式評価ヘルパー (+=3, -=22, *=3, /=40 形式)
+         // ============================================================
+         const evaluateFormula = (baseVal, formulaStr) => {
+             const str = String(formulaStr).trim();
+             const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
+             if (!match) return null;
+             const op = match[1];
+             const operand = parseFloat(match[2]);
+             const base = parseFloat(baseVal);
+             if (isNaN(base)) return null;
+             let r = base;
+             switch (op) {
+                 case '+': r = base + operand; break;
+                 case '-': r = base - operand; break;
+                 case '*': r = Math.round(base * operand); break;
+                 case '/': if (operand === 0) return null; r = Math.round(base / operand); break;
+             }
+             return String(r);
+         };
+    
+         // ★ 計算式をロアブックに永続化するヘルパー（非同期）
+         const persistValue = (worldName, uid, entry, varName, newValue) => {
+             setTimeout(async () => {
+                 try {
+                     const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
+                     if (data && Array.isArray(data.variables)) {
+                         const target = data.variables.find(v => v.name === varName);
+                         if (target && target.value !== newValue) {
+                             target.value = newValue;
+                             window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
+                             console.log(LOG, `🧮 計算式を適用し、ロアブックを更新: ${varName} → ${newValue}`);
+                         }
+                     }
+                 } catch (e) {
+                     console.warn(LOG, '計算式の永続化に失敗:', e);
+                 }
+             }, 0);
+         };
+    
+         // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価して値を確定）
+         if (Array.isArray(result.variables)) {
+             for (const v of result.variables) {
+                 if (v && typeof v.name === 'string' && v.name) {
+                     let value = v.value;
+                     
+                     // ★ 数値変数で計算式形式の場合は評価して値を確定
+                     if (v.type === 'number' && value) {
+                         const cachedValue = _variableStateCache[v.name]?.value;
+                         const isFormula = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/.test(String(value).trim());
+                         
+                         if (isFormula) {
+                             // 計算式が入力されている場合
+                             if (cachedValue !== undefined && cachedValue !== null && !isNaN(parseFloat(cachedValue))) {
+                                 // ベース値がある場合：計算を実行
+                                 const calculated = evaluateFormula(cachedValue, value);
+                                 if (calculated !== null) {
+                                     value = calculated;
+                                     // ロアブックに書き戻し
+                                     if (result.worldName && result.uid != null && result.entry) {
+                                         persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                                     }
+                                     console.log(LOG, `🧮 計算式適用成功: ${v.name} = ${cachedValue} ${value} → ${calculated}`);
+                                 } else {
+                                     console.warn(LOG, `計算式評価失敗: ${v.name} (base=${cachedValue}, formula=${value})`);
+                                     value = cachedValue;
+                                 }
+                             } else {
+                                 // ベース値がない場合：計算式をそのまま保持し、警告を出す
+                                 console.warn(LOG, `⚠️ ベース値がないため計算式を保留: ${v.name}="${value}"。別エントリで初期値を設定してください。`);
+                                 // value は計算式文字列のまま保持される
+                             }
+                         } else {
+                             // 計算式ではない場合：数値としてパース
+                             const numVal = parseFloat(value);
+                             if (!isNaN(numVal)) {
+                                 value = String(numVal);
+                             } else {
+                                 console.warn(LOG, `⚠️ 数値として解釈できない値: ${v.name}="${value}" → 0に設定`);
+                                 value = '0';
+                             }
+                         }
+                     }
+                     
+                     _variableStateCache[v.name] = {
+                         value: value,
+                         type: v.type || 'string',
+                         displayType: v.displayType || 'none',
+                         displayLength: v.displayLength || '',
+                         displayCoordX: v.displayCoordX || '',
+                         displayCoordY: v.displayCoordY || '',
+                         displayFont: v.displayFont || '14',
+                         displayName: v.displayName === true,
+                         nameCoordX: v.nameCoordX || '',
+                         nameCoordY: v.nameCoordY || '',
+                     };
+                 }
+             }
+         }
+    
+         // 2. キャッシュからすべての変数を抽出（ペアリング用）
+         const allVars = [];
+         for (const [name, state] of Object.entries(_variableStateCache)) {
+             allVars.push({
+                 name: name,
+                 value: state.value,
+                 type: state.type,
+                 displayType: state.displayType,
+                 displayLength: state.displayLength,
+                 displayCoordX: state.displayCoordX,
+                 displayCoordY: state.displayCoordY,
+                 displayFont: state.displayFont,
+                 displayName: state.displayName,
+                 nameCoordX: state.nameCoordX,
+                 nameCoordY: state.nameCoordY,
+             });
+         }
+    
+         // 3. ペアリング処理
+         const maxVars = new Map();
+         const nowVars = new Map();
+         const singles = [];
+    
+         for (const v of allVars) {
+             if (v.type !== 'number') {
+                 singles.push(v);
+                 continue;
+             }
+             if (v.name.endsWith('_max')) {
+                 const prefix = v.name.slice(0, -4);
+                 if (prefix) maxVars.set(prefix, v);
+                 else singles.push(v);
+             } else if (v.name.endsWith('_now')) {
+                 const prefix = v.name.slice(0, -4);
+                 if (prefix) nowVars.set(prefix, v);
+                 else singles.push(v);
+             } else {
+                 singles.push(v);
+             }
+         }
+    
+         const variablesToRender = [];
+    
+         for (const [prefix, maxVar] of maxVars) {
+             if (nowVars.has(prefix)) {
+                 const nowVar = nowVars.get(prefix);
+                 variablesToRender.push({
+                     name: maxVar.name,
+                     value: maxVar.value,
+                     type: maxVar.type,
+                     displayType: maxVar.displayType,
+                     displayLength: maxVar.displayLength,
+                     displayCoordX: maxVar.displayCoordX,
+                     displayCoordY: maxVar.displayCoordY,
+                     displayFont: maxVar.displayFont,
+                     displayName: maxVar.displayName,
+                     nameCoordX: maxVar.nameCoordX,
+                     nameCoordY: maxVar.nameCoordY,
+                     _isPaired: true,
+                     _pairPrefix: prefix,
+                     _nowValue: nowVar.value,
+                     _nowName: nowVar.name,
+                 });
+             } else {
+                 variablesToRender.push(maxVar);
+             }
+         }
+    
+         for (const v of singles) {
+             variablesToRender.push(v);
+         }
+         for (const v of nowVars.values()) {
+             variablesToRender.push(v);
+         }
+    
+         // 4. 描画対象をフィルタリング
+         const finalVariablesToRender = variablesToRender.filter(v => 
+             v.displayType && v.displayType !== 'none'
+         );
+    
+         // シグネチャ計算
+         const signature = JSON.stringify({
+             vars: finalVariablesToRender.map(v => ({
+                 name: v.name,
+                 value: v.value,
+                 displayType: v.displayType,
+                 _isPaired: v._isPaired || false,
+                 _nowValue: v._nowValue || null,
+             })),
+             battleActive: _battleActive,
+             cachedEnemyName: _cachedEnemyName,
+         });
+         if (signature === _lastRenderKey) {
+             return;
+         }
+         _lastRenderKey = signature;
+    
+         panel.innerHTML = '';
+         let renderedCount = 0;
+    
+         for (const v of finalVariablesToRender) {
+             if (!v || !v.name) continue;
+    
+             const dt = v.displayType;
+             if (dt === 'none') continue;
+    
+             const coordX = parseFloat(v.displayCoordX) || 0;
+             const coordY = parseFloat(v.displayCoordY) || 0;
+             const fontSize = parseInt(v.displayFont, 10);
+             const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
+    
+             // ============================================================
+             // ★ displayType === 'display' : テキスト表示
+             // ============================================================
+             if (dt === 'display') {
+                 let displayValue;
+                 if (v._isPaired) {
+                     // ペアの場合は現在値のみ表示
+                     const nowVal = parseFloat(v._nowValue) || 0;
+                     displayValue = String(Math.round(nowVal));
+                 } else {
+                     const numVal = parseFloat(v.value);
+                     displayValue = (v.value !== undefined && v.value !== null && !isNaN(numVal)) 
+                         ? String(Math.round(numVal)) 
+                         : String(v.value); 
+                         
+                     if (v.name === '敵キャラの名前' && _cachedEnemyName) {
+                         displayValue = _cachedEnemyName;
+                     }
+                 }
+    
+                 const el = document.createElement('div');
+                 el.className = 'variable-manager-value-text variable-display-value';
+                 el.textContent = displayValue;
+                 el.style.cssText = `
+                     position: absolute;
+                     left: ${coordX}px;
+                     top: ${coordY}px;
+                     font-size: ${validFont}px;
+                     margin: 0;
+                     padding: 4px 8px;
+                     white-space: nowrap;
+                     pointer-events: auto;
+                     color: #fff;
+                     background: rgba(0,0,0,0.5);
+                     border-radius: 4px;
+                 `;
+                 panel.appendChild(el);
+                 renderedCount++;
+    
+                 if (v.displayName === true) {
+                     const nameEl = document.createElement('div');
+                     nameEl.className = 'variable-manager-value-text variable-name-label';
+                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
+                     const nx = parseFloat(v.nameCoordX) || 0;
+                     const ny = parseFloat(v.nameCoordY) || 0;
+                     
+                     if (v._isPaired) {
+                         nameEl.style.cssText = `
+                             position: absolute;
+                             left: ${nx}px;
+                             top: ${ny}px;
+                             font-size: ${validFont}px;
+                             margin: 0;
+                             padding: 0;
+                             white-space: nowrap;
+                             pointer-events: auto;
+                             color: #ffffff;
+                             font-weight: bold;
+                             text-shadow: 
+                                 -1px -1px 0 #000,
+                                 1px -1px 0 #000,
+                                 -1px 1px 0 #000,
+                                 1px 1px 0 #000,
+                                 0 0 4px rgba(0,0,0,0.8);
+                         `;
+                     } else {
+                         nameEl.style.cssText = `
+                             position: absolute;
+                             left: ${nx}px;
+                             top: ${ny}px;
+                             font-size: ${validFont}px;
+                             margin: 0;
+                             padding: 0;
+                             white-space: nowrap;
+                             pointer-events: auto;
+                             color: #ffd700;
+                             font-weight: bold;
+                         `;
+                     }
+                     panel.appendChild(nameEl);
+                 }
+             }
+             // ============================================================
+             // ★ displayType === 'bar' : バー表示
+             // ============================================================
+             else if (dt === 'bar') {
+                 let barOuterWidthPx;
+                 let barInnerWidthPx;
+                 let displayText;
+    
+                 if (v._isPaired) {
+                     const maxVal = parseFloat(v.value) || 0;
+                     const nowVal = parseFloat(v._nowValue) || 0;
+                     barOuterWidthPx = parseFloat(v.displayLength) || 200;
+                     const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
+                     barInnerWidthPx = barOuterWidthPx * ratio;
+                     displayText = String(Math.round(nowVal));
+                 } else {
+                     const curVal = parseFloat(v.value) || 0;
+                     const maxValForRatio = parseFloat(v.displayLength) || 100;
+                     barOuterWidthPx = 200;
+                     const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
+                     barInnerWidthPx = barOuterWidthPx * ratio;
+                     displayText = String(Math.round(curVal));
+                 }
+    
+                 const wrap = document.createElement('div');
+                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
+                 wrap.style.cssText = `
+                     position: absolute;
+                     left: ${coordX}px;
+                     top: ${coordY}px;
+                     width: ${barOuterWidthPx}px;
+                     height: 20px;
+                     background: rgba(0,0,0,0.5);
+                     border: 2px solid #fff;
+                     border-radius: 4px;
+                     pointer-events: auto;
+                 `;
+                 const bar = document.createElement('div');
+                 bar.className = 'variable-hp-bar';
+                 bar.style.width = `${barInnerWidthPx}px`;
+                 bar.style.height = '100%';
+                 bar.style.background = '#4caf50';
+                 wrap.appendChild(bar);
+                 panel.appendChild(wrap);
+    
+                 const valText = document.createElement('div');
+                 valText.className = 'variable-hp-text';
+                 valText.textContent = displayText;
+                 valText.style.cssText = `
+                     position: absolute;
+                     left: ${coordX}px;
+                     top: ${coordY + 24}px;
+                     font-size: ${validFont}px;
+                     color: #fff;
+                     pointer-events: auto;
+                 `;
+                 panel.appendChild(valText);
+                 renderedCount++;
+    
+                 if (v.displayName === true) {
+                     const nameEl = document.createElement('div');
+                     nameEl.className = 'variable-manager-value-text variable-name-label';
+                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
+                     const nx = parseFloat(v.nameCoordX) || 0;
+                     const ny = parseFloat(v.nameCoordY) || 0;
+                     
+                     if (v._isPaired) {
+                         nameEl.style.cssText = `
+                             position: absolute;
+                             left: ${nx}px;
+                             top: ${ny}px;
+                             font-size: ${validFont}px;
+                             margin: 0;
+                             padding: 0;
+                             white-space: nowrap;
+                             pointer-events: auto;
+                             color: #ffffff;
+                             font-weight: bold;
+                             text-shadow: 
+                                 -1px -1px 0 #000,
+                                 1px -1px 0 #000,
+                                 -1px 1px 0 #000,
+                                 1px 1px 0 #000,
+                                 0 0 4px rgba(0,0,0,0.8);
+                         `;
+                     } else {
+                         nameEl.style.cssText = `
+                             position: absolute;
+                             left: ${nx}px;
+                             top: ${ny}px;
+                             font-size: ${validFont}px;
+                             margin: 0;
+                             padding: 0;
+                             white-space: nowrap;
+                             pointer-events: auto;
+                             color: #ffd700;
+                             font-weight: bold;
+                         `;
+                     }
+                     panel.appendChild(nameEl);
+                 }
+             }
+         }
+     }
 
     async function render() {
         ensureBattleCommands();
