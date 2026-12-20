@@ -1702,6 +1702,56 @@ import('./sound_effects.js').catch(err => {
         
         return totalRemoved;
     }
+
+    // ★ 追加: 全エントリの変数状態をキャッシュに反映する
+    async function refreshAllVariableStates() {
+        const worldName = getWorldName();
+        if (!worldName) return;
+        
+        try {
+            const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
+            if (!entries) return;
+            
+            const entryList = Array.isArray(entries) ? entries : Object.values(entries);
+            let updatedCount = 0;
+            
+            for (const entry of entryList) {
+                if (!entry || entry.uid === null || entry.uid === undefined) continue;
+                
+                const data = window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                if (data && Array.isArray(data.variables)) {
+                    for (const v of data.variables) {
+                        if (v && typeof v.name === 'string' && v.name) {
+                            // ★ キャッシュを完全に上書き（表示設定と値の両方）
+                            _variableStateCache[v.name] = {
+                                value: v.value,
+                                displayType: v.displayType || 'none',
+                                displayLength: v.displayLength || '',
+                                displayCoordX: v.displayCoordX || '',
+                                displayCoordY: v.displayCoordY || '',
+                                displayFont: v.displayFont || '14',
+                                displayName: v.displayName === true,
+                                nameCoordX: v.nameCoordX || '',
+                                nameCoordY: v.nameCoordY || '',
+                            };
+                            updatedCount++;
+                        }
+                    }
+                }
+            }
+            
+            // 永続化ストレージにも保存
+            scheduleSaveDisplaySettings();
+            
+            // 再描画
+            _lastRenderKey = '';
+            scheduleRender();
+            
+            console.log(LOG, `🔄 全エントリの変数状態をキャッシュに反映しました (${updatedCount}件)`);
+        } catch (e) {
+            console.warn(LOG, 'refreshAllVariableStates エラー:', e);
+        }
+    }
     
     // ★ 追加: キャッシュから特定の変数を削除する関数
     function _removeFromCache(varName) {
@@ -1876,16 +1926,20 @@ import('./sound_effects.js').catch(err => {
             // ============================================================
             else if (dt === 'bar') {
                 const curVal = parseFloat(v.value) || 0;
-                const maxVal = parseFloat(v.displayLength) || 100;
-                const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
-    
+                // ★ 修正: displayLengthをpxとして使用
+                const barWidthPx = parseFloat(v.displayLength) || 100;
+                
+                // バーの幅はbarWidthPx、現在値に応じてバーの内部幅を調整
+                const ratio = barWidthPx > 0 ? Math.max(0, Math.min(1, curVal / barWidthPx)) : 0;
+                console.log(`[VarManager] 📊 バー描画: 現在値=${curVal}, バー幅=${barWidthPx}px, 比率=${ratio}`);
+                
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: 200px;
+                    width: ${barWidthPx}px;  // ★ 修正: lengthをpxとして使用
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -1899,7 +1953,7 @@ import('./sound_effects.js').catch(err => {
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-    
+                
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = String(Math.round(curVal));
@@ -1913,7 +1967,8 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-    
+                console.log(`[VarManager] ✅ "${v.name}" バー表示完了`);
+                
                 // ── 名前表示 ──
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
@@ -1934,6 +1989,7 @@ import('./sound_effects.js').catch(err => {
                         font-weight: bold;
                     `;
                     panel.appendChild(nameEl);
+                    console.log(`[VarManager] ✅ "${v.name}" の名前表示を追加`);
                 }
             }
         }
@@ -2199,6 +2255,7 @@ import('./sound_effects.js').catch(err => {
         updateBattleCommandsState,
         _removeFromCache,  // ★ 追加
         purgeOrphanedVariables,
+        refreshAllVariableStates,
         _debug: () => ({
             worldName: getWorldName(),
             worldNameCandidates: getWorldNameCandidates(),
