@@ -1784,7 +1784,7 @@ import('./sound_effects.js').catch(err => {
             return;
         }
     
-        // 1. キャッシュを更新
+        // 1. 現在表示中のエントリの変数でキャッシュを更新（最新値で上書き）
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
@@ -1804,7 +1804,7 @@ import('./sound_effects.js').catch(err => {
             }
         }
     
-        // 2. キャッシュから描画対象の変数を抽出
+        // 2. キャッシュから描画対象の変数を抽出し、ペアリング処理を行う
         const allVars = [];
         for (const [name, state] of Object.entries(_variableStateCache)) {
             if (state.displayType && state.displayType !== 'none') {
@@ -1825,7 +1825,7 @@ import('./sound_effects.js').catch(err => {
         }
     
         // ============================================================
-        // ★ 3. ペアリング処理: _max と _now の組み合わせを検出
+        // ★ ペアリング処理: キャッシュ全体に対して _max と _now の組み合わせを検出
         // ============================================================
         const maxVars = new Map();
         const nowVars = new Map();
@@ -1854,10 +1854,10 @@ import('./sound_effects.js').catch(err => {
         for (const [prefix, maxVar] of maxVars) {
             if (nowVars.has(prefix)) {
                 const nowVar = nowVars.get(prefix);
-                // ペア成立: _max の表示設定を優先し、_now の値を組み合わせる
+                // ペア成立: _max の表示設定を優先し、_now の値を現在値として組み合わせる
                 variablesToRender.push({
-                    name: maxVar.name,
-                    value: maxVar.value,
+                    name: maxVar.name, // 表示名は _max の名前（後でプレフィックスに変換して表示）
+                    value: maxVar.value, // 最大値として使用
                     type: maxVar.type,
                     displayType: maxVar.displayType,
                     displayLength: maxVar.displayLength,
@@ -1869,20 +1869,22 @@ import('./sound_effects.js').catch(err => {
                     nameCoordY: maxVar.nameCoordY,
                     _isPaired: true,
                     _pairPrefix: prefix,
-                    _nowValue: nowVar.value,
+                    _nowValue: nowVar.value, // 現在値として _now の値を使用
                     _nowName: nowVar.name,
                 });
                 nowVars.delete(prefix);
             } else {
+                // _max 単独
                 singles.push(maxVar);
             }
         }
     
+        // 残った _now 単独の変数
         for (const v of nowVars.values()) {
             variablesToRender.push(v);
         }
     
-        // シグネチャ計算
+        // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
             vars: variablesToRender.map(v => ({
                 name: v.name,
@@ -1970,7 +1972,7 @@ import('./sound_effects.js').catch(err => {
                 }
             }
             // ============================================================
-            // ★ displayType === 'bar' : バー表示 (デバッグログ強化版)
+            // ★ displayType === 'bar' : バー表示
             // ============================================================
             else if (dt === 'bar') {
                 let barOuterWidthPx;
@@ -1978,7 +1980,7 @@ import('./sound_effects.js').catch(err => {
                 let displayText;
     
                 if (v._isPaired) {
-                    // ★ ペアが成立している場合の計算
+                    // ペアが成立している場合の計算
                     const maxVal = parseFloat(v.value) || 0;       // _max の値
                     const nowVal = parseFloat(v._nowValue) || 0;   // _now の値
                     barOuterWidthPx = parseFloat(v.displayLength) || 200; // length を px として使用
@@ -1989,7 +1991,7 @@ import('./sound_effects.js').catch(err => {
                     
                     console.log(`[VarManager] 📊 バー描画 (ペア): 変数名="${v._pairPrefix}", _max=${maxVal}, _now=${nowVal}, length=${barOuterWidthPx}px, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                 } else {
-                    // ★ 既存の挙動（ペアなし）
+                    // 既存の挙動（ペアなし）
                     const curVal = parseFloat(v.value) || 0;
                     const maxValForRatio = parseFloat(v.displayLength) || 100;
                     barOuterWidthPx = 200; // ペアなしの場合は固定幅
@@ -2006,7 +2008,7 @@ import('./sound_effects.js').catch(err => {
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: ${barOuterWidthPx}px;  /* ★ 修正: 変数を使用 */
+                    width: ${barOuterWidthPx}px;
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -2015,7 +2017,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
-                bar.style.width = `${barInnerWidthPx}px`; /* ★ 修正: px指定に変更 */
+                bar.style.width = `${barInnerWidthPx}px`;
                 bar.style.height = '100%';
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
