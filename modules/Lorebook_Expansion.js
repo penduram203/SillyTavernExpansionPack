@@ -1907,9 +1907,9 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             const row = document.createElement('div');
             row.className = 'lbe-variable-row';
             row.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
-    
-            // ★ この変数がペアの _now 側かどうか
-            const isPairedNow = pairedNowNames.has(v.name);
+            
+            // ★ 修正: VariableManager に問い合わせてグローバルなペア判定を行う
+            const isPairedNow = window.VariableManager?.isVariablePairedNow?.(v.name) || false;
     
             // 1. type
             const typeSelect = document.createElement('select');
