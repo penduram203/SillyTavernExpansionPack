@@ -1877,11 +1877,40 @@ function buildExpansionSection(uid, worldName, data, onChange) {
     const renderVariables = () => {
         varsContainer.innerHTML = '';
         const variables = Array.isArray(data.variables) ? data.variables : [];
+    
+        // ============================================================
+        // ★ ペアリング判定: _max と _now の組み合わせを検出
+        // ============================================================
+        const pairedNowNames = new Set();
+        {
+            const maxPrefixes = new Set();
+            const nowPrefixes = new Set();
+            for (const v of variables) {
+                if (v && v.type === 'number' && typeof v.name === 'string') {
+                    if (v.name.endsWith('_max')) {
+                        const prefix = v.name.slice(0, -4);
+                        if (prefix) maxPrefixes.add(prefix);
+                    } else if (v.name.endsWith('_now')) {
+                        const prefix = v.name.slice(0, -4);
+                        if (prefix) nowPrefixes.add(prefix);
+                    }
+                }
+            }
+            for (const prefix of maxPrefixes) {
+                if (nowPrefixes.has(prefix)) {
+                    pairedNowNames.add(`${prefix}_now`);
+                }
+            }
+        }
+    
         variables.forEach((v, idx) => {
             const row = document.createElement('div');
             row.className = 'lbe-variable-row';
             row.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
-
+    
+            // ★ この変数がペアの _now 側かどうか
+            const isPairedNow = pairedNowNames.has(v.name);
+    
             // 1. type
             const typeSelect = document.createElement('select');
             typeSelect.className = 'lbe-variable-type text_pole';
@@ -1891,14 +1920,14 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             typeSelect.appendChild(optNum); typeSelect.appendChild(optStr);
             typeSelect.value = v.type === 'number' ? 'number' : 'string';
             row.appendChild(typeSelect);
-
+    
             // 2. name
             const nameInput = document.createElement('input');
             nameInput.type = 'text'; nameInput.className = 'lbe-variable-name text_pole';
             nameInput.placeholder = '変数名'; nameInput.value = v.name || '';
             nameInput.addEventListener('input', () => { v.name = nameInput.value; onChange(data); });
             row.appendChild(nameInput);
-
+    
             // 3. value
             const valueInput = document.createElement('input');
             valueInput.type = 'text'; valueInput.className = 'lbe-variable-value text_pole';
@@ -1910,17 +1939,17 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 if (calculated !== null) { v.value = calculated; valueInput.value = calculated; onChange(data); }
             });
             row.appendChild(valueInput);
-
+    
             typeSelect.addEventListener('change', () => {
                 v.type = typeSelect.value === 'number' ? 'number' : 'string';
                 updateValuePlaceholder(valueInput, v.type);
                 onChange(data);
             });
-
+    
             // 4. displayType
             const dispTypeSelect = document.createElement('select');
             dispTypeSelect.className = 'lbe-variable-disp-type text_pole';
-            dispTypeSelect.title = '表示タイプ';
+            dispTypeSelect.title = isPairedNow ? '表示タイプ（_max側に準拠）' : '表示タイプ';
             dispTypeSelect.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:auto;min-width:60px;';
             const getOpts = () => { const o = ['none', 'display']; if (v.type !== 'string') o.push('bar'); return o; };
             const rebuildOpts = () => {
@@ -1935,43 +1964,51 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             };
             rebuildOpts();
             row.appendChild(dispTypeSelect);
-
+    
             // 5. displayLength
             const dispLengthInput = document.createElement('input');
             dispLengthInput.type = 'text'; dispLengthInput.className = 'lbe-variable-disp-length text_pole';
-            dispLengthInput.placeholder = 'length'; dispLengthInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:60px;';
+            dispLengthInput.placeholder = isPairedNow ? 'length(_max側)' : 'length';
+            dispLengthInput.title = isPairedNow ? 'バーの最大幅(px)（_max側の設定が優先されます）' : '';
+            dispLengthInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:60px;';
             dispLengthInput.value = v.displayLength || '';
             dispLengthInput.addEventListener('input', () => { v.displayLength = dispLengthInput.value; onChange(data); });
             row.appendChild(dispLengthInput);
-
+    
             // 6. displayCoordX
             const dispCoordXInput = document.createElement('input');
             dispCoordXInput.type = 'text'; dispCoordXInput.className = 'lbe-variable-disp-coord-x text_pole';
-            dispCoordXInput.placeholder = 'x'; dispCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            dispCoordXInput.placeholder = 'x';
+            dispCoordXInput.title = isPairedNow ? 'X座標（_max側の設定が優先されます）' : 'X座標';
+            dispCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
             dispCoordXInput.value = v.displayCoordX || '';
             dispCoordXInput.addEventListener('input', () => { v.displayCoordX = dispCoordXInput.value; onChange(data); });
             row.appendChild(dispCoordXInput);
-
+    
             // 7. displayCoordY
             const dispCoordYInput = document.createElement('input');
             dispCoordYInput.type = 'text'; dispCoordYInput.className = 'lbe-variable-disp-coord-y text_pole';
-            dispCoordYInput.placeholder = 'y'; dispCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            dispCoordYInput.placeholder = 'y';
+            dispCoordYInput.title = isPairedNow ? 'Y座標（_max側の設定が優先されます）' : 'Y座標';
+            dispCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
             dispCoordYInput.value = v.displayCoordY || '';
             dispCoordYInput.addEventListener('input', () => { v.displayCoordY = dispCoordYInput.value; onChange(data); });
             row.appendChild(dispCoordYInput);
-
+    
             // 8. displayName (checkbox)
             const dispNameCheck = document.createElement('input');
             dispNameCheck.type = 'checkbox'; dispNameCheck.className = 'lbe-variable-disp-name';
-            dispNameCheck.title = '名前表示ON/OFF'; dispNameCheck.style.cssText = 'margin:0;width:18px;height:18px;cursor:pointer;';
+            dispNameCheck.title = isPairedNow ? '名前表示（_max側の設定が優先されます）' : '名前表示ON/OFF';
+            dispNameCheck.style.cssText = 'margin:0;width:18px;height:18px;cursor:pointer;';
             dispNameCheck.checked = v.displayName === true;
             dispNameCheck.addEventListener('change', () => { v.displayName = dispNameCheck.checked; updateDisplayStates(); onChange(data); });
             row.appendChild(dispNameCheck);
-
+    
             // 9. displayFont
             const dispFontSelect = document.createElement('select');
             dispFontSelect.className = 'lbe-variable-disp-font text_pole';
-            dispFontSelect.title = 'フォントサイズ'; dispFontSelect.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:auto;min-width:50px;';
+            dispFontSelect.title = isPairedNow ? 'フォントサイズ（_max側の設定が優先されます）' : 'フォントサイズ';
+            dispFontSelect.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:auto;min-width:50px;';
             for (let i = 1; i <= 100; i++) {
                 const opt = document.createElement('option'); opt.value = String(i); opt.textContent = String(i);
                 dispFontSelect.appendChild(opt);
@@ -1980,97 +2017,113 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispFontSelect.value = (Number.isFinite(fontVal) && fontVal >= 1 && fontVal <= 100) ? String(fontVal) : '14';
             dispFontSelect.addEventListener('change', () => { v.displayFont = dispFontSelect.value; onChange(data); });
             row.appendChild(dispFontSelect);
-
+    
             // 10. nameCoordX
             const nameCoordXInput = document.createElement('input');
             nameCoordXInput.type = 'text'; nameCoordXInput.className = 'lbe-variable-name-coord-x text_pole';
-            nameCoordXInput.placeholder = 'nx'; nameCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            nameCoordXInput.placeholder = 'nx';
+            nameCoordXInput.title = isPairedNow ? '名前X座標（_max側の設定が優先されます）' : '名前表示X座標';
+            nameCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
             nameCoordXInput.value = v.nameCoordX || '';
             nameCoordXInput.addEventListener('input', () => { v.nameCoordX = nameCoordXInput.value; onChange(data); });
             row.appendChild(nameCoordXInput);
-
+    
             // 11. nameCoordY
             const nameCoordYInput = document.createElement('input');
             nameCoordYInput.type = 'text'; nameCoordYInput.className = 'lbe-variable-name-coord-y text_pole';
-            nameCoordYInput.placeholder = 'ny'; nameCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            nameCoordYInput.placeholder = 'ny';
+            nameCoordYInput.title = isPairedNow ? '名前Y座標（_max側の設定が優先されます）' : '名前表示Y座標';
+            nameCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
             nameCoordYInput.value = v.nameCoordY || '';
             nameCoordYInput.addEventListener('input', () => { v.nameCoordY = nameCoordYInput.value; onChange(data); });
             row.appendChild(nameCoordYInput);
-
+    
             // 12. delete button
             const delBtn = document.createElement('button');
             delBtn.type = 'button'; delBtn.className = 'lbe-variable-del menu_button';
             delBtn.textContent = '✕'; delBtn.title = 'この変数を削除';
-            
-            // ★ 修正: splice の前に削除する変数名を確実に取得
             delBtn.addEventListener('click', () => {
                 const deletedVarName = data.variables[idx]?.name;
                 data.variables.splice(idx, 1);
-                
-                // ★ 追加: キャッシュからも即座に削除
                 if (deletedVarName && window.VariableManager?._removeFromCache) {
                     window.VariableManager._removeFromCache(deletedVarName);
                 }
-                
                 renderVariables();
                 onChange(data);
             });
-            
             row.appendChild(delBtn);
-
+    
             varsContainer.appendChild(row);
-
-            // ★ 表示状態の更新関数
+    
+            // ============================================================
+            // ★ 表示状態の更新関数（ペアの_now側は全表示設定を無効化）
+            // ============================================================
             const updateDisplayStates = () => {
                 const dt = v.type === 'number' ? (v.displayType || 'none') : 'none';
                 const effectiveType = (v.type === 'string') ? (dt === 'bar' ? 'none' : dt) : dt;
                 const isNone = (effectiveType === 'none');
                 const isBar = (effectiveType === 'bar');
                 const isNameOn = (v.displayName === true);
+    
+                // ★ ペアの_now側は、すべての表示設定UIを半透明・クリック不能にする
+                if (isPairedNow) {
+                    const disabledInputs = [
+                        dispTypeSelect, dispLengthInput, dispCoordXInput, dispCoordYInput,
+                        dispFontSelect, dispNameCheck, nameCoordXInput, nameCoordYInput
+                    ];
+                    for (const el of disabledInputs) {
+                        el.disabled = true;
+                        el.style.opacity = '0.5';
+                        el.style.pointerEvents = 'none';
+                        el.style.cursor = 'not-allowed';
+                    }
+                    return;
+                }
+    
+                // 通常の表示状態制御
                 const nameRelatedEnabled = (!isNone) && isNameOn;
-
+    
                 dispLengthInput.disabled = !isBar;
                 dispLengthInput.style.opacity = isBar ? '1' : '0.5';
                 dispLengthInput.style.pointerEvents = isBar ? 'auto' : 'none';
                 dispLengthInput.style.cursor = isBar ? 'text' : 'not-allowed';
-
+    
                 const coordDisabled = isNone;
                 dispCoordXInput.disabled = coordDisabled; dispCoordYInput.disabled = coordDisabled;
                 dispCoordXInput.style.opacity = coordDisabled ? '0.5' : '1'; dispCoordYInput.style.opacity = coordDisabled ? '0.5' : '1';
                 dispCoordXInput.style.pointerEvents = coordDisabled ? 'none' : 'auto'; dispCoordYInput.style.pointerEvents = coordDisabled ? 'none' : 'auto';
                 dispCoordXInput.style.cursor = coordDisabled ? 'not-allowed' : 'text'; dispCoordYInput.style.cursor = coordDisabled ? 'not-allowed' : 'text';
-
+    
                 dispFontSelect.disabled = !nameRelatedEnabled;
                 dispFontSelect.style.opacity = nameRelatedEnabled ? '1' : '0.5';
                 dispFontSelect.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
                 dispFontSelect.style.cursor = nameRelatedEnabled ? 'pointer' : 'not-allowed';
-
+    
                 nameCoordXInput.disabled = !nameRelatedEnabled; nameCoordYInput.disabled = !nameRelatedEnabled;
                 nameCoordXInput.style.opacity = nameRelatedEnabled ? '1' : '0.5'; nameCoordYInput.style.opacity = nameRelatedEnabled ? '1' : '0.5';
                 nameCoordXInput.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none'; nameCoordYInput.style.pointerEvents = nameRelatedEnabled ? 'auto' : 'none';
                 nameCoordXInput.style.cursor = nameRelatedEnabled ? 'text' : 'not-allowed'; nameCoordYInput.style.cursor = nameRelatedEnabled ? 'text' : 'not-allowed';
             };
             updateDisplayStates();
-
+    
             dispTypeSelect.addEventListener('change', () => {
                 v.displayType = dispTypeSelect.value;
                 updateDisplayStates();
                 onChange(data);
             });
         });
-
-        // ★ ボタンコンテナを作成（「＋ 変数を追加」と「更新」を横並びにする）
+    
+        // 「＋ 変数を追加」と「🔄 更新」ボタン
         const buttonContainer = document.createElement('div');
         buttonContainer.style.cssText = 'display:flex;gap:4px;align-items:center;';
-        
-        // 「＋ 変数を追加」ボタン
+    
         const addBtn = document.createElement('button');
         addBtn.type = 'button'; addBtn.className = 'lbe-variable-add menu_button';
         addBtn.textContent = '＋ 変数を追加';
         addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
         addBtn.addEventListener('click', () => {
             if (!Array.isArray(data.variables)) data.variables = [];
-            data.variables.push({ 
+            data.variables.push({
                 type: 'string', name: '', value: '',
                 displayType: 'none', displayLength: '', displayCoordX: '', displayCoordY: '',
                 displayFont: '14', displayName: false, nameCoordX: '', nameCoordY: ''
@@ -2079,33 +2132,23 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             onChange(data);
         });
         buttonContainer.appendChild(addBtn);
-        
-        // ★ 追加: 「更新」ボタン
+    
         const refreshBtn = document.createElement('button');
         refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
         refreshBtn.textContent = '🔄 更新';
         refreshBtn.title = '変数キャッシュを掃除して即座に反映';
-        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; width: 5vw; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
+        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
         refreshBtn.addEventListener('click', async () => {
-            // 1. 全エントリの変数状態をキャッシュに反映（座標・表示設定・値のすべて）
             if (window.VariableManager?.refreshAllVariableStates) {
                 await window.VariableManager.refreshAllVariableStates();
             }
-            
-            // 2. 孤立した変数を掃除
             if (window.VariableManager?.purgeOrphanedVariables) {
                 const removed = await window.VariableManager.purgeOrphanedVariables();
-                if (removed > 0) {
-                    console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
-                }
+                if (removed > 0) console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
             }
-            
-            // 3. 即座に再描画
             if (window.VariableManager?.refresh) {
                 window.VariableManager.refresh();
             }
-            
-            // 4. ユーザーにフィードバック
             try {
                 if (window.toastr?.success) {
                     window.toastr.success('変数を更新しました', '', { timeOut: 1500 });
@@ -2113,7 +2156,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             } catch (e) { /* ignore */ }
         });
         buttonContainer.appendChild(refreshBtn);
-         
+    
         varsContainer.appendChild(buttonContainer);
     };
 
