@@ -2044,9 +2044,13 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             delBtn.type = 'button'; delBtn.className = 'lbe-variable-del menu_button';
             delBtn.textContent = '✕'; delBtn.title = 'この変数を削除';
             delBtn.addEventListener('click', () => {
-                // ★ 修正: 選択肢の配列から削除し、選択肢UIを再描画する
-                data.choices.splice(idx, 1);
-                renderChoices();
+                const deletedVarName = v.name; // ★ 削除する変数名を保持
+                data.variables.splice(idx, 1);
+                // ★ 追加: キャッシュからも即座に削除
+                if (deletedVarName && window.VariableManager?._removeFromCache) {
+                    window.VariableManager._removeFromCache(deletedVarName);
+                }
+                renderVariables();
                 onChange(data);
             });
             row.appendChild(delBtn);
