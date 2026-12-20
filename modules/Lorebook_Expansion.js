@@ -2125,8 +2125,8 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
         addBtn.addEventListener('click', () => {
             if (!Array.isArray(data.variables)) data.variables = [];
-            data.variables.push({
-                type: 'string', name: '', value: '',
+            data.variables.push({ 
+                type: 'number', name: '', value: '', // ★ 'number' に変更
                 displayType: 'none', displayLength: '', displayCoordX: '', displayCoordY: '',
                 displayFont: '14', displayName: false, nameCoordX: '', nameCoordY: ''
             });
