@@ -1597,6 +1597,7 @@ import('./sound_effects.js').catch(err => {
                             if (!_variableStateCache[v.name]) {
                                 _variableStateCache[v.name] = {
                                     value: v.value,
+                                    type: v.type || 'string',  // ★ 追加
                                     displayType: dt,
                                     displayLength: v.displayLength || '',
                                     displayCoordX: v.displayCoordX || '',
@@ -1607,8 +1608,9 @@ import('./sound_effects.js').catch(err => {
                                     nameCoordY: v.nameCoordY || '',
                                 };
                             } else {
-                                // 既存キャッシュの値を最新のエントリの値で上書き
+                                // 既存キャッシュの値と型を最新のエントリの値で上書き
                                 _variableStateCache[v.name].value = v.value;
+                                _variableStateCache[v.name].type = v.type || 'string';  // ★ 追加
                             }
                         }
                     }
@@ -1734,6 +1736,7 @@ import('./sound_effects.js').catch(err => {
                             // ★ キャッシュを完全に上書き（表示設定と値の両方）
                             _variableStateCache[v.name] = {
                                 value: v.value,
+                                type: v.type || 'string',  // ★ 追加
                                 displayType: v.displayType || 'none',
                                 displayLength: v.displayLength || '',
                                 displayCoordX: v.displayCoordX || '',
@@ -2190,21 +2193,15 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         } catch (e) { /* ignore */ }
-        // ★ 追加: LEX データ更新時に再描画
-        //   Lorebook_Expansion.js で変数を変更した時に発火されるイベント
-        // ★ 修正: LEX データ更新時にキャッシュも更新して再描画
-        //   Lorebook_Expansion.js で変数を変更した時に発火されるイベント
+
         window.addEventListener('lbe-lex-data-updated', (e) => {
             const { data } = e.detail || {};
-            
-            // ★ 追加: イベントデータの変数をキャッシュに反映
             if (data && Array.isArray(data.variables)) {
                 for (const v of data.variables) {
                     if (v && typeof v.name === 'string' && v.name) {
-                        // キャッシュに既にエントリがある場合は値と表示設定を上書き
-                        // なければ新規登録
                         _variableStateCache[v.name] = {
                             value: v.value,
+                            type: v.type || 'string',  // ★ 追加
                             displayType: v.displayType || 'none',
                             displayLength: v.displayLength || '',
                             displayCoordX: v.displayCoordX || '',
@@ -2257,12 +2254,13 @@ import('./sound_effects.js').catch(err => {
         if (!varName || typeof varName !== 'string' || !varName.endsWith('_now')) return false;
         const prefix = varName.slice(0, -4);
         if (!prefix) return false;
-        
         const maxVar = _variableStateCache[`${prefix}_max`];
         const nowVar = _variableStateCache[varName];
-        
         // 両方が存在し、かつ数値型の場合のみ true
-        return !!(maxVar && nowVar && maxVar.type === 'number' && nowVar.type === 'number');
+        // ★ 修正: type が未定義の場合は number として扱う（古いキャッシュとの互換性）
+        const maxType = maxVar?.type || 'number';
+        const nowType = nowVar?.type || 'number';
+        return !!(maxVar && nowVar && maxType === 'number' && nowType === 'number');
     }
     
     window.VariableManager = {
