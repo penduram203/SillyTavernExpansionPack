@@ -2044,16 +2044,13 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             delBtn.type = 'button'; delBtn.className = 'lbe-variable-del menu_button';
             delBtn.textContent = '✕'; delBtn.title = 'この変数を削除';
             delBtn.addEventListener('click', () => {
-                const deletedVarName = v.name;
-                data.variables.splice(idx, 1);
-                if (deletedVarName && window.VariableManager?._removeFromCache) {
-                    window.VariableManager._removeFromCache(deletedVarName);
-                }
-                renderVariables();
+                // ★ 修正: 選択肢の配列から削除し、選択肢UIを再描画する
+                data.choices.splice(idx, 1);
+                renderChoices();
                 onChange(data);
             });
             row.appendChild(delBtn);
-            
+
             varsContainer.appendChild(row);
             
             // ============================================================
@@ -2140,18 +2137,25 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         refreshBtn.title = '変数キャッシュを掃除して即座に反映';
         refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; width: 5vw; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
         refreshBtn.addEventListener('click', async () => {
+            // 1. 全エントリの変数状態（座標・表示設定・値のすべて）をキャッシュに反映
             if (window.VariableManager?.refreshAllVariableStates) {
                 await window.VariableManager.refreshAllVariableStates();
             }
+            // 2. 孤立した変数を掃除
             if (window.VariableManager?.purgeOrphanedVariables) {
                 const removed = await window.VariableManager.purgeOrphanedVariables();
-                if (removed > 0) console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+                if (removed > 0) {
+                    console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+                }
             }
+　          // 3. 即座に再描画（変数パネル）
             if (window.VariableManager?.refresh) {
                 window.VariableManager.refresh();
             }
-            // ★ 追加: 更新後にUIも再描画してペア判定を反映
+            // ★ 追加: ロアブックエディタの変数設定 UI も再描画して、ペア判定（_now側の無効化）を即時反映
             renderVariables();
+            
+            // 4. ユーザーにフィードバック
             try {
                 if (window.toastr?.success) {
                     window.toastr.success('変数を更新しました', '', { timeOut: 1500 });
