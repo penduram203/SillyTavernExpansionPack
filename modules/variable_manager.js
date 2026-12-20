@@ -1784,7 +1784,7 @@ import('./sound_effects.js').catch(err => {
             return;
         }
     
-        // 1. キャッシュを更新（type も保存するように追加）
+        // 1. キャッシュを更新
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
@@ -1827,8 +1827,8 @@ import('./sound_effects.js').catch(err => {
         // ============================================================
         // ★ 3. ペアリング処理: _max と _now の組み合わせを検出
         // ============================================================
-        const maxVars = new Map(); // prefix -> varObj
-        const nowVars = new Map(); // prefix -> varObj
+        const maxVars = new Map();
+        const nowVars = new Map();
         const singles = [];
     
         for (const v of allVars) {
@@ -1874,12 +1874,10 @@ import('./sound_effects.js').catch(err => {
                 });
                 nowVars.delete(prefix);
             } else {
-                // _max 単独
                 singles.push(maxVar);
             }
         }
     
-        // 残った _now 単独の変数
         for (const v of nowVars.values()) {
             variablesToRender.push(v);
         }
@@ -1921,7 +1919,6 @@ import('./sound_effects.js').catch(err => {
             if (dt === 'display') {
                 let displayValue;
                 if (v._isPaired) {
-                    // ペアの場合は「現在値 / 最大値」形式で表示
                     const maxVal = parseFloat(v.value) || 0;
                     const nowVal = parseFloat(v._nowValue) || 0;
                     displayValue = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
@@ -1954,7 +1951,6 @@ import('./sound_effects.js').catch(err => {
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
-                    // ペアの場合はプレフィックス名（_max を除いた名前）を表示
                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
                     const nx = parseFloat(v.nameCoordX) || 0;
                     const ny = parseFloat(v.nameCoordY) || 0;
@@ -1974,7 +1970,7 @@ import('./sound_effects.js').catch(err => {
                 }
             }
             // ============================================================
-            // ★ displayType === 'bar' : バー表示
+            // ★ displayType === 'bar' : バー表示 (デバッグログ強化版)
             // ============================================================
             else if (dt === 'bar') {
                 let barOuterWidthPx;
@@ -1983,22 +1979,25 @@ import('./sound_effects.js').catch(err => {
     
                 if (v._isPaired) {
                     // ★ ペアが成立している場合の計算
-                    // _max の value が最大値、_now の value が現在値
-                    // displayLength がバーの最大幅（px）
-                    const maxVal = parseFloat(v.value) || 0;
-                    const nowVal = parseFloat(v._nowValue) || 0;
-                    barOuterWidthPx = parseFloat(v.displayLength) || 200;
+                    const maxVal = parseFloat(v.value) || 0;       // _max の値
+                    const nowVal = parseFloat(v._nowValue) || 0;   // _now の値
+                    barOuterWidthPx = parseFloat(v.displayLength) || 200; // length を px として使用
+                    
                     const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = `${Math.round(nowVal)} / ${Math.round(maxVal)}`;
+                    
+                    console.log(`[VarManager] 📊 バー描画 (ペア): 変数名="${v._pairPrefix}", _max=${maxVal}, _now=${nowVal}, length=${barOuterWidthPx}px, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                 } else {
                     // ★ 既存の挙動（ペアなし）
                     const curVal = parseFloat(v.value) || 0;
-                    const maxVal = parseFloat(v.displayLength) || 100;
-                    const ratio = maxVal > 0 ? Math.max(0, Math.min(1, curVal / maxVal)) : 0;
-                    barOuterWidthPx = 200;
+                    const maxValForRatio = parseFloat(v.displayLength) || 100;
+                    barOuterWidthPx = 200; // ペアなしの場合は固定幅
+                    const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = String(Math.round(curVal));
+                    
+                    console.log(`[VarManager] 📊 バー描画 (単体): 変数名="${v.name}", value=${curVal}, length=${maxValForRatio}, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                 }
     
                 const wrap = document.createElement('div');
@@ -2007,7 +2006,7 @@ import('./sound_effects.js').catch(err => {
                     position: absolute;
                     left: ${coordX}px;
                     top: ${coordY}px;
-                    width: ${barOuterWidthPx}px;
+                    width: ${barOuterWidthPx}px;  /* ★ 修正: 変数を使用 */
                     height: 20px;
                     background: rgba(0,0,0,0.5);
                     border: 2px solid #fff;
@@ -2016,7 +2015,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 const bar = document.createElement('div');
                 bar.className = 'variable-hp-bar';
-                bar.style.width = `${barInnerWidthPx}px`;
+                bar.style.width = `${barInnerWidthPx}px`; /* ★ 修正: px指定に変更 */
                 bar.style.height = '100%';
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
