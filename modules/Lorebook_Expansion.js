@@ -214,11 +214,19 @@ function normalizeLexData(raw) {
             ? raw.variables
                   .filter(v => v && typeof v === 'object')
                   .map(v => {
-                      const normalized = {
-                          type: v.type === 'number' ? 'number' : 'string',
+                      const type = v.type === 'number' ? 'number' : 'string';
+                      // ★ 修正: 数値型の場合、値を数値としてパース試行
+                      let value;
+                      if (type === 'number') {
+                          const numVal = Number(v.value);
+                          value = isNaN(numVal) ? '0' : String(numVal);
+                      } else {
+                          value = typeof v.value === 'string' ? v.value : String(v.value ?? '');
+                      }
+                      return {
+                          type: type,
                           name: typeof v.name === 'string' ? v.name : '',
-                          value: typeof v.value === 'string' ? v.value : String(v.value ?? ''),
-                          // ★ 表示制御用プロパティ
+                          value: value,
                           displayType: ['none', 'display', 'bar'].includes(v.displayType) ? v.displayType : 'none',
                           displayLength: (typeof v.displayLength === 'string' || typeof v.displayLength === 'number') ? String(v.displayLength) : '',
                           displayCoordX: (typeof v.displayCoordX === 'string' || typeof v.displayCoordX === 'number') ? String(v.displayCoordX) : '',
@@ -228,18 +236,6 @@ function normalizeLexData(raw) {
                           nameCoordX: (typeof v.nameCoordX === 'string' || typeof v.nameCoordX === 'number') ? String(v.nameCoordX) : '',
                           nameCoordY: (typeof v.nameCoordY === 'string' || typeof v.nameCoordY === 'number') ? String(v.nameCoordY) : '',
                       };
-                      
-                      // ★ デバッグログ
-                      //if (normalized.name) {
-                          //console.log('[LBE] 📝 変数を正規化:', {
-                          //    name: normalized.name,
-                          //    displayType: normalized.displayType,
-                          //    displayCoordX: normalized.displayCoordX,
-                          //    displayCoordY: normalized.displayCoordY,
-                          //});
-                      //}
-                      
-                      return normalized;
                   })
             : [],
     };
