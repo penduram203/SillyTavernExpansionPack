@@ -1769,7 +1769,8 @@ import('./sound_effects.js').catch(err => {
     
     function renderPanel(panel, result) {
         if (!panel) return;
-    
+   
+        // パネルを絶対配置コンテナとして再設定
         panel.style.position = 'fixed';
         panel.style.inset = '0';
         panel.style.width = '100vw';
@@ -1778,31 +1779,25 @@ import('./sound_effects.js').catch(err => {
         panel.style.overflow = 'hidden';
         panel.style.zIndex = '10000';
         panel.style.display = '';
-    
+   
         if (!result.ok) {
             panel.innerHTML = '';
             panel.style.display = 'none';
             _lastRenderKey = '';
             return;
         }
-    
+   
         // ============================================================
         // ★ 計算式評価ヘルパー (+=3, -=22, *=3, /=40 形式)
         // ============================================================
         const evaluateFormula = (baseVal, formulaStr) => {
             const str = String(formulaStr).trim();
             const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
-            if (!match) {
-                console.log(LOG, `計算式フォーマット不一致: "${formulaStr}"`);
-                return null;
-            }
+            if (!match) return null;
             const op = match[1];
             const operand = parseFloat(match[2]);
             const base = parseFloat(baseVal);
-            if (isNaN(base)) {
-                console.warn(LOG, `計算式のベース値が無効です: baseVal="${baseVal}", formula="${formulaStr}"`);
-                return null;
-            }
+            if (isNaN(base)) return null;
             let r = base;
             switch (op) {
                 case '+': r = base + operand; break;
@@ -1810,10 +1805,9 @@ import('./sound_effects.js').catch(err => {
                 case '*': r = Math.round(base * operand); break;
                 case '/': if (operand === 0) return null; r = Math.round(base / operand); break;
             }
-            console.log(LOG, `🧮 計算式評価成功: ${baseVal} ${op}= ${operand} → ${r}`);
             return String(r);
         };
-         
+   
         // ★ 計算式をロアブックに永続化するヘルパー（非同期）
         const persistValue = (worldName, uid, entry, varName, newValue) => {
             setTimeout(async () => {
@@ -1832,12 +1826,13 @@ import('./sound_effects.js').catch(err => {
                 }
             }, 0);
         };
-        
-        // 1. 現在表示中のエントリの変数でキャッシュを更新（最新値で上書き）
+   
+        // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価して値を確定）
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
                     let value = v.value;
+                    
                     // ★ 数値変数で計算式形式の場合は評価して値を確定
                     if (v.type === 'number' && value) {
                         const cachedValue = _variableStateCache[v.name]?.value;
@@ -1852,13 +1847,14 @@ import('./sound_effects.js').catch(err => {
                                 }
                             } else {
                                 console.warn(LOG, `計算式評価失敗のため、既存値 "${cachedValue}" を維持します: ${v.name}="${value}"`);
-                                value = cachedValue; // 計算に失敗した場合は既存値を維持
+                                value = cachedValue;
                             }
                         } else {
-                            console.warn(LOG, `ベース値がないため計算式を適用できません: ${v.name}="${value}"`);
-                            // ベース値がない場合、計算式をそのまま値として保持する（描画時は 0 として扱われる可能性があるため警告を出す）
+                            // ベース値がない場合、計算式をそのまま値として保持し、描画時には文字列として表示
+                            console.warn(LOG, `ベース値がないため計算式を保留: ${v.name}="${value}"`);
                         }
                     }
+                    
                     _variableStateCache[v.name] = {
                         value: value,
                         type: v.type || 'string',
@@ -1874,7 +1870,7 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         }
-  
+   
         // 2. キャッシュからすべての変数を抽出（ペアリング用）
         const allVars = [];
         for (const [name, state] of Object.entries(_variableStateCache)) {
@@ -1892,12 +1888,12 @@ import('./sound_effects.js').catch(err => {
                 nameCoordY: state.nameCoordY,
             });
         }
-    
+   
         // 3. ペアリング処理
         const maxVars = new Map();
         const nowVars = new Map();
         const singles = [];
-    
+   
         for (const v of allVars) {
             if (v.type !== 'number') {
                 singles.push(v);
@@ -1915,12 +1911,13 @@ import('./sound_effects.js').catch(err => {
                 singles.push(v);
             }
         }
-    
+   
         const variablesToRender = [];
-    
+   
         for (const [prefix, maxVar] of maxVars) {
             if (nowVars.has(prefix)) {
                 const nowVar = nowVars.get(prefix);
+                // ペア成立: _max の表示設定を優先
                 variablesToRender.push({
                     name: maxVar.name,
                     value: maxVar.value,
@@ -1938,25 +1935,25 @@ import('./sound_effects.js').catch(err => {
                     _nowValue: nowVar.value,
                     _nowName: nowVar.name,
                 });
-                nowVars.delete(prefix);
             } else {
                 variablesToRender.push(maxVar);
             }
         }
-    
+   
+        // 残った _now 単独の変数と、数値以外の変数を追加
         for (const v of singles) {
             variablesToRender.push(v);
         }
         for (const v of nowVars.values()) {
             variablesToRender.push(v);
         }
-    
-        // 4. 描画対象をフィルタリング
-        const finalVariablesToRender = variablesToRender.filter(v =>
+   
+        // 4. 描画対象をフィルタリング（displayType が 'none' でないもののみ）
+        const finalVariablesToRender = variablesToRender.filter(v => 
             v.displayType && v.displayType !== 'none'
         );
-    
-        // シグネチャ計算
+   
+        // シグネチャ計算（再描画抑制用）
         const signature = JSON.stringify({
             vars: finalVariablesToRender.map(v => ({
                 name: v.name,
@@ -1972,21 +1969,21 @@ import('./sound_effects.js').catch(err => {
             return;
         }
         _lastRenderKey = signature;
-    
+   
         panel.innerHTML = '';
         let renderedCount = 0;
-    
+   
         for (const v of finalVariablesToRender) {
             if (!v || !v.name) continue;
-    
+   
             const dt = v.displayType;
             if (dt === 'none') continue;
-    
+   
             const coordX = parseFloat(v.displayCoordX) || 0;
             const coordY = parseFloat(v.displayCoordY) || 0;
             const fontSize = parseInt(v.displayFont, 10);
             const validFont = (Number.isFinite(fontSize) && fontSize >= 1 && fontSize <= 100) ? fontSize : 14;
-    
+   
             // ============================================================
             // ★ displayType === 'display' : テキスト表示
             // ============================================================
@@ -1997,12 +1994,17 @@ import('./sound_effects.js').catch(err => {
                     const nowVal = parseFloat(v._nowValue) || 0;
                     displayValue = String(Math.round(nowVal));
                 } else {
-                    displayValue = (v.value !== undefined && v.value !== null) ? String(v.value) : '';
+                    // 数値に変換できない場合（計算式保留中など）は、そのまま文字列として表示
+                    const numVal = parseFloat(v.value);
+                    displayValue = (v.value !== undefined && v.value !== null && !isNaN(numVal)) 
+                        ? String(Math.round(numVal)) 
+                        : String(v.value); 
+                        
                     if (v.name === '敵キャラの名前' && _cachedEnemyName) {
                         displayValue = _cachedEnemyName;
                     }
                 }
-    
+   
                 const el = document.createElement('div');
                 el.className = 'variable-manager-value-text variable-display-value';
                 el.textContent = displayValue;
@@ -2021,7 +2023,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(el);
                 renderedCount++;
-    
+   
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
@@ -2073,8 +2075,9 @@ import('./sound_effects.js').catch(err => {
                 let barOuterWidthPx;
                 let barInnerWidthPx;
                 let displayText;
-    
+   
                 if (v._isPaired) {
+                    // ペアが成立している場合
                     const maxVal = parseFloat(v.value) || 0;
                     const nowVal = parseFloat(v._nowValue) || 0;
                     barOuterWidthPx = parseFloat(v.displayLength) || 200;
@@ -2083,6 +2086,7 @@ import('./sound_effects.js').catch(err => {
                     // ★ 要件①: ペアの場合は現在値のみ表示
                     displayText = String(Math.round(nowVal));
                 } else {
+                    // 単独変数の場合
                     const curVal = parseFloat(v.value) || 0;
                     const maxValForRatio = parseFloat(v.displayLength) || 100;
                     barOuterWidthPx = 200;
@@ -2090,7 +2094,7 @@ import('./sound_effects.js').catch(err => {
                     barInnerWidthPx = barOuterWidthPx * ratio;
                     displayText = String(Math.round(curVal));
                 }
-    
+   
                 const wrap = document.createElement('div');
                 wrap.className = 'variable-hp-bar-wrap variable-display-bar';
                 wrap.style.cssText = `
@@ -2111,7 +2115,7 @@ import('./sound_effects.js').catch(err => {
                 bar.style.background = '#4caf50';
                 wrap.appendChild(bar);
                 panel.appendChild(wrap);
-    
+   
                 const valText = document.createElement('div');
                 valText.className = 'variable-hp-text';
                 valText.textContent = displayText;
@@ -2125,7 +2129,7 @@ import('./sound_effects.js').catch(err => {
                 `;
                 panel.appendChild(valText);
                 renderedCount++;
-    
+   
                 if (v.displayName === true) {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'variable-manager-value-text variable-name-label';
