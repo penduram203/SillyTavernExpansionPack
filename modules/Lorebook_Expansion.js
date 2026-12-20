@@ -2138,17 +2138,34 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         refreshBtn.textContent = '🔄 更新';
         refreshBtn.title = '変数キャッシュを掃除して即座に反映';
         refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; width: 5vw; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
+        // ★ 追加: 「更新」ボタン
+        const refreshBtn = document.createElement('button');
+        refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
+        refreshBtn.textContent = '🔄 更新';
+        refreshBtn.title = '変数キャッシュを掃除して即座に反映';
+        refreshBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px); background: #2d3748; color: #fff;';
+         
+        // ★ 修正: クリック時に全エントリの状態をキャッシュに反映させる
         refreshBtn.addEventListener('click', async () => {
+            // 1. 全エントリの変数状態（座標・表示設定・値のすべて）をキャッシュに反映
             if (window.VariableManager?.refreshAllVariableStates) {
                 await window.VariableManager.refreshAllVariableStates();
             }
+            
+            // 2. 孤立した変数を掃除
             if (window.VariableManager?.purgeOrphanedVariables) {
                 const removed = await window.VariableManager.purgeOrphanedVariables();
-                if (removed > 0) console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+                if (removed > 0) {
+                    console.log(`[LBE] 🔄 更新ボタン: ${removed}件の残骸を削除`);
+                }
             }
+            
+            // 3. 即座に再描画
             if (window.VariableManager?.refresh) {
                 window.VariableManager.refresh();
             }
+            
+            // 4. ユーザーにフィードバック
             try {
                 if (window.toastr?.success) {
                     window.toastr.success('変数を更新しました', '', { timeOut: 1500 });
