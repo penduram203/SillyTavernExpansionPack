@@ -1877,14 +1877,37 @@ function buildExpansionSection(uid, worldName, data, onChange) {
     const renderVariables = () => {
         varsContainer.innerHTML = '';
         const variables = Array.isArray(data.variables) ? data.variables : [];
-    
+        // ★ 追加: 現在の data.variables 内のペアも検出（即座にUI無効化するため）
+        const localPairedNowNames = new Set();
+        {
+            const maxPrefixes = new Set();
+            const nowPrefixes = new Set();
+            for (const v of variables) {
+                if (v && v.type === 'number' && typeof v.name === 'string') {
+                    if (v.name.endsWith('_max')) {
+                        const prefix = v.name.slice(0, -4);
+                        if (prefix) maxPrefixes.add(prefix);
+                    } else if (v.name.endsWith('_now')) {
+                        const prefix = v.name.slice(0, -4);
+                        if (prefix) nowPrefixes.add(prefix);
+                    }
+                }
+            }
+            for (const prefix of maxPrefixes) {
+                if (nowPrefixes.has(prefix)) {
+                    localPairedNowNames.add(`${prefix}_now`);
+                }
+            }
+        }
+         
         variables.forEach((v, idx) => {
             const row = document.createElement('div');
             row.className = 'lbe-variable-row';
             row.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
-            
-            // ★ 修正: VariableManager に問い合わせてグローバルなペア判定を行う
-            const isPairedNow = window.VariableManager?.isVariablePairedNow?.(v.name) || false;
+            // ★ 修正: ローカルなペア判定とグローバルなペア判定を組み合わせる
+            //   これにより、更新ボタンを押さなくても即座に _now 側のUIが無効化される
+            const isPairedNow = localPairedNowNames.has(v.name) || 
+                               (window.VariableManager?.isVariablePairedNow?.(v.name) || false);
     
             // 1. type
             const typeSelect = document.createElement('select');
