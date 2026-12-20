@@ -1878,31 +1878,6 @@ function buildExpansionSection(uid, worldName, data, onChange) {
         varsContainer.innerHTML = '';
         const variables = Array.isArray(data.variables) ? data.variables : [];
     
-        // ============================================================
-        // ★ ペアリング判定: _max と _now の組み合わせを検出
-        // ============================================================
-        const pairedNowNames = new Set();
-        {
-            const maxPrefixes = new Set();
-            const nowPrefixes = new Set();
-            for (const v of variables) {
-                if (v && v.type === 'number' && typeof v.name === 'string') {
-                    if (v.name.endsWith('_max')) {
-                        const prefix = v.name.slice(0, -4);
-                        if (prefix) maxPrefixes.add(prefix);
-                    } else if (v.name.endsWith('_now')) {
-                        const prefix = v.name.slice(0, -4);
-                        if (prefix) nowPrefixes.add(prefix);
-                    }
-                }
-            }
-            for (const prefix of maxPrefixes) {
-                if (nowPrefixes.has(prefix)) {
-                    pairedNowNames.add(`${prefix}_now`);
-                }
-            }
-        }
-    
         variables.forEach((v, idx) => {
             const row = document.createElement('div');
             row.className = 'lbe-variable-row';
