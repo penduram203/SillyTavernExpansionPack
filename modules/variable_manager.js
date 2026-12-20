@@ -1933,6 +1933,7 @@ import('./sound_effects.js').catch(err => {
          for (const [prefix, maxVar] of maxVars) {
              if (nowVars.has(prefix)) {
                  const nowVar = nowVars.get(prefix);
+                 // ペア成立: _max の表示設定を優先
                  variablesToRender.push({
                      name: maxVar.name,
                      value: maxVar.value,
@@ -1955,6 +1956,7 @@ import('./sound_effects.js').catch(err => {
              }
          }
     
+         // 残った _now 単独の変数と、数値以外の変数を追加
          for (const v of singles) {
              variablesToRender.push(v);
          }
@@ -1962,12 +1964,12 @@ import('./sound_effects.js').catch(err => {
              variablesToRender.push(v);
          }
     
-         // 4. 描画対象をフィルタリング
+         // 4. 描画対象をフィルタリング（displayType が 'none' でないもののみ）
          const finalVariablesToRender = variablesToRender.filter(v => 
              v.displayType && v.displayType !== 'none'
          );
     
-         // シグネチャ計算
+         // シグネチャ計算（再描画抑制用）
          const signature = JSON.stringify({
              vars: finalVariablesToRender.map(v => ({
                  name: v.name,
@@ -2095,6 +2097,7 @@ import('./sound_effects.js').catch(err => {
                      const ratio = maxVal > 0 ? Math.max(0, Math.min(1, nowVal / maxVal)) : 0;
                      barInnerWidthPx = barOuterWidthPx * ratio;
                      displayText = String(Math.round(nowVal));
+                     console.log(`[VarManager] 📊 バー描画 (ペア): 変数名="${v._pairPrefix}", _max=${maxVal}, _now=${nowVal}, length=${barOuterWidthPx}px, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                  } else {
                      const curVal = parseFloat(v.value) || 0;
                      const maxValForRatio = parseFloat(v.displayLength) || 100;
@@ -2102,6 +2105,7 @@ import('./sound_effects.js').catch(err => {
                      const ratio = maxValForRatio > 0 ? Math.max(0, Math.min(1, curVal / maxValForRatio)) : 0;
                      barInnerWidthPx = barOuterWidthPx * ratio;
                      displayText = String(Math.round(curVal));
+                     console.log(`[VarManager] 📊 バー描画 (単体): 変数名="${v.name}", value=${curVal}, length=${maxValForRatio}, ratio=${ratio.toFixed(4)}, 計算幅=${barInnerWidthPx}px`);
                  }
     
                  const wrap = document.createElement('div');
