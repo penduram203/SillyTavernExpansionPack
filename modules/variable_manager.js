@@ -1841,13 +1841,13 @@ import('./sound_effects.js').catch(err => {
                     
                     // ★ 数値変数で計算式形式の場合は評価して値を確定
                     if (v.type === 'number' && value) {
-                        // 入力値が計算式形式かどうかをチェック
+                        const cachedValue = _variableStateCache[v.name]?.value;
                         const isFormula = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/.test(String(value).trim());
                         
                         if (isFormula) {
-                            const cachedValue = _variableStateCache[v.name]?.value;
-                            // キャッシュに有効な数値がある場合のみ計算式を適用
+                            // 計算式が入力されている場合
                             if (cachedValue !== undefined && cachedValue !== null && !isNaN(parseFloat(cachedValue))) {
+                                // ベース値がある場合：計算を実行
                                 const calculated = evaluateFormula(cachedValue, value);
                                 if (calculated !== null) {
                                     value = calculated;
@@ -1855,30 +1855,23 @@ import('./sound_effects.js').catch(err => {
                                     if (result.worldName && result.uid != null && result.entry) {
                                         persistValue(result.worldName, result.uid, result.entry, v.name, value);
                                     }
+                                    console.log(LOG, `🧮 計算式適用成功: ${v.name} = ${cachedValue} ${value} → ${calculated}`);
                                 } else {
-                                    console.warn(LOG, `計算式評価失敗のため、既存値 "${cachedValue}" を維持します: ${v.name}="${value}"`);
+                                    console.warn(LOG, `計算式評価失敗: ${v.name} (base=${cachedValue}, formula=${value})`);
                                     value = cachedValue;
                                 }
                             } else {
-                                // ベース値がない場合、0をベースとして計算
-                                console.warn(LOG, `ベース値がないため0をベースに計算: ${v.name}="${value}"`);
-                                const calculated = evaluateFormula('0', value);
-                                if (calculated !== null) {
-                                    value = calculated;
-                                    if (result.worldName && result.uid != null && result.entry) {
-                                        persistValue(result.worldName, result.uid, result.entry, v.name, value);
-                                    }
-                                } else {
-                                    value = '0';
-                                }
+                                // ベース値がない場合：計算式をそのまま保持し、警告を出す
+                                console.warn(LOG, `⚠️ ベース値がないため計算式を保留: ${v.name}="${value}"。別エントリで初期値を設定してください。`);
+                                // value は計算式文字列のまま保持される（次回ベース値が見つかれば計算される）
                             }
                         } else {
-                            // 計算式でない場合、数値としてパース
-                            const numVal = Number(value);
+                            // 計算式ではない場合：数値としてパース
+                            const numVal = parseFloat(value);
                             if (!isNaN(numVal)) {
                                 value = String(numVal);
                             } else {
-                                console.warn(LOG, `数値として解釈できない値: ${v.name}="${value}" → 0に設定`);
+                                console.warn(LOG, `⚠️ 数値として解釈できない値: ${v.name}="${value}" → 0に設定`);
                                 value = '0';
                             }
                         }
