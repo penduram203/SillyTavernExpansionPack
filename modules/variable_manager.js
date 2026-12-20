@@ -1806,7 +1806,7 @@ import('./sound_effects.js').catch(err => {
             }
             return String(r);
         };
-    
+         
         // ★ 計算式をロアブックに永続化するヘルパー（非同期）
         const persistValue = (worldName, uid, entry, varName, newValue) => {
             setTimeout(async () => {
@@ -1825,14 +1825,16 @@ import('./sound_effects.js').catch(err => {
                 }
             }, 0);
         };
-    
-        // 1. キャッシュを更新（計算式も評価して値を確定）
+        
+        // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価）
         if (Array.isArray(result.variables)) {
             for (const v of result.variables) {
                 if (v && typeof v.name === 'string' && v.name) {
                     let value = v.value;
+                    
                     // ★ 数値変数で計算式形式の場合は評価して値を確定
                     if (v.type === 'number' && value) {
+                        // キャッシュに既存値があればそれをベースに、なければ現在の値をベースに
                         const baseValue = _variableStateCache[v.name]?.value ?? value;
                         const calculated = evaluateFormula(baseValue, value);
                         if (calculated !== null) {
@@ -1843,6 +1845,7 @@ import('./sound_effects.js').catch(err => {
                             }
                         }
                     }
+                    
                     _variableStateCache[v.name] = {
                         value: value,
                         type: v.type || 'string',
@@ -1858,7 +1861,7 @@ import('./sound_effects.js').catch(err => {
                 }
             }
         }
-    
+  
         // 2. キャッシュからすべての変数を抽出（ペアリング用）
         const allVars = [];
         for (const [name, state] of Object.entries(_variableStateCache)) {
