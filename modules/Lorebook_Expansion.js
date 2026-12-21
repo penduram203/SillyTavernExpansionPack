@@ -764,6 +764,7 @@ function migrateImageMappingOnRename(worldName, uid, entry, renameInfo) {
         const ctx = getContext();
         const char = ctx?.characters?.[ctx?.characterId];
         if (!char?.data?.extensions) return;
+        window.ImageDisplayTombstones?.unmarkDeleted?.(char.name, [oldName, newName]);
 
         const ext = char.data.extensions;
         const imageMap = ext.image_display_extension;
@@ -796,12 +797,12 @@ function migrateImageMappingOnRename(worldName, uid, entry, renameInfo) {
 
         if (imageChanged) {
             window.CharStore?.saveCharacterExtension?.(
-                'image_display_extension', imageMap, true
+                'image_display_extension', imageMap, { immediate: true, replace: true }
             );
         }
         if (bagChanged) {
             window.CharStore?.saveCharacterExtension?.(
-                'image_display_bag_state', bagState, true
+                'image_display_bag_state', bagState, { immediate: true, replace: true }
             );
         }
     } catch (e) {
@@ -3145,6 +3146,7 @@ function migrateImageMappingKeys(oldKeys, newKeys) {
         const ctx = getContext();
         const char = ctx?.characters?.[ctx?.characterId];
         if (!char?.data?.extensions) return;
+        window.ImageDisplayTombstones?.unmarkDeleted?.(char.name, [...olds, ...news]);
 
         const ext = char.data.extensions;
         const imageMap = ext.image_display_extension;
@@ -3183,12 +3185,12 @@ function migrateImageMappingKeys(oldKeys, newKeys) {
 
         if (imageChanged) {
             window.CharStore?.saveCharacterExtension?.(
-                'image_display_extension', imageMap, true
+                'image_display_extension', imageMap, { immediate: true, replace: true }
             );
         }
         if (bagChanged) {
             window.CharStore?.saveCharacterExtension?.(
-                'image_display_bag_state', bagState, true
+                'image_display_bag_state', bagState, { immediate: true, replace: true }
             );
         }
     } catch (e) {

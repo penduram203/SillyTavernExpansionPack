@@ -660,6 +660,7 @@
             if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                 detachedSet.forEach((k) => _explicitlyDeletedKeys.add(k));
             }
+            window.ImageDisplayTombstones?.markDeleted?.(targetCharName, Array.from(detachedSet));
             _stjDeleteKeysFromAuthoritativeSources(targetCharName, detachedSet);
             _stjDetachOrphanedKeysFromBagAndSettings(targetCharName, detachedSet);
             _stjPersistDetachedImageState(targetCharName, imageMap, detachedSet);
@@ -2737,9 +2738,10 @@ try {
         const ext = char?.data?.extensions?.image_display_extension;
         if (ext && typeof ext === 'object' && Object.prototype.hasOwnProperty.call(ext, key)) {
             delete ext[key];
+            window.ImageDisplayTombstones?.markDeleted?.(char.name, [key]);
             try {
                 window.CharStore?.saveCharacterExtension?.(
-                    'image_display_extension', ext, { immediate: true, replace: true }
+                    'image_display_extension', ext, { immediate: true, replace: true, unsetKeys: [key] }
                 );
             } catch (e) { /* ignore */ }
             try {
@@ -2893,12 +2895,24 @@ setTimeout(forceCleanGhostDom, 2500);
             });
         }
         if (currentImageMap) {
+            const revivedKeys = new Set();
             for (const key of Array.from(_explicitlyDeletedKeys)) {
-                if (validKeywords.has(key)) _explicitlyDeletedKeys.delete(key);
+                if (validKeywords.has(key)) {
+                    _explicitlyDeletedKeys.delete(key);
+                    revivedKeys.add(key);
+                }
+            }
+            const persistedDeletedKeys = window.ImageDisplayTombstones?.getDeletedKeys?.(charName);
+            for (const key of persistedDeletedKeys || []) {
+                if (validKeywords.has(key)) revivedKeys.add(key);
+            }
+            if (revivedKeys.size > 0) {
+                window.ImageDisplayTombstones?.unmarkDeleted?.(charName, Array.from(revivedKeys));
             }
         }
         // ★ imageMap から残骸を完全除去
         let imageMapChanged = false;
+        const deletedKeys = new Set();
         for (const key of Object.keys(imageMap)) {
             if (key === 'default' || key === 'thumbnail') continue;
             const trimmed = String(key).trim();
@@ -2923,10 +2937,14 @@ setTimeout(forceCleanGhostDom, 2500);
                 if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                     _explicitlyDeletedKeys.add(key);
                 }
+                deletedKeys.add(key);
                 delete imageMap[key];
                 imageMapChanged = true;
                 console.log(`[STJ Editor] 🧹 無効な残骸キーワードを imageMap から削除: "${key}"`);
             }
+        }
+        if (deletedKeys.size > 0) {
+            window.ImageDisplayTombstones?.markDeleted?.(charName, Array.from(deletedKeys));
         }
     
         // ★ 即座に char.data.extensions に反映し、saveCharacterDebounced でサーバーに保存
@@ -2944,7 +2962,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         window.CharStore.saveCharacterExtension(
                             'image_display_extension',
                             imageMap,
-                            { immediate: true, replace: true }
+                            { immediate: true, replace: true, unsetKeys: Array.from(deletedKeys) }
                         );
                     }
                     
@@ -6277,11 +6295,13 @@ setTimeout(forceCleanGhostDom, 2500);
                 } catch (e) { /* ignore */ }
                 
                 const filteredExt = {};
+                const deletedKeys = new Set();
                 let nullRemoved = 0;
                 let orphanRemoved = 0;
                 for (const [k, v] of Object.entries(ext)) {
                     if (v === null || v === undefined) {
                         nullRemoved++;
+                        deletedKeys.add(k);
                         continue;
                     }
                     // ★ 実際のロアブックエントリに存在するキーワードのみ許可
@@ -6290,12 +6310,16 @@ setTimeout(forceCleanGhostDom, 2500);
                         if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                             _explicitlyDeletedKeys.add(k);
                         }
+                        deletedKeys.add(k);
                         orphanRemoved++;
                         continue;
                     }
                     filteredExt[k] = v;
                 }
                 
+                if (deletedKeys.size > 0) {
+                    window.ImageDisplayTombstones?.markDeleted?.(charName, Array.from(deletedKeys));
+                }
                 if (nullRemoved > 0 || orphanRemoved > 0) {
                     try {
                         const context = getSTContext();
@@ -6307,7 +6331,11 @@ setTimeout(forceCleanGhostDom, 2500);
                             context.character.data.extensions.image_display_extension = filteredExt;
                         }
                         window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', filteredExt, { immediate: true, replace: true }
+                            'image_display_extension', filteredExt, {
+                                immediate: true,
+                                replace: true,
+                                unsetKeys: Array.from(deletedKeys),
+                            }
                         );
                         if (typeof window.saveCharacterDebounced === 'function') {
                             window.saveCharacterDebounced();
@@ -7333,6 +7361,8 @@ setTimeout(forceCleanGhostDom, 2500);
             document.getElementById('stj_char_name_display')?.textContent?.trim() ||
             detectCharacterNameFromDOM() ||
             '';
+        const persistedDeletedKeys = window.ImageDisplayTombstones?.getDeletedKeys?.(charName) || new Set();
+        const isDeleted = (key) => _explicitlyDeletedKeys.has(key) || persistedDeletedKeys.has(key);
         const toPaths = (names) => names.map(name => {
             const cleaned = extractFileNameFromPath(name);
             const resolved = resolveThumbToOriginal(cleaned);
@@ -7352,7 +7382,7 @@ setTimeout(forceCleanGhostDom, 2500);
         }
         document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(item => {
             const kw = getCellKeyword(item).trim();
-            if (!kw || (editorCharName === charName && _explicitlyDeletedKeys.has(kw))) return;
+            if (!kw || (editorCharName === charName && isDeleted(kw))) return;
             const images = getCellImages(item);
             const paths = toPaths(images);
             imageMap[kw] = paths.length === 0
@@ -7381,7 +7411,7 @@ setTimeout(forceCleanGhostDom, 2500);
             
             for (const [key, val] of Object.entries(existingMap)) {
                 if (key in imageMap) continue;
-                if (_explicitlyDeletedKeys.has(key)) continue;
+                if (isDeleted(key)) continue;
                 if (val === null || val === undefined) continue;
                 if (Array.isArray(val) && val.length === 0) continue;
                 if (typeof val === 'string' && val.trim() === '') continue;
@@ -7451,10 +7481,12 @@ setTimeout(forceCleanGhostDom, 2500);
 
             try {
                 // ★ existingMap から _explicitlyDeletedKeys を事前に除去
+                const persistedDeletedKeys = window.ImageDisplayTombstones?.getDeletedKeys?.(charName) || new Set();
+                const deletedKeys = new Set([..._explicitlyDeletedKeys, ...persistedDeletedKeys]);
                 const rawExisting = getCurrentImageMapFromCharData(charName) || {};
                 const existingMap = {};
                 for (const [k, v] of Object.entries(rawExisting)) {
-                    if (_explicitlyDeletedKeys.has(k)) continue;
+                    if (deletedKeys.has(k)) continue;
                     if (v === null || v === undefined) continue;
                     if (Array.isArray(v) && v.length === 0) continue;
                     if (typeof v === 'string' && v.trim() === '') continue;
@@ -7462,22 +7494,18 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
                 const imageMap = buildImageMapFromForm(charName, existingMap);
 
-                const explicitDeletes = Array.from(_explicitlyDeletedKeys)
+                const explicitDeletes = Array.from(deletedKeys)
                     .filter(k => !(k in imageMap));
-
-                let payload = imageMap;
-                if (explicitDeletes.length > 0) {
-                    payload = { ...imageMap };
-                    for (const k of explicitDeletes) {
-                        payload[k] = null;
-                    }
+                const newDeletedKeys = explicitDeletes.filter(k => !persistedDeletedKeys.has(k));
+                if (newDeletedKeys.length > 0) {
+                    window.ImageDisplayTombstones?.markDeleted?.(charName, newDeletedKeys);
                 }
 
                 if (window.CharStore?.saveCharacterExtension) {
                     window.CharStore.saveCharacterExtension(
                         'image_display_extension',
-                        payload,
-                        { immediate: true }
+                        imageMap,
+                        { immediate: true, replace: true, unsetKeys: explicitDeletes }
                     );
 
                     try {
@@ -10099,6 +10127,7 @@ if (addBtn) {
                     char.data.extensions.image_display_extension = ext;
                     if (orphanedKeys.size > 0) {
                         orphanedKeys.forEach(key => _explicitlyDeletedKeys.add(key));
+                        window.ImageDisplayTombstones?.markDeleted?.(charName, Array.from(orphanedKeys));
                         _stjDetachOrphanedKeysFromBagAndSettings(charName, orphanedKeys);
                         const editorCharName =
                             document.getElementById('stj_char_name_display')?.textContent?.trim() ||
@@ -10112,7 +10141,11 @@ if (addBtn) {
                         totalRemoved += orphanedKeys.size;
                     }
                     if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true, replace: true });
+                        await window.CharStore.saveCharacterExtension('image_display_extension', ext, {
+                            immediate: true,
+                            replace: true,
+                            unsetKeys: Array.from(orphanedKeys),
+                        });
                     }
                     if (window.CharStore?.flushCharacterExtension) {
                         await window.CharStore.flushCharacterExtension('image_display_extension');

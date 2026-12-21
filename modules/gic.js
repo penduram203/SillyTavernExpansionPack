@@ -202,10 +202,15 @@ async function purgeOrphanedKeywordsBeforeDropdown() {
             for (const key of keysToDelete) {
                 delete ext[key];
             }
+            window.ImageDisplayTombstones?.markDeleted?.(charName, keysToDelete);
             
             try {
                 if (window.CharStore?.saveCharacterExtension) {
-                    window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
+                    window.CharStore.saveCharacterExtension('image_display_extension', ext, {
+                        immediate: true,
+                        replace: true,
+                        unsetKeys: keysToDelete,
+                    });
                 }
                 if (typeof window.saveCharacterDebounced === 'function') {
                     window.saveCharacterDebounced();
@@ -11098,7 +11103,7 @@ async function unregisterCurrentImage() {
         window.CharStore?.saveCharacterExtension?.(
             'image_display_extension',
             newExt,
-            { immediate: true }
+            { immediate: true, replace: true }
         );
 
         window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
