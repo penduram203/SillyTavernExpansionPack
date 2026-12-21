@@ -529,6 +529,124 @@ import('./sound_effects.js').catch(err => {
         return { ..._commonRuleFlags };
     }
 
+    const FORMULA_PATTERN = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/;
+    const CHANGE_SUFFIX = '_change';
+
+    function isFormulaValue(value) {
+        return FORMULA_PATTERN.test(String(value ?? '').trim());
+    }
+
+    function calculateFormula(baseValue, formulaValue) {
+        const match = String(formulaValue ?? '').trim().match(FORMULA_PATTERN);
+        if (!match) return null;
+        const base = parseFloat(baseValue);
+        if (isNaN(base)) return null;
+        const operand = parseFloat(match[2]);
+        let result;
+        switch (match[1]) {
+            case '+': result = base + operand; break;
+            case '-': result = base - operand; break;
+            case '*': result = Math.round(base * operand); break;
+            case '/':
+                if (operand === 0) return null;
+                result = Math.round(base / operand);
+                break;
+            default: return null;
+        }
+        return String(result);
+    }
+
+    function applyChangeVariables(worldName, entries, currentEntry, currentData) {
+        if (!worldName || !entries || !currentEntry || !currentData) return false;
+
+        const entryList = Array.isArray(entries) ? entries : Object.values(entries);
+        const currentUid = String(currentEntry.uid);
+        const records = [];
+        const variablesByName = new Map();
+
+        for (const entry of entryList) {
+            if (!entry || entry.uid === null || entry.uid === undefined) continue;
+            let data;
+            try {
+                data = String(entry.uid) === currentUid
+                    ? currentData
+                    : window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+            } catch (e) {
+                continue;
+            }
+            if (!data || !Array.isArray(data.variables)) continue;
+            const record = { entry, data };
+            records.push(record);
+            for (const variable of data.variables) {
+                if (variable && typeof variable.name === 'string' && variable.name) {
+                    variablesByName.set(variable.name, { variable, record });
+                }
+            }
+        }
+
+        const currentVariableNames = new Set(
+            Array.isArray(currentData.variables)
+                ? currentData.variables.map(v => v?.name).filter(Boolean)
+                : []
+        );
+        const changedRecords = new Set();
+        let applied = false;
+
+        for (const record of records) {
+            const isCurrentEntry = String(record.entry.uid) === currentUid;
+            for (const changeVariable of record.data.variables) {
+                if (!changeVariable || changeVariable.type !== 'number' ||
+                    typeof changeVariable.name !== 'string' ||
+                    !changeVariable.name.endsWith(CHANGE_SUFFIX) || !isFormulaValue(changeVariable.value)) {
+                    continue;
+                }
+
+                const prefix = changeVariable.name.slice(0, -CHANGE_SUFFIX.length);
+                const nowRef = variablesByName.get(`${prefix}_now`);
+                const maxRef = variablesByName.get(`${prefix}_max`);
+                if (!nowRef || !maxRef ||
+                    nowRef.variable.type !== 'number' || maxRef.variable.type !== 'number') {
+                    continue;
+                }
+
+                const isCurrentPair = currentVariableNames.has(nowRef.variable.name) ||
+                    currentVariableNames.has(maxRef.variable.name);
+                if (!isCurrentEntry && !isCurrentPair) continue;
+
+                const formula = changeVariable.value;
+                const calculated = calculateFormula(nowRef.variable.value, formula);
+                if (calculated === null) {
+                    console.warn(LOG, `⚠️ _change の計算式を評価できません: ${changeVariable.name}="${formula}", base=${nowRef.variable.value}`);
+                    continue;
+                }
+
+                const previousNow = nowRef.variable.value;
+                nowRef.variable.value = calculated;
+                changeVariable.value = '0';
+                _variableStateCache[nowRef.variable.name] = {
+                    ..._variableStateCache[nowRef.variable.name],
+                    value: calculated,
+                    type: 'number',
+                };
+                _variableStateCache[changeVariable.name] = {
+                    ..._variableStateCache[changeVariable.name],
+                    value: '0',
+                    type: 'number',
+                };
+                changedRecords.add(nowRef.record);
+                changedRecords.add(record);
+                applied = true;
+                console.log(LOG, `🧮 _change 適用: ${nowRef.variable.name} ${previousNow} ${formula} → ${calculated} (${changeVariable.name} を0にリセット)`);
+            }
+        }
+
+        for (const record of changedRecords) {
+            window.LorebookExpansion.setDataFor(worldName, record.entry.uid, record.entry, record.data);
+        }
+        return applied;
+    }
+
+    
     async function getCurrentVariables() {
         const worldName = getWorldName();
         if (!worldName) return { ok: false, reason: 'no-world' };
@@ -559,6 +677,10 @@ import('./sound_effects.js').catch(err => {
             data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
         } catch (e) { return { ok: false, reason: 'data-error' }; }
 
+        if (applyChangeVariables(worldName, entries, entry, data)) {
+            data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
+        }
+        
         return {
             ok: true,
             variables: Array.isArray(data?.variables) ? data.variables : [],
@@ -1787,26 +1909,7 @@ import('./sound_effects.js').catch(err => {
              return;
          }
     
-         // ============================================================
-         // ★ 計算式評価ヘルパー (+=3, -=22, *=3, /=40 形式)
-         // ============================================================
-         const evaluateFormula = (baseVal, formulaStr) => {
-             const str = String(formulaStr).trim();
-             const match = str.match(/^([+\-*/])=(-?\d+(?:\.\d+)?)$/);
-             if (!match) return null;
-             const op = match[1];
-             const operand = parseFloat(match[2]);
-             const base = parseFloat(baseVal);
-             if (isNaN(base)) return null;
-             let r = base;
-             switch (op) {
-                 case '+': r = base + operand; break;
-                 case '-': r = base - operand; break;
-                 case '*': r = Math.round(base * operand); break;
-                 case '/': if (operand === 0) return null; r = Math.round(base / operand); break;
-             }
-             return String(r);
-         };
+         const evaluateFormula = calculateFormula;
     
          // ★ 計算式をロアブックに永続化するヘルパー（非同期）
          const persistValue = (worldName, uid, entry, varName, newValue) => {
@@ -1837,9 +1940,9 @@ import('./sound_effects.js').catch(err => {
                      console.log(LOG, `🔍 変数チェック: name="${v.name}", type="${v.type}", value="${value}"`);
                      
                      // ★ 数値変数で計算式形式の場合は評価して値を確定
-                     if (v.type === 'number' && value) {
+                     if (v.type === 'number' && value && !v.name.endsWith(CHANGE_SUFFIX)) {
                          const cachedValue = _variableStateCache[v.name]?.value;
-                         const isFormula = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/.test(String(value).trim());
+                         const isFormula = isFormulaValue(value);
                          
                          // ★ 追加: 条件分岐の状況を出力
                          console.log(LOG, `  -> isFormula=${isFormula}, cachedValue="${cachedValue}"`);
@@ -1932,6 +2035,8 @@ import('./sound_effects.js').catch(err => {
                  const prefix = v.name.slice(0, -4);
                  if (prefix) nowVars.set(prefix, v);
                  else singles.push(v);
+             } else if (v.name.endsWith(CHANGE_SUFFIX)) {
+                 continue;
              } else {
                  singles.push(v);
              }
