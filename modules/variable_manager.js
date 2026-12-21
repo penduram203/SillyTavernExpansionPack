@@ -1833,10 +1833,16 @@ import('./sound_effects.js').catch(err => {
                  if (v && typeof v.name === 'string' && v.name) {
                      let value = v.value;
                      
+                     // ★ 追加: 変数の状態をコンソールに出力して原因を特定する
+                     console.log(LOG, `🔍 変数チェック: name="${v.name}", type="${v.type}", value="${value}"`);
+                     
                      // ★ 数値変数で計算式形式の場合は評価して値を確定
                      if (v.type === 'number' && value) {
                          const cachedValue = _variableStateCache[v.name]?.value;
                          const isFormula = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/.test(String(value).trim());
+                         
+                         // ★ 追加: 条件分岐の状況を出力
+                         console.log(LOG, `  -> isFormula=${isFormula}, cachedValue="${cachedValue}"`);
                          
                          if (isFormula) {
                              // 計算式が入力されている場合
@@ -1869,6 +1875,9 @@ import('./sound_effects.js').catch(err => {
                                  value = '0';
                              }
                          }
+                     } else {
+                         // ★ 追加: 計算式評価がスキップされた理由を出力
+                         console.log(LOG, `  ⏭️ 計算式評価をスキップ: typeが'number'ではない、または値が空です`);
                      }
                      
                      _variableStateCache[v.name] = {
