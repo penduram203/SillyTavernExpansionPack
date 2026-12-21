@@ -1964,7 +1964,7 @@ import('./sound_effects.js').catch(err => {
                      let value = v.value;
                      
                      // ★ 追加: 変数の状態をコンソールに出力して原因を特定する
-                     console.log(LOG, `🔍 変数チェック: name="${v.name}", type="${v.type}", value="${value}"`);
+                     //console.log(LOG, `🔍 変数チェック: name="${v.name}", type="${v.type}", value="${value}"`);
                      
                      // ★ 数値変数で計算式形式の場合は評価して値を確定
                      if (v.type === 'number' && value && !v.name.endsWith(CHANGE_SUFFIX)) {
@@ -2007,7 +2007,7 @@ import('./sound_effects.js').catch(err => {
                          }
                      } else {
                          // ★ 追加: 計算式評価がスキップされた理由を出力
-                         console.log(LOG, `  ⏭️ 計算式評価をスキップ: typeが'number'ではない、または値が空です`);
+                         //console.log(LOG, `  ⏭️ 計算式評価をスキップ: typeが'number'ではない、または値が空です`);
                      }
                      
                      _variableStateCache[v.name] = {
