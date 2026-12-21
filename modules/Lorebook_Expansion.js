@@ -1928,11 +1928,17 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             valueInput.type = 'text'; valueInput.className = 'lbe-variable-value text_pole';
             valueInput.value = v.value || '';
             updateValuePlaceholder(valueInput, v.type);
+            
+            // 入力中はそのままの文字列を保持
             valueInput.addEventListener('input', () => { v.value = valueInput.value; onChange(data); });
+            
+            // ★ 修正: change イベントでの自動計算を削除し、入力値（計算式文字列）をそのまま保存する
+            // 計算式の評価は variable_manager.js 側で、エントリ表示時に行われる
             valueInput.addEventListener('change', () => {
-                const calculated = applyNumericFormula(v.value, valueInput.value);
-                if (calculated !== null) { v.value = calculated; valueInput.value = calculated; onChange(data); }
+                v.value = valueInput.value;
+                onChange(data);
             });
+            
             row.appendChild(valueInput);
             
             // ★ 修正: type変更時に renderVariables() を再呼び出ししてUIを更新
