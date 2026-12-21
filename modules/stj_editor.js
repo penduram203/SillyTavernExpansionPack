@@ -405,7 +405,7 @@
                     window.CharStore?.saveCharacterExtension?.(
                         'image_display_bag_state',
                         bagState,
-                        { immediate: true }
+                        { immediate: true, replace: true }
                     );
                 }
             }
@@ -532,7 +532,7 @@
                 window.CharStore.saveCharacterExtension(
                     'image_display_extension',
                     imageMap,
-                    { immediate: true }
+                    { immediate: true, replace: true }
                 );
             }
 
@@ -734,6 +734,7 @@
                     if (typeof window.CharStore?.saveCharacterExtension === 'function') {
                         window.CharStore.saveCharacterExtension('image_display_extension', ext, {
                             immediate: true,
+                            replace: true,
                             charName: char.name,
                         });
                     }
@@ -1937,7 +1938,7 @@ async function loadWorldInfoEntries(worldName) {
             );
             try {
                 if (window.CharStore?.saveCharacterExtension) {
-                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
+                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true, replace: true });
                 }
             } catch (e) { /* ignore */ }
         }
@@ -2013,7 +2014,7 @@ async function loadWorldInfoEntries(worldName) {
             );
             try {
                 window.CharStore?.saveCharacterExtension?.(
-                    'image_display_extension', cleaned, { immediate: true }
+                    'image_display_extension', cleaned, { immediate: true, replace: true }
                 );
                 window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
                     detail: { charName, imageMap: cleaned }
@@ -2738,7 +2739,7 @@ try {
             delete ext[key];
             try {
                 window.CharStore?.saveCharacterExtension?.(
-                    'image_display_extension', ext, { immediate: true }
+                    'image_display_extension', ext, { immediate: true, replace: true }
                 );
             } catch (e) { /* ignore */ }
             try {
@@ -2877,7 +2878,8 @@ setTimeout(forceCleanGhostDom, 2500);
         const list = Array.isArray(entries) ? entries : Object.values(entries);
         if (list.length === 0) return false;
     
-        const imageMap = getCurrentImageMapFromCharData(charName) || {};
+        const currentImageMap = getCurrentImageMapFromCharData(charName);
+        const imageMap = currentImageMap || {};
     
         // ★ 有効なキーワード集合を構築（ロアブックの実エントリから）
         const validKeywords = new Set();
@@ -2890,7 +2892,11 @@ setTimeout(forceCleanGhostDom, 2500);
                 if (t) validKeywords.add(t);
             });
         }
-    
+        if (currentImageMap) {
+            for (const key of Array.from(_explicitlyDeletedKeys)) {
+                if (validKeywords.has(key)) _explicitlyDeletedKeys.delete(key);
+            }
+        }
         // ★ imageMap から残骸を完全除去
         let imageMapChanged = false;
         for (const key of Object.keys(imageMap)) {
@@ -2938,7 +2944,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         window.CharStore.saveCharacterExtension(
                             'image_display_extension',
                             imageMap,
-                            { immediate: true }
+                            { immediate: true, replace: true }
                         );
                     }
                     
@@ -5291,7 +5297,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         window.ImageDisplayTombstones?.unmarkDeleted?.(char?.name, [oldKw, newKw]);
 
                         window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', ext, { immediate: true }
+                            'image_display_extension', ext, { immediate: true, replace: true }
                         );
                         window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
                             detail: { charName: char?.name, imageMap: ext }
@@ -6249,11 +6255,13 @@ setTimeout(forceCleanGhostDom, 2500);
                 
                 // ★ 有効なキーワード集合を構築
                 const validKeywords = new Set(['default', 'thumbnail']);
+                let entriesLoaded = false;
                 try {
                     const worldName = getCharacterWorldInfoName();
                     if (worldName) {
                         const entries = await loadWorldInfoEntries(worldName);
-                        if (entries) {
+                        if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
+                            entriesLoaded = true;
                             const list = Array.isArray(entries) ? entries : Object.values(entries);
                             for (const entry of list) {
                                 const kw = getEntryKeyword(entry);
@@ -6277,7 +6285,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         continue;
                     }
                     // ★ 実際のロアブックエントリに存在するキーワードのみ許可
-                    if (k !== 'default' && k !== 'thumbnail' && !validKeywords.has(k)) {
+                    if (k !== 'default' && k !== 'thumbnail' && entriesLoaded && !validKeywords.has(k)) {
                         console.log(`[STJ Editor] 🧹 loadExistingJSONData: 無効な残骸キー "${k}" を除外`);
                         if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                             _explicitlyDeletedKeys.add(k);
@@ -6299,7 +6307,7 @@ setTimeout(forceCleanGhostDom, 2500);
                             context.character.data.extensions.image_display_extension = filteredExt;
                         }
                         window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', filteredExt, { immediate: true }
+                            'image_display_extension', filteredExt, { immediate: true, replace: true }
                         );
                         if (typeof window.saveCharacterDebounced === 'function') {
                             window.saveCharacterDebounced();
@@ -6317,7 +6325,7 @@ setTimeout(forceCleanGhostDom, 2500);
         if (!imageMap && !hasCharData) {
             try {
                 window.CharStore?.saveCharacterExtension?.(
-                    'image_display_extension', {}, { immediate: true }
+                    'image_display_extension', {}, { immediate: true, replace: true }
                 );
                 console.log(`[STJ Editor] 🚫 _ext.json フォールバック無効化: 空データを保存して復活を防止`);
             } catch (e) { /* ignore */ }
@@ -7321,6 +7329,10 @@ setTimeout(forceCleanGhostDom, 2500);
     // stj_editor.js 内の buildImageMapFromForm 関数を以下のように置き換え
     function buildImageMapFromForm(charName, existingMap = null) {
         const imageMap = {};
+        const editorCharName =
+            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+            detectCharacterNameFromDOM() ||
+            '';
         const toPaths = (names) => names.map(name => {
             const cleaned = extractFileNameFromPath(name);
             const resolved = resolveThumbToOriginal(cleaned);
@@ -7340,7 +7352,7 @@ setTimeout(forceCleanGhostDom, 2500);
         }
         document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(item => {
             const kw = getCellKeyword(item).trim();
-            if (!kw) return;
+            if (!kw || (editorCharName === charName && _explicitlyDeletedKeys.has(kw))) return;
             const images = getCellImages(item);
             const paths = toPaths(images);
             imageMap[kw] = paths.length === 0
@@ -9656,7 +9668,7 @@ if (addBtn) {
 
                     if (dataChanged) {
                         window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', newExt, { immediate: true }
+                            'image_display_extension', newExt, { immediate: true, replace: true }
                         );
                         try {
                             window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
@@ -9745,7 +9757,7 @@ if (addBtn) {
             window.CharStore?.saveCharacterExtension?.(
                 'image_display_extension',
                 imageMap,
-                { immediate: true }
+                { immediate: true, replace: true }
             );
             // ★ キャラクター本体の保存も行う（PNG/JSON に即反映）
             try {
@@ -10061,25 +10073,55 @@ if (addBtn) {
             const ext = char.data?.extensions?.image_display_extension;
             if (ext && typeof ext === 'object') {
                 let changed = false;
+                const orphanedKeys = new Set();
                 for (const [key, val] of Object.entries(ext)) {
                     if (key === 'default' || key === 'thumbnail') continue;
+                    if (val === null || val === undefined) {
+                        delete ext[key];
+                        orphanedKeys.add(key);
+                        changed = true;
+                        continue;
+                    }
                     const trimmedKey = String(key).trim();
                     const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
-                    const hasValidPart = parts.length > 0 
+                    const hasValidPart = parts.length > 0
                         ? parts.some(p => validKeywords.has(p))
                         : validKeywords.has(trimmedKey);
-                    
+
                     if (!hasValidPart) {
                         console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);
-                        delete ext[key]; // ★ null ではなく delete を使用
+                        delete ext[key];
+                        orphanedKeys.add(key);
                         changed = true;
                     }
                 }
                 if (changed) {
-                    // ★ クリーンなオブジェクトを渡す
-                    if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true });
+                    char.data.extensions.image_display_extension = ext;
+                    if (orphanedKeys.size > 0) {
+                        orphanedKeys.forEach(key => _explicitlyDeletedKeys.add(key));
+                        _stjDetachOrphanedKeysFromBagAndSettings(charName, orphanedKeys);
+                        const editorCharName =
+                            document.getElementById('stj_char_name_display')?.textContent?.trim() ||
+                            detectCharacterNameFromDOM() ||
+                            '';
+                        if (editorCharName === charName) {
+                            document.querySelectorAll('#stj_keywords_container .stj-keyword-item').forEach(cell => {
+                                if (orphanedKeys.has(getCellKeyword(cell).trim())) cell.remove();
+                            });
+                        }
+                        totalRemoved += orphanedKeys.size;
                     }
+                    if (window.CharStore?.saveCharacterExtension) {
+                        await window.CharStore.saveCharacterExtension('image_display_extension', ext, { immediate: true, replace: true });
+                    }
+                    if (window.CharStore?.flushCharacterExtension) {
+                        await window.CharStore.flushCharacterExtension('image_display_extension');
+                    }
+                    try {
+                        window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
+                            detail: { charName, imageMap: ext },
+                        }));
+                    } catch (e) { /* ignore */ }
                 }
             }
         } catch (e) {
@@ -10110,7 +10152,7 @@ if (addBtn) {
                 if (changed) {
                     // ★ クリーンなオブジェクトを渡す
                     if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('image_display_bag_state', bagState, { immediate: true });
+                        await window.CharStore.saveCharacterExtension('image_display_bag_state', bagState, { immediate: true, replace: true });
                     }
                 }
             }
@@ -10154,7 +10196,7 @@ if (addBtn) {
                 }
                 if (removed > 0) {
                     if (window.CharStore?.saveCharacterExtension) {
-                        await window.CharStore.saveCharacterExtension('lorebook_expansion', lex, { immediate: true });
+                        await window.CharStore.saveCharacterExtension('lorebook_expansion', lex, { immediate: true, replace: true });
                     }
                     totalRemoved += removed;
                 }
@@ -10228,7 +10270,7 @@ if (addBtn) {
         if (removed > 0) {
             char.data.extensions.image_display_bag_state = cleaned;
             if (window.CharStore?.saveCharacterExtension) {
-                await window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true });
+                await window.CharStore.saveCharacterExtension('image_display_bag_state', cleaned, { immediate: true, replace: true });
             }
         }
         
@@ -11399,7 +11441,7 @@ function _stjCleanupDeletedRecords() {
                             char?.name, [...oldKeys, ...newKeys]
                         );
                         window.CharStore?.saveCharacterExtension?.(
-                            'image_display_extension', ext, { immediate: true }
+                            'image_display_extension', ext, { immediate: true, replace: true }
                         );
                         window.dispatchEvent(new CustomEvent('lbe-image-map-updated', {
                             detail: { charName: char?.name, imageMap: ext }
