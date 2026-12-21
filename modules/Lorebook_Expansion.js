@@ -215,7 +215,6 @@ function normalizeLexData(raw) {
                   .filter(v => v && typeof v === 'object')
                   .map(v => {
                       const type = v.type === 'number' ? 'number' : 'string';
-
                       let value;
                       if (type === 'number') {
                           const rawValue = typeof v.value === 'string' ? v.value.trim() : String(v.value ?? '');
