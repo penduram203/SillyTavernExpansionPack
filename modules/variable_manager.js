@@ -329,7 +329,7 @@ import('./sound_effects.js').catch(err => {
         }
         return -1;
     }
-   
+
     function getLastChoiceNumber() {
         const ctx = getSTContext();
         if (!ctx?.chat) return null;
@@ -574,7 +574,6 @@ import('./sound_effects.js').catch(err => {
         const entryList = Array.isArray(entries) ? entries : Object.values(entries);
         const currentUid = String(currentEntry.uid);
         const records = [];
-        const variablesByName = new Map();
 
         for (const entry of entryList) {
             if (!entry || entry.uid === null || entry.uid === undefined) continue;
@@ -587,15 +586,10 @@ import('./sound_effects.js').catch(err => {
                 continue;
             }
             if (!data || !Array.isArray(data.variables)) continue;
-            const record = { entry, data };
-            records.push(record);
-            for (const variable of data.variables) {
-                if (variable && typeof variable.name === 'string' && variable.name) {
-                    variablesByName.set(variable.name, { variable, record });
-                }
-            }
+            records.push({ entry, data });
         }
 
+        const currentRecord = records.find(record => String(record.entry.uid) === currentUid);
         const currentVariableNames = new Set(
             Array.isArray(currentData.variables)
                 ? currentData.variables.map(v => v?.name).filter(Boolean)
@@ -604,38 +598,51 @@ import('./sound_effects.js').catch(err => {
         const changedRecords = new Set();
         let applied = false;
 
+        const findVariable = (record, name) => {
+            const local = record.data.variables.find(v => v?.name === name);
+            if (local) return { variable: local, record };
+
+            if (currentRecord && currentRecord !== record) {
+                const current = currentRecord.data.variables.find(v => v?.name === name);
+                if (current) return { variable: current, record: currentRecord };
+            }
+
+            for (const candidate of records) {
+                const variable = candidate.data.variables.find(v => v?.name === name);
+                if (variable) return { variable, record: candidate };
+            }
+            return null;
+        };
+
         for (const record of records) {
             const isCurrentEntry = String(record.entry.uid) === currentUid;
             for (const changeVariable of record.data.variables) {
-                if (!changeVariable || changeVariable.type !== 'number' ||
-                    typeof changeVariable.name !== 'string' ||
+                if (!changeVariable || typeof changeVariable.name !== 'string' ||
                     !changeVariable.name.endsWith(CHANGE_SUFFIX) || !isFormulaValue(changeVariable.value)) {
                     continue;
                 }
 
-                const prefix = changeVariable.name.slice(0, -CHANGE_SUFFIX.length);
-                const nowRef = variablesByName.get(`${prefix}_now`);
-                const maxRef = variablesByName.get(`${prefix}_max`);
-                if (!nowRef || !maxRef ||
-                    nowRef.variable.type !== 'number' || maxRef.variable.type !== 'number') {
-                    continue;
-                }
+                const targetName = changeVariable.name.slice(0, -CHANGE_SUFFIX.length);
+                if (!targetName) continue;
+                const targetRef = findVariable(record, targetName);
+                if (!targetRef || targetRef.variable.type !== 'number') continue;
 
-                const isCurrentPair = currentVariableNames.has(nowRef.variable.name) ||
-                    currentVariableNames.has(maxRef.variable.name);
-                if (!isCurrentEntry && !isCurrentPair) continue;
+                const isCurrentTarget = currentRecord
+                    ? targetRef.record === currentRecord
+                    : currentVariableNames.has(targetRef.variable.name);
+                if (!isCurrentEntry && !isCurrentTarget) continue;
 
                 const formula = changeVariable.value;
-                const calculated = calculateFormula(nowRef.variable.value, formula);
+                const calculated = calculateFormula(targetRef.variable.value, formula);
                 if (calculated === null) {
-                    console.warn(LOG, `⚠️ _change の計算式を評価できません: ${changeVariable.name}="${formula}", base=${nowRef.variable.value}`);
+                    console.warn(LOG, `⚠️ _change の計算式を評価できません: ${changeVariable.name}="${formula}", base=${targetRef.variable.value}`);
                     continue;
                 }
 
-                const previousNow = nowRef.variable.value;
-                nowRef.variable.value = calculated;
-                _variableStateCache[nowRef.variable.name] = {
-                    ..._variableStateCache[nowRef.variable.name],
+                const previousValue = targetRef.variable.value;
+                targetRef.variable.value = calculated;
+                _variableStateCache[targetRef.variable.name] = {
+                    ..._variableStateCache[targetRef.variable.name],
                     value: calculated,
                     type: 'number',
                 };
@@ -644,9 +651,9 @@ import('./sound_effects.js').catch(err => {
                     value: formula,
                     type: changeVariable.type || 'number',
                 };
-                changedRecords.add(nowRef.record);
+                changedRecords.add(targetRef.record);
                 applied = true;
-                console.log(LOG, `🧮 _change 適用: ${nowRef.variable.name} ${previousNow} ${formula} → ${calculated} (${changeVariable.name}=${formula} を保持)`);
+                console.log(LOG, `🧮 _change 適用: ${targetRef.variable.name} ${previousValue} ${formula} → ${calculated} (${changeVariable.name}=${formula} を保持)`);
             }
         }
 
@@ -655,8 +662,7 @@ import('./sound_effects.js').catch(err => {
         }
         return applied;
     }
-
-    
+   
     async function getCurrentVariables() {
         const worldName = getWorldName();
         if (!worldName) return { ok: false, reason: 'no-world' };
@@ -2044,6 +2050,9 @@ import('./sound_effects.js').catch(err => {
          const singles = [];
     
          for (const v of allVars) {
+             if (v.name.endsWith(CHANGE_SUFFIX)) {
+                 continue;
+             }
              if (v.type !== 'number') {
                  singles.push(v);
                  continue;
