@@ -568,6 +568,37 @@ import('./sound_effects.js').catch(err => {
         return String(result);
     }
 
+    function getNumericValue(value, fallbackValue) {
+        const parsed = parseFloat(value);
+        if (!isNaN(parsed)) return parsed;
+        if (isFormulaValue(value)) {
+            const calculated = calculateFormula(fallbackValue, value);
+            if (calculated !== null) return parseFloat(calculated);
+        }
+        const fallback = parseFloat(fallbackValue);
+        return isNaN(fallback) ? null : fallback;
+    }
+
+    function clampNowValue(targetName, value, maxValue) {
+        if (!targetName.endsWith('_now')) return value;
+        const numeric = parseFloat(value);
+        if (isNaN(numeric)) return value;
+        const max = parseFloat(maxValue);
+        const upper = isNaN(max) ? null : Math.max(0, max);
+        const clamped = Math.max(0, upper === null ? numeric : Math.min(numeric, upper));
+        return String(clamped);
+    }
+
+    function getPairedMaxValue(targetName, variables) {
+        if (!targetName.endsWith('_now')) return null;
+        const maxName = `${targetName.slice(0, -4)}_max`;
+        const maxVariable = Array.isArray(variables)
+            ? variables.find(v => v?.name === maxName)
+            : null;
+        const cachedValue = _variableStateCache[maxName]?.value;
+        return getNumericValue(maxVariable?.value ?? cachedValue, cachedValue);
+    }
+
     function applyChangeVariables(worldName, entries, currentEntry, currentData) {
         if (!worldName || !entries || !currentEntry || !currentData) return false;
 
@@ -596,6 +627,7 @@ import('./sound_effects.js').catch(err => {
                 : []
         );
         const changedRecords = new Set();
+        const changedNowTargets = new Map();
         let applied = false;
 
         const findVariable = (record, name) => {
@@ -639,11 +671,18 @@ import('./sound_effects.js').catch(err => {
                     continue;
                 }
 
+                const maxRef = targetName.endsWith('_now')
+                    ? findVariable(targetRef.record, `${targetName.slice(0, -4)}_max`)
+                    : null;
+                const maxValue = maxRef
+                    ? getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value)
+                    : null;
+                const adjusted = clampNowValue(targetName, calculated, maxValue);
                 const previousValue = targetRef.variable.value;
-                targetRef.variable.value = calculated;
+                targetRef.variable.value = adjusted;
                 _variableStateCache[targetRef.variable.name] = {
                     ..._variableStateCache[targetRef.variable.name],
-                    value: calculated,
+                    value: adjusted,
                     type: 'number',
                 };
                 _variableStateCache[changeVariable.name] = {
@@ -651,9 +690,35 @@ import('./sound_effects.js').catch(err => {
                     value: formula,
                     type: changeVariable.type || 'number',
                 };
+                if (targetName.endsWith('_now')) {
+                    changedNowTargets.set(targetRef.variable, {
+                        record: targetRef.record,
+                        variable: targetRef.variable,
+                        targetName,
+                        calculated,
+                        appliedValue: adjusted,
+                    });
+                }
                 changedRecords.add(targetRef.record);
                 applied = true;
-                console.log(LOG, `🧮 _change 適用: ${targetRef.variable.name} ${previousValue} ${formula} → ${calculated} (${changeVariable.name}=${formula} を保持)`);
+                console.log(LOG, `🧮 _change 適用: ${targetRef.variable.name} ${previousValue} ${formula} → ${adjusted} (${changeVariable.name}=${formula} を保持)`);
+            }
+        }
+
+        for (const target of changedNowTargets.values()) {
+            if (target.variable.value !== target.appliedValue) continue;
+            const maxRef = findVariable(target.record, `${target.targetName.slice(0, -4)}_max`);
+            const maxValue = maxRef
+                ? getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value)
+                : null;
+            const adjusted = clampNowValue(target.targetName, target.calculated, maxValue);
+            if (adjusted !== target.variable.value) {
+                target.variable.value = adjusted;
+                _variableStateCache[target.variable.name] = {
+                    ..._variableStateCache[target.variable.name],
+                    value: adjusted,
+                    type: 'number',
+                };
             }
         }
 
@@ -1980,12 +2045,12 @@ import('./sound_effects.js').catch(err => {
                                  // ベース値がある場合：計算を実行
                                  const calculated = evaluateFormula(cachedValue, value);
                                  if (calculated !== null) {
-                                     value = calculated;
+                                     value = clampNowValue(v.name, calculated, getPairedMaxValue(v.name, result.variables));
                                      // ロアブックに書き戻し
                                      if (result.worldName && result.uid != null && result.entry) {
                                          persistValue(result.worldName, result.uid, result.entry, v.name, value);
                                      }
-                                     console.log(LOG, `🧮 計算式適用成功: ${v.name} = ${cachedValue} ${value} → ${calculated}`);
+                                     console.log(LOG, `🧮 計算式適用成功: ${v.name} = ${cachedValue} ${v.value} → ${value}`);
                                  } else {
                                      console.warn(LOG, `計算式評価失敗: ${v.name} (base=${cachedValue}, formula=${value})`);
                                      value = cachedValue;
