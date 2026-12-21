@@ -2060,7 +2060,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
                 window.CharStore.saveCharacterExtension(
                     IMG_MIGRATION_META_NS,
                     meta,
-                    { immediate: true, charName }
+                    { immediate: true, replace: true, charName }
                 );
             }
         } catch (e) {
@@ -2267,6 +2267,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
         if (!imageMap || typeof imageMap !== 'object' || !charName) return imageMap;
         
         let validKeywords = new Set(['default', 'thumbnail']);
+        let entriesLoaded = false;
         try {
             const ctx = typeof SillyTavern !== 'undefined' ? SillyTavern.getContext() : null;
             const char = ctx?.characters?.[ctx?.characterId];
@@ -2275,7 +2276,8 @@ async function showImageByEntryKey(entryKey, options = {}) {
             if (worldName) {
                 if (window.LorebookExpansion?.loadWorldInfoEntriesByName) {
                     const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
-                    if (entries && typeof entries === 'object') {
+                    if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
+                        entriesLoaded = true;
                         for (const entry of Object.values(entries)) {
                             if (!entry) continue;
                             const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
@@ -2292,8 +2294,10 @@ async function showImageByEntryKey(entryKey, options = {}) {
         } catch (e) {
             console.warn('[ImageDisplay] ロアブックエントリ取得エラー:', e);
         }
+        if (!entriesLoaded) return imageMap;
         
         const cleaned = {};
+        const removedKeys = [];
         let removed = 0;
         
         for (const [key, val] of Object.entries(imageMap)) {
@@ -2310,6 +2314,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
             
             if (!hasValidPart) {
                 console.log(`[ImageDisplay] 🧹 ロアブック照合: 無効なキーワードを削除: "${key}"`);
+                removedKeys.push(key);
                 removed++;
                 continue;
             }
@@ -2319,9 +2324,14 @@ async function showImageByEntryKey(entryKey, options = {}) {
         
         if (removed > 0) {
             console.log(`[ImageDisplay] ✅ ロアブック照合クリーンアップ完了: ${removed} 件削除`);
+            markImageKeysDeleted(charName, removedKeys);
             try {
                 if (window.CharStore?.saveCharacterExtension) {
-                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
+                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, {
+                        immediate: true,
+                        replace: true,
+                        unsetKeys: removedKeys,
+                    });
                 }
             } catch (e) { /* ignore */ }
         }
@@ -2388,7 +2398,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
             // ★ STコアの再取得で上書きされるのを防ぐため即時保存
             try {
                 if (window.CharStore?.saveCharacterExtension) {
-                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true });
+                    window.CharStore.saveCharacterExtension('image_display_extension', cleaned, { immediate: true, replace: true });
                 }
             } catch (e) { /* ignore */ }
         }
@@ -2485,11 +2495,11 @@ async function showImageByEntryKey(entryKey, options = {}) {
                         const data = await resp.json();
                         const legacy = findImageMapInData(data);
                         if (legacy && typeof legacy === 'object' && Object.keys(legacy).length > 0) {
-                            loadedMap = legacy;
+                            loadedMap = applyImageTombstones(legacy, charName);
                             console.log(`[ImageDisplay] 🔄 _ext.json を検出。character.data へ移行します`);
                             try {
                                 window.CharStore?.saveCharacterExtension?.(
-                                    'image_display_extension', legacy, { immediate: true }
+                                    'image_display_extension', loadedMap, { immediate: true, replace: true }
                                 );
                             } catch (migErr) { console.warn('[ImageDisplay] 移行エラー:', migErr); }
                         }

@@ -14,10 +14,13 @@ import { getRequestHeaders } from '../../../../../script.js';
 const LOG = '[CharStore]';
 const SAVE_DEBOUNCE_MS = 100;
 const SAVE_RETRY_DELAYS_MS = [0, 1000, 2000, 5000];
+const UNSET_VALUE = '__@@UNSET@@__';
+const SKIP_BACKUP_INJECT = '__charStoreSkipBackupInject';
 
 const _saveTimers = new Map();
 const _pendingPayloads = new Map();
 const _saveInFlight = new Map();
+let _replaceUnsupportedWarned = false;
 // avatarKey -> { namespace -> payload }
 const _backup = {};
 
@@ -34,6 +37,99 @@ function _getCurrentChar() {
 function _charKey(char) {
     if (!char) return '';
     return char.avatar || char.name || '';
+}
+
+function _isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function _cloneValue(value) {
+    if (value === undefined) return undefined;
+    return JSON.parse(JSON.stringify(value));
+}
+
+function _cardExtension(card, namespace) {
+    if (!card || typeof card !== 'object') return null;
+    const value = card.data?.extensions?.[namespace] ?? card.extensions?.[namespace];
+    return value === undefined ? null : value;
+}
+
+function _mergeRecords(target, source) {
+    for (const [key, value] of Object.entries(source)) {
+        if (_isRecord(value) && _isRecord(target[key])) {
+            _mergeRecords(target[key], value);
+        } else {
+            target[key] = _cloneValue(value);
+        }
+    }
+    return target;
+}
+
+function _capturePreviousPayload(char, namespace) {
+    const result = {};
+    const append = (value) => {
+        if (_isRecord(value)) _mergeRecords(result, value);
+    };
+    append(char?.data?.extensions?.[namespace]);
+    append(_backup[_charKey(char)]?.[namespace]);
+    if (char?.json_data) {
+        try {
+            append(_cardExtension(JSON.parse(char.json_data), namespace));
+        } catch (e) {}
+    }
+    return result;
+}
+
+function _buildReplacementPayload(previous, payload, unsetValue) {
+    if (!_isRecord(payload)) return payload;
+    const result = _cloneValue(payload);
+    if (!_isRecord(previous)) return result;
+    for (const [key, previousValue] of Object.entries(previous)) {
+        const hasNext = Object.prototype.hasOwnProperty.call(payload, key)
+            && payload[key] !== undefined
+            && payload[key] !== null;
+        if (!hasNext) {
+            result[key] = unsetValue;
+            continue;
+        }
+        if (_isRecord(previousValue) && _isRecord(payload[key])) {
+            result[key] = _buildReplacementPayload(previousValue, payload[key], unsetValue);
+        }
+    }
+    return result;
+}
+
+function _updateJsonData(char, namespace, payload) {
+    if (!char?.json_data) return;
+    try {
+        const card = JSON.parse(char.json_data);
+        const targets = [];
+        if (_isRecord(card.data)) targets.push(card.data);
+        if (_isRecord(card.extensions)) targets.push(card);
+        if (targets.length === 0) {
+            if (!_isRecord(card.data)) card.data = {};
+            targets.push(card.data);
+        }
+        for (const target of targets) {
+            if (_isRecord(char.data?.extensions)) {
+                target.extensions = _cloneValue(char.data.extensions);
+            } else if (!_isRecord(target.extensions)) {
+                target.extensions = {};
+            }
+            target.extensions[namespace] = _cloneValue(payload);
+        }
+        char.json_data = JSON.stringify(card);
+        const ctx = _getCtx();
+        if (typeof document !== 'undefined' && ctx?.characters?.[ctx.characterId] === char) {
+            const input = document.getElementById('character_json_data');
+            if (input) input.value = char.json_data;
+        }
+    } catch (e) {}
+}
+
+function _getUnsetValue() {
+    const ctx = _getCtx();
+    return ctx?.constants?.unset || (typeof ctx?.writeExtensionField === 'function' ? UNSET_VALUE : null);
 }
 
 // ---- backup ----
@@ -269,21 +365,109 @@ function _getAllBackupsForCurrentChar() {
 }
 
 // ---- memory ----
-function _updateMemory(char, namespace, payload) {
+function _updateMemory(char, namespace, payload, syncJsonData = false) {
     if (!char) return;
     if (!char.data) char.data = {};
     if (!char.data.extensions) char.data.extensions = {};
     char.data.extensions[namespace] = payload;
+    if (syncJsonData) _updateJsonData(char, namespace, payload);
     const ctx = _getCtx();
     if (ctx?.character && ctx.character !== char) {
         if (!ctx.character.data) ctx.character.data = {};
         if (!ctx.character.data.extensions) ctx.character.data.extensions = {};
         ctx.character.data.extensions[namespace] = payload;
+        if (syncJsonData) _updateJsonData(ctx.character, namespace, payload);
     }
 }
 
 // ---- server ----
-async function _pushToServer(namespace, payload, capturedAvatar, capturedName) {
+async function _fetchServerCard(avatar) {
+    try {
+        const response = await fetch('/api/characters/get', {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify({ avatar_url: avatar }),
+        });
+        if (!response.ok) return null;
+        return await response.json();
+    } catch (e) {
+        return null;
+    }
+}
+
+function _buildEditCharacterBody(card, currentChar, serverCard, namespace, payload, avatarUrl, capturedName) {
+    const cleanCard = _cloneValue(serverCard || card);
+    if (currentChar && serverCard) {
+        for (const [key, value] of Object.entries(currentChar)) {
+            if (key !== 'data' && key !== 'json_data') cleanCard[key] = _cloneValue(value);
+        }
+        const serverData = _isRecord(cleanCard.data) ? cleanCard.data : {};
+        const currentData = _isRecord(currentChar.data) ? currentChar.data : {};
+        const mergedData = { ...serverData, ..._cloneValue(currentData) };
+        mergedData.extensions = _mergeRecords(
+            _isRecord(serverData.extensions) ? _cloneValue(serverData.extensions) : {},
+            _isRecord(currentData.extensions) ? currentData.extensions : {}
+        );
+        cleanCard.data = mergedData;
+    }
+    if (!_isRecord(cleanCard.data)) cleanCard.data = {};
+    if (!_isRecord(cleanCard.data.extensions)) cleanCard.data.extensions = {};
+    cleanCard.data.extensions[namespace] = _cloneValue(payload);
+    if (_isRecord(cleanCard.extensions)) cleanCard.extensions[namespace] = _cloneValue(payload);
+    delete cleanCard.json_data;
+    const extensions = cleanCard.data.extensions;
+    const currentExtensions = currentChar?.data?.extensions || {};
+    return {
+        ch_name: capturedName,
+        avatar_url: avatarUrl,
+        chat: currentChar?.chat ?? cleanCard.chat ?? '',
+        create_date: currentChar?.create_date ?? cleanCard.create_date,
+        description: cleanCard.description ?? currentChar?.description ?? cleanCard.data.description ?? '',
+        personality: cleanCard.personality ?? currentChar?.personality ?? cleanCard.data.personality ?? '',
+        scenario: cleanCard.scenario ?? currentChar?.scenario ?? cleanCard.data.scenario ?? '',
+        first_mes: cleanCard.first_mes ?? currentChar?.first_mes ?? cleanCard.data.first_mes ?? '',
+        mes_example: cleanCard.mes_example ?? currentChar?.mes_example ?? cleanCard.data.mes_example ?? '',
+        creator_notes: cleanCard.creator_notes ?? cleanCard.data.creator_notes ?? currentChar?.creatorcomment ?? currentChar?.data?.creator_notes ?? '',
+        character_version: cleanCard.character_version ?? cleanCard.data.character_version ?? currentChar?.character_version ?? '',
+        system_prompt: cleanCard.system_prompt ?? cleanCard.data.system_prompt ?? currentChar?.system_prompt ?? currentChar?.data?.system_prompt ?? '',
+        post_history_instructions: cleanCard.post_history_instructions ?? cleanCard.data.post_history_instructions ?? currentChar?.post_history_instructions ?? currentChar?.data?.post_history_instructions ?? '',
+        tags: cleanCard.tags ?? cleanCard.data.tags ?? currentChar?.tags ?? currentChar?.data?.tags ?? [],
+        creator: cleanCard.creator ?? cleanCard.data.creator ?? currentChar?.creator ?? currentChar?.data?.creator ?? '',
+        alternate_greetings: cleanCard.alternate_greetings ?? cleanCard.data.alternate_greetings ?? currentChar?.alternate_greetings ?? currentChar?.data?.alternate_greetings ?? [],
+        talkativeness: cleanCard.talkativeness ?? extensions.talkativeness ?? currentChar?.talkativeness ?? 0.5,
+        fav: String(cleanCard.fav ?? extensions.fav ?? currentChar?.fav ?? false),
+        world: extensions.world ?? currentExtensions.world ?? cleanCard.data.world ?? '',
+        depth_prompt_prompt: extensions.depth_prompt?.prompt ?? currentChar?.depth_prompt_prompt ?? '',
+        depth_prompt_depth: extensions.depth_prompt?.depth ?? currentChar?.depth_prompt_depth ?? 4,
+        depth_prompt_role: extensions.depth_prompt?.role ?? currentChar?.depth_prompt_role ?? 'system',
+        group_only_greetings: cleanCard.data.group_only_greetings ?? currentChar?.group_only_greetings ?? [],
+        json_data: JSON.stringify(cleanCard),
+    };
+}
+
+async function _pushReplacementViaEdit(card, currentChar, serverCard, namespace, payload, avatarUrl, capturedName) {
+    try {
+        const body = _buildEditCharacterBody(card, currentChar, serverCard, namespace, payload, avatarUrl, capturedName);
+        const init = {
+            method: 'POST',
+            headers: getRequestHeaders(),
+            body: JSON.stringify(body),
+        };
+        init[SKIP_BACKUP_INJECT] = true;
+        const response = await fetch('/api/characters/edit', init);
+        if (!response.ok) {
+            const text = await response.text().catch(() => '');
+            console.warn(`${LOG} character edit 失敗 (${response.status}): ${text.slice(0, 300)}`);
+            return false;
+        }
+        return true;
+    } catch (e) {
+        console.warn(`${LOG} character edit 例外:`, e);
+        return false;
+    }
+}
+
+async function _pushToServer(namespace, payload, capturedAvatar, capturedName, options = {}) {
     let avatarUrl = capturedAvatar || '';
     if (!avatarUrl || avatarUrl === 'none') avatarUrl = `${capturedName}.png`;
     if (!avatarUrl.match(/\.(png|webp|jpg)$/i) && !avatarUrl.includes('/')) {
@@ -296,11 +480,39 @@ async function _pushToServer(namespace, payload, capturedAvatar, capturedName) {
         data: { extensions: { [namespace]: payload } },
     };
     try {
-        const resp = await fetch('/api/characters/merge-attributes', {
+        const replace = options.replace === true;
+        if (replace) {
+            const serverCard = await _fetchServerCard(avatarUrl);
+            const previous = _cardExtension(serverCard, namespace) || options.previousPayload || {};
+            const unsetValue = _getUnsetValue();
+            if (unsetValue) {
+                const replacement = _buildReplacementPayload(previous, payload, unsetValue);
+                if (_isRecord(replacement)) {
+                    for (const key of Array.from(options.unsetKeys || [])) {
+                        if (!Object.prototype.hasOwnProperty.call(payload, key) || payload[key] == null) {
+                            replacement[key] = unsetValue;
+                        }
+                    }
+                }
+                body.data.extensions[namespace] = replacement;
+            } else {
+                const card = options.character || serverCard;
+                if (card) {
+                    return await _pushReplacementViaEdit(card, options.character, serverCard, namespace, payload, avatarUrl, capturedName);
+                }
+                if (!_replaceUnsupportedWarned) {
+                    _replaceUnsupportedWarned = true;
+                    console.warn(`${LOG} replace: true の保存先を取得できませんでした`);
+                }
+            }
+        }
+        const init = {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify(body),
-        });
+        };
+        if (replace) init[SKIP_BACKUP_INJECT] = true;
+        const resp = await fetch('/api/characters/merge-attributes', init);
         if (!resp.ok) {
             const text = await resp.text().catch(() => '');
             console.warn(`${LOG} merge-attributes 失敗 (${resp.status}): ${text.slice(0, 300)}`);
@@ -314,15 +526,15 @@ async function _pushToServer(namespace, payload, capturedAvatar, capturedName) {
     }
 }
 
-async function _retrySave(namespace, payload, avatar, name, attempt = 0) {
-    const ok = await _pushToServer(namespace, payload, avatar, name);
+async function _retrySave(namespace, payload, avatar, name, attempt = 0, options = {}) {
+    const ok = await _pushToServer(namespace, payload, avatar, name, options);
     if (ok) return true;
     if (attempt >= SAVE_RETRY_DELAYS_MS.length - 1) {
         console.error(`${LOG} ${namespace} 保存 ${SAVE_RETRY_DELAYS_MS.length} 回失敗`);
         return false;
     }
     await new Promise(r => setTimeout(r, SAVE_RETRY_DELAYS_MS[attempt + 1]));
-    return _retrySave(namespace, payload, avatar, name, attempt + 1);
+    return _retrySave(namespace, payload, avatar, name, attempt + 1, options);
 }
 
 // ============================================================
@@ -339,7 +551,8 @@ export function getCharacterExtensionRaw() {
 }
 
 export function saveCharacterExtension(namespace, payload, options = {}) {
-    const { immediate = false } = options;
+    const normalizedOptions = typeof options === 'boolean' ? { immediate: options } : (options || {});
+    const { immediate = false, replace = false, unsetKeys = [] } = normalizedOptions;
     const char = _getCurrentChar();
     if (!char) {
         console.warn(`${LOG} saveCharacterExtension: 現在キャラなし`);
@@ -349,22 +562,38 @@ export function saveCharacterExtension(namespace, payload, options = {}) {
     // ★ 呼出時の char をキャプチャ（debounce fire 時のズレ防止）
     const capturedAvatar = char.avatar || '';
     const capturedName = char.name || '';
+    const previousPayload = replace ? _capturePreviousPayload(char, namespace) : null;
 
     _updateBackup(char, namespace, payload);
-    _updateMemory(char, namespace, payload);
+    _updateMemory(char, namespace, payload, replace);
+    let replacementCharacter = null;
+    if (replace) {
+        try { replacementCharacter = _cloneValue(char); } catch (e) {}
+    }
 
     if (_saveTimers.has(namespace)) {
         clearTimeout(_saveTimers.get(namespace));
         _saveTimers.delete(namespace);
     }
-    _pendingPayloads.set(namespace, { payload, avatar: capturedAvatar, name: capturedName });
+    const saveOptions = {
+        replace,
+        unsetKeys: Array.from(unsetKeys || []),
+        previousPayload,
+        character: replacementCharacter,
+    };
+    _pendingPayloads.set(namespace, {
+        payload,
+        avatar: capturedAvatar,
+        name: capturedName,
+        options: saveOptions,
+    });
 
     const fire = () => {
         const entry = _pendingPayloads.get(namespace);
         if (!entry) return Promise.resolve(true);
         _pendingPayloads.delete(namespace);
         _saveTimers.delete(namespace);
-        const promise = _retrySave(namespace, entry.payload, entry.avatar, entry.name);
+        const promise = _retrySave(namespace, entry.payload, entry.avatar, entry.name, 0, entry.options);
         _saveInFlight.set(namespace, promise);
         promise.finally(() => {
             if (_saveInFlight.get(namespace) === promise) _saveInFlight.delete(namespace);
@@ -389,7 +618,7 @@ export async function flushCharacterExtension(namespace) {
         _saveTimers.delete(namespace);
     }
     _pendingPayloads.delete(namespace);
-    await _retrySave(namespace, pending.payload, pending.avatar, pending.name);
+    await _retrySave(namespace, pending.payload, pending.avatar, pending.name, 0, pending.options);
 }
 
 export async function flushAll() {
@@ -956,6 +1185,7 @@ export async function exportCurrentCharacterPngToFiles(options = {}) {
             const url = typeof input === 'string' ? input : (input?.url || '');
             const method = (init?.method || 'GET').toUpperCase();
             if (method !== 'POST') return origFetch.apply(this, arguments);
+            if (init?.[SKIP_BACKUP_INJECT]) return origFetch.apply(this, arguments);
             if (!url.includes('/api/characters/edit') && !url.includes('/api/characters/merge-attributes')) {
                 return origFetch.apply(this, arguments);
             }

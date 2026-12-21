@@ -476,10 +476,11 @@
                 }
             }
             if (extChanged) {
+                    window.ImageDisplayTombstones?.markDeleted?.(char?.name, targetKeywords);
                     window.CharStore?.saveCharacterExtension?.(
                         'image_display_extension',
                         ext,
-                        true
+                        { immediate: true, replace: true, unsetKeys: targetKeywords }
                     );
                     window.dispatchEvent(
                         new CustomEvent('lbe-image-map-updated', {
