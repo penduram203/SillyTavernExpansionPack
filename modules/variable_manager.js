@@ -80,6 +80,7 @@ import('./sound_effects.js').catch(err => {
 
     let _lastRenderKey = '';
     let _renderInFlight = false;
+    let _lastChangeDisplayKey = null;
     let _initialized = false;
     // ★ 追加: 変数名ごとの表示設定と最新の値を保持するグローバルキャッシュ
     let _variableStateCache = {}; 
@@ -318,6 +319,17 @@ import('./sound_effects.js').catch(err => {
         return null;
     }
 
+    function getLastUserMessageIndex() {
+        const ctx = getSTContext();
+        if (!ctx?.chat) return -1;
+        for (let i = ctx.chat.length - 1; i >= 0; i--) {
+            const m = ctx.chat[i];
+            if (m.is_system || !m.is_user) continue;
+            return i;
+        }
+        return -1;
+    }
+   
     function getLastChoiceNumber() {
         const ctx = getSTContext();
         if (!ctx?.chat) return null;
@@ -622,7 +634,6 @@ import('./sound_effects.js').catch(err => {
 
                 const previousNow = nowRef.variable.value;
                 nowRef.variable.value = calculated;
-                changeVariable.value = '0';
                 _variableStateCache[nowRef.variable.name] = {
                     ..._variableStateCache[nowRef.variable.name],
                     value: calculated,
@@ -630,13 +641,12 @@ import('./sound_effects.js').catch(err => {
                 };
                 _variableStateCache[changeVariable.name] = {
                     ..._variableStateCache[changeVariable.name],
-                    value: '0',
-                    type: 'number',
+                    value: formula,
+                    type: changeVariable.type || 'number',
                 };
                 changedRecords.add(nowRef.record);
-                changedRecords.add(record);
                 applied = true;
-                console.log(LOG, `🧮 _change 適用: ${nowRef.variable.name} ${previousNow} ${formula} → ${calculated} (${changeVariable.name} を0にリセット)`);
+                console.log(LOG, `🧮 _change 適用: ${nowRef.variable.name} ${previousNow} ${formula} → ${calculated} (${changeVariable.name}=${formula} を保持)`);
             }
         }
 
@@ -671,14 +681,25 @@ import('./sound_effects.js').catch(err => {
 
         const uid = entry.uid ?? null;
         if (uid === null) return { ok: false, reason: 'no-uid' };
+        const lastUserMessageIndex = getLastUserMessageIndex();
 
         let data = null;
         try {
             data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
         } catch (e) { return { ok: false, reason: 'data-error' }; }
 
-        if (applyChangeVariables(worldName, entries, entry, data)) {
-            data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
+        const displayKey = JSON.stringify([
+            getCurrentCharName(),
+            worldName,
+            uid,
+            lastUserMessageIndex,
+            lastUserText,
+        ]);
+        if (_lastChangeDisplayKey !== displayKey) {
+            _lastChangeDisplayKey = displayKey;
+            if (applyChangeVariables(worldName, entries, entry, data)) {
+                data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
+            }
         }
         
         return {
@@ -2345,6 +2366,7 @@ import('./sound_effects.js').catch(err => {
                 const es = ctx.eventSource;
 
                 const resetOnChange = () => {
+                    _lastChangeDisplayKey = null;
                     const currentCharName = getCurrentCharName();
                     const charChanged = (_lastResetCharName !== currentCharName);
                     const prevCharName = _lastResetCharName;
@@ -2426,6 +2448,7 @@ import('./sound_effects.js').catch(err => {
 
                 if (et['MESSAGE_SENT'] && typeof es.on === 'function') {
                     es.on(et['MESSAGE_SENT'], () => {
+                        _lastChangeDisplayKey = null;
                         setTimeout(render, 100);
                     });
                 }
