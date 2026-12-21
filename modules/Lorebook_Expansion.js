@@ -215,11 +215,16 @@ function normalizeLexData(raw) {
                   .filter(v => v && typeof v === 'object')
                   .map(v => {
                       const type = v.type === 'number' ? 'number' : 'string';
-                      // ★ 修正: 数値型の場合、値を数値としてパース試行
+
                       let value;
                       if (type === 'number') {
-                          const numVal = Number(v.value);
-                          value = isNaN(numVal) ? '0' : String(numVal);
+                          const rawValue = typeof v.value === 'string' ? v.value.trim() : String(v.value ?? '');
+                          if (/^[+\-*/]=-?\d+(?:\.\d+)?$/.test(rawValue)) {
+                              value = rawValue;
+                          } else {
+                              const numVal = Number(rawValue);
+                              value = isNaN(numVal) ? '0' : String(numVal);
+                          }
                       } else {
                           value = typeof v.value === 'string' ? v.value : String(v.value ?? '');
                       }
@@ -1842,8 +1847,8 @@ function buildExpansionSection(uid, worldName, data, onChange) {
     const updateValuePlaceholder = (input, type) => {
         if (!input) return;
         if (type === 'number') {
-            input.placeholder = _t('lbe.var.value_ph_num', '例: 594, 122224, +60, -599');
-            input.title = _t('lbe.var.value_title_num', '絶対値 または 増減値（+60 / -599 など）');
+            input.placeholder = _t('lbe.var.value_ph_num', '例: 594, +=25, -=20');
+            input.title = _t('lbe.var.value_title_num', '絶対値、または +=25 / -=20 の計算式');
         } else {
             input.placeholder = _t('lbe.var.value_ph_str', '例: テキスト');
             input.title = _t('lbe.var.value_title_str', '任意の文字列');
