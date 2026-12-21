@@ -1938,7 +1938,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
                 v.value = valueInput.value;
                 onChange(data);
             });
-            
+             
             row.appendChild(valueInput);
             
             // ★ 修正: type変更時に renderVariables() を再呼び出ししてUIを更新
