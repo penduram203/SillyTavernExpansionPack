@@ -3952,12 +3952,18 @@ async function manualRefreshGallery() {
     console.log(`[GIC] 🔄 手動リフレッシュ開始: ${charName}`);
 
     // ★ ギャラリー閉→開に伴う STJEditor 再ロードでの PNG 出力を禁止
+    if (typeof _gicBeginPreserveStjEditor === 'function') {
+        _gicBeginPreserveStjEditor();
+    }
     window.StjAutoExport?.suppress('manualRefreshGallery');
     try {
         return await _manualRefreshGalleryImpl(charName);
     } finally {
         window.StjAutoExport?.suppressFor(4000);
         window.StjAutoExport?.resume('manualRefreshGallery');
+        if (typeof _gicEndPreserveStjEditor === 'function') {
+            _gicEndPreserveStjEditor();
+        }
     }
 }
 
