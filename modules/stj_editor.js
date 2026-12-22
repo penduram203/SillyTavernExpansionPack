@@ -6864,16 +6864,20 @@ setTimeout(forceCleanGhostDom, 2500);
                 const y1 = parentPos.y + STJ_TREE_CELL_H / 2;
                 const x2 = childPos.x;
                 const y2 = childPos.y + STJ_TREE_CELL_H / 2;
-                const dx = x2 - x1;
-                const dy = y2 - y1;
-                const length = Math.hypot(dx, dy);
-                const ux = length > 0 ? dx / length : 1;
-                const uy = length > 0 ? dy / length : 0;
+                const midY = (y1 + y2) / 2;
+                const midX1 = x1 + (x2 - x1) * 0.25;
+                const midX2 = x1 + (x2 - x1) * 0.75;
+                const arrowDx = x2 - midX2;
+                const arrowDy = y2 - midY;
+                const arrowLength = Math.hypot(arrowDx, arrowDy);
+                const ux = arrowLength > 0 ? arrowDx / arrowLength : 1;
+                const uy = arrowLength > 0 ? arrowDy / arrowLength : 0;
                 const lineEndX = x2 - ux * sz / 2;
                 const lineEndY = y2 - uy * sz / 2;
 
                 const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                path.setAttribute('d', `M ${x1} ${y1} L ${lineEndX} ${lineEndY}`);
+                path.setAttribute('d',
+                    `M ${x1} ${y1} L ${midX1} ${midY} L ${midX2} ${midY} L ${lineEndX} ${lineEndY}`);
                 path.setAttribute('stroke', '#eee');
                 path.setAttribute('stroke-width', '4');
                 path.setAttribute('fill', 'none');
