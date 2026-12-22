@@ -6886,80 +6886,11 @@ setTimeout(forceCleanGhostDom, 2500);
             componentCount++;
         }
 
-        const outgoingByParent = new Map();
-        const incomingByChild = new Map();
+        const groups = new Map();
         for (const edge of edges) {
-            if (!outgoingByParent.has(edge.parentKw)) outgoingByParent.set(edge.parentKw, new Set());
-            if (!incomingByChild.has(edge.childKw)) incomingByChild.set(edge.childKw, new Set());
-            outgoingByParent.get(edge.parentKw).add(edge.childKw);
-            incomingByChild.get(edge.childKw).add(edge.parentKw);
-        }
-
-        const parentsWithMergeChildren = new Set();
-        for (const [parent, kids] of outgoingByParent) {
-            for (const child of kids) {
-                if (incomingByChild.get(child).size > 1) {
-                    parentsWithMergeChildren.add(parent);
-                    break;
-                }
-            }
-        }
-
-        const directEdges = [];
-        const mergeEdges = [];
-        const branchEdges = [];
-        for (const edge of edges) {
-            if (incomingByChild.get(edge.childKw).size > 1) {
-                mergeEdges.push(edge);
-            } else if (parentsWithMergeChildren.has(edge.parentKw)) {
-                directEdges.push(edge);
-            } else if (outgoingByParent.get(edge.parentKw).size > 1) {
-                branchEdges.push(edge);
-            } else {
-                directEdges.push(edge);
-            }
-        }
-
-        const getBusY = (group) => {
-            let minY = Infinity;
-            let maxY = -Infinity;
-            for (const edge of group) {
-                const parentY = edge.parentPos.y + STJ_TREE_CELL_H / 2;
-                const childY = edge.childPos.y + STJ_TREE_CELL_H / 2;
-                minY = Math.min(minY, parentY, childY);
-                maxY = Math.max(maxY, parentY, childY);
-            }
-            return (minY + maxY) / 2;
-        };
-
-        const initialGroups = new Map();
-        for (const edge of mergeEdges) {
-            const key = JSON.stringify([
-                componentByNode.get(edge.parentKw),
-                edge.parentPos.x,
-                edge.childPos.x,
-                'merge',
-            ]);
-            if (!initialGroups.has(key)) initialGroups.set(key, []);
-            initialGroups.get(key).push(edge);
-        }
-        for (const edge of branchEdges) {
-            const key = JSON.stringify([
-                componentByNode.get(edge.parentKw),
-                edge.parentKw,
-                edge.parentPos.x,
-                edge.childPos.x,
-                'branch',
-            ]);
-            if (!initialGroups.has(key)) initialGroups.set(key, []);
-            initialGroups.get(key).push(edge);
-        }
-
-        const busGroups = new Map();
-        for (const [groupKey, group] of initialGroups) {
-            const key = JSON.stringify([groupKey, Math.round(getBusY(group) * 1000) / 1000]);
-            if (!busGroups.has(key)) busGroups.set(key, []);
-            busGroups.get(key).push(...group);
+            const key = `${componentByNode.get(edge.parentKw)}:${edge.parentPos.x}:${edge.childPos.x}`;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(edge);
         }
 
         const addPath = (d) => {
@@ -6999,9 +6930,7 @@ setTimeout(forceCleanGhostDom, 2500);
             addArrow(x2, y2, ux, uy);
         };
 
-        for (const edge of directEdges) drawDirectEdge(edge);
-
-        for (const group of busGroups.values()) {
+        for (const group of groups.values()) {
             const first = group[0];
             const x1 = first.parentPos.x + STJ_TREE_CELL_W;
             const x2 = first.childPos.x;
@@ -7010,7 +6939,11 @@ setTimeout(forceCleanGhostDom, 2500);
                 continue;
             }
 
-            const busY = getBusY(group);
+            const yValues = [];
+            for (const edge of group) {
+                yValues.push(edge.parentPos.y + STJ_TREE_CELL_H / 2, edge.childPos.y + STJ_TREE_CELL_H / 2);
+            }
+            const busY = (Math.min(...yValues) + Math.max(...yValues)) / 2;
             const busStartX = x1 + (x2 - x1) * 0.25;
             const busEndX = x1 + (x2 - x1) * 0.75;
             const drawnParents = new Set();
