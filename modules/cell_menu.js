@@ -1363,10 +1363,19 @@
             nextChoices.push(cleanText);
         }
     
-        lbe.setDataFor(worldName, sourceUid, sourceEntry, {
+        const nextData = {
             ...currentData,
             choices: nextChoices,
-        });
+        };
+        if (nextData.choiceManager && Array.isArray(nextData.choiceManager.rules)) {
+            if (!Array.isArray(currentData.choices) || currentData.choices.length === 0) nextData.choiceManager.rules = [];
+            while (nextData.choiceManager.rules.length < nextChoices.length) {
+                const index = nextData.choiceManager.rules.length;
+                nextData.choiceManager.rules.push({ choiceIndex: index, mode: 'manual', conditions: [] });
+            }
+        }
+
+        lbe.setDataFor(worldName, sourceUid, sourceEntry, nextData);
     
         if (typeof lbe.saveSettings === 'function') {
             await Promise.resolve(lbe.saveSettings()).catch(() => {});

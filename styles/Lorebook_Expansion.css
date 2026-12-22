@@ -376,3 +376,126 @@ label[for="sd_resolution"] {
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+.lbe-choice-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+}
+
+.lbe-management-toggle {
+    width: auto !important;
+    min-width: max-content !important;
+    white-space: nowrap !important;
+}
+
+.lbe-management-bar {
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 4px 6px;
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.lbe-management-label,
+.lbe-management-hint {
+    font-size: 0.82em;
+    opacity: 0.85;
+}
+
+.lbe-management-default {
+    width: auto;
+    min-width: 110px;
+    padding: 2px 4px;
+}
+
+.lbe-management-random-label {
+    width: 140px;
+    min-width: 100px;
+    padding: 2px 4px;
+}
+
+.lbe-choice-rule-editor {
+    display: flex;
+    flex: 0 1 430px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 260px;
+    max-width: 100%;
+    padding: 3px;
+    border-left: 2px solid var(--choice-hover-border, #00e5ff);
+}
+
+.lbe-choice-mode {
+    width: auto;
+    max-width: 100%;
+    padding: 2px 4px;
+}
+
+.lbe-condition-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+}
+
+.lbe-condition-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-wrap: wrap;
+    width: 100%;
+}
+
+.lbe-condition-variable {
+    flex: 1 1 120px;
+    min-width: 90px;
+    padding: 2px 4px;
+}
+
+.lbe-condition-value {
+    flex: 1 1 90px;
+    min-width: 70px;
+    padding: 2px 4px;
+}
+
+.lbe-condition-operator,
+.lbe-condition-join {
+    width: auto;
+    padding: 2px 3px;
+}
+
+.lbe-condition-del,
+.lbe-condition-add {
+    width: auto;
+    padding: 2px 5px;
+    font-size: 12px;
+}
+
+.lbe-management-entry textarea[name="content"],
+.lbe-management-entry input[name="content"],
+.lbe-management-entry textarea[name="key"],
+.lbe-management-entry textarea[name="keys"],
+.lbe-management-entry input[name="key"],
+.lbe-management-entry input[name="keys"],
+.lbe-management-entry textarea[name="keysecondary"],
+.lbe-management-entry input[name="keysecondary"],
+.lbe-management-entry .lbe-template-select,
+.lbe-management-entry .lbe-template-add,
+.lbe-management-entry .lbe-template-del,
+.lbe-management-entry .lbe-resolution-select,
+.lbe-management-entry .lbe-img-prompt,
+.lbe-management-entry .lbe-negative-prompt,
+.lbe-management-disabled {
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+}
+
+.lbe-management-entry .lbe-template-row > .lbe-label {
+    opacity: 0.5;
+}

@@ -167,164 +167,206 @@
         document.head.appendChild(style);
     })();
     
-    // ============================================================
-    // ★ ランダム分岐機能 (Random Branch) - 修正版
-    // ============================================================
-    const RB_VAR_FLAG = 'ランダム分岐';
-    const RB_VAR_TEXT = 'ランダム分岐選択肢';
-    const RB_PROCESSED_ATTR = 'data-rb-processed';
-    
-    // ★ 修正: LorebookExpansion.getDataFor() を使用して変数を取得
-    async function _rbGetVariable(entry, varName) {
-        if (!entry) return null;
-        try {
-            const worldName = window.LorebookExpansion?.getChoicesWorldName?.() || window.LorebookExpansion?.getCurrentWorldName?.();
-            if (!worldName) return null;
-            
-            // getDataFor() を通じて変数データを取得
-            const data = window.LorebookExpansion?.getDataFor?.(worldName, entry.uid, entry);
-            if (!data || !Array.isArray(data.variables)) return null;
-            
-            const v = data.variables.find(x => x.name === varName);
-            return v ? v.value : null;
-        } catch (e) {
-            console.warn('[ChoiceClick] Random Branch getVariable error:', e);
-            return null;
+    const MANAGEMENT_PROCESSED_ATTR = 'data-choice-management-processed';
+    const MANAGEMENT_AUTO_ATTR = 'data-choice-management-auto';
+    const MANAGEMENT_PROCESSING_ATTR = 'data-choice-management-processing';
+
+    async function _managementGetBlockContext(blockEl) {
+        const lbe = window.LorebookExpansion;
+        if (!lbe) return null;
+        const worldName = blockEl.dataset.lbeWorldName ||
+            lbe.getChoicesWorldName?.() || lbe.getCurrentWorldName?.();
+        if (!worldName) return null;
+        const entries = await lbe.loadWorldInfoEntriesByName?.(worldName);
+        if (!entries) return null;
+        const list = Object.values(entries);
+        const uid = blockEl.dataset.lbeUid;
+        let entry = null;
+        if (uid !== undefined && uid !== '') {
+            entry = Object.entries(entries).find(([key, item]) =>
+                String(item?.uid ?? key) === String(uid)
+            )?.[1] || null;
         }
-    }
-    
-    // ★ 修正: 非同期関数として正しく await を使用
-    async function _rbProcessBlock(blockEl) {
-        if (blockEl.getAttribute(RB_PROCESSED_ATTR)) return;
-        blockEl.setAttribute(RB_PROCESSED_ATTR, '1');
-    
-        try {
-            const ctx = _getCtx();
-            if (!ctx?.chat) return;
-            
-            // 1. 対象メッセージの特定
+        if (!entry) {
             const mesEl = blockEl.closest('.mes');
-            if (!mesEl) return;
-    
-            // 2. 直前のユーザー発言を取得
             let userText = '';
-            let prev = mesEl.previousElementSibling;
-            while (prev) {
-                if (prev.getAttribute('is_user') === 'true') {
-                    const t = prev.querySelector('.mes_text');
-                    if (t) userText = t.textContent || '';
+            let previous = mesEl?.previousElementSibling;
+            while (previous) {
+                if (previous.getAttribute('is_user') === 'true') {
+                    userText = previous.querySelector('.mes_text')?.textContent || '';
                     break;
                 }
-                prev = prev.previousElementSibling;
+                previous = previous.previousElementSibling;
             }
-            if (!userText) return;
-    
-            // 3. エントリの特定
-            const worldName = window.LorebookExpansion?.getChoicesWorldName?.();
-            if (!worldName) return;
-    
-            const entries = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
-            if (!entries) return;
-    
-            const entry = window.LorebookExpansion?.findEntryForUserText?.(Object.values(entries), userText);
-            if (!entry) return;
-    
-            // 4. 変数チェック (★ await を追加)
-            const flag = await _rbGetVariable(entry, RB_VAR_FLAG);
-            const text = await _rbGetVariable(entry, RB_VAR_TEXT);
-    
-            // 「ランダム分岐」== 1 かつ 「ランダム分岐選択肢」が設定されている場合
-            if (String(flag).trim() !== '1' || !text || !String(text).trim()) return;
-    
-            // 5. DOM書き換え
-            const items = Array.from(blockEl.querySelectorAll('.lbe-choice-item'));
-            const originalValues = [];
-            
-            items.forEach(it => {
-                const v = getSendValue(it);
-                if (v) originalValues.push(v);
-                it.style.display = 'none';
-                it.classList.add('rb-hidden');
-            });
-    
-            if (originalValues.length === 0) return;
-    
-            // ダミーボタン生成
-            const dummy = document.createElement('div');
-            dummy.className = 'lbe-choice-item rb-dummy';
-            dummy.textContent = String(text).trim();
-            dummy.setAttribute('data-rb-vals', JSON.stringify(originalValues));
-            dummy.setAttribute('role', 'button');
-            dummy.setAttribute('tabindex', '0');
-            dummy.title = `ランダム選択 (${originalValues.length}通り)`;
-            
-            // クリックイベント
-            dummy.addEventListener('click', (e) => _rbHandleClick(dummy, e));
-            dummy.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    _rbHandleClick(dummy, e);
-                }
-            });
-    
-            blockEl.appendChild(dummy);
-            
-        } catch (e) {
-            console.warn('[ChoiceClick] Random Branch Error:', e);
+            if (userText) entry = lbe.findEntryForUserText?.(list, userText) || null;
         }
+        if (!entry) return null;
+        const data = lbe.getDataFor?.(worldName, entry.uid, entry);
+        return { worldName, entry, data, entries: list };
     }
-    
-    // ダミーボタンがクリックされた時の処理
-    function _rbHandleClick(el, e) {
-        e.preventDefault();
-        e.stopPropagation();
-        
-        const raw = el.getAttribute('data-rb-vals');
-        if (!raw) return;
-        
-        let arr = [];
-        try { arr = JSON.parse(raw); } catch(_) { return; }
-        if (arr.length === 0) return;
-        
-        // ランダムに1つ選択
-        const pick = arr[Math.floor(Math.random() * arr.length)];
-        if (!pick) return;
-        
-        // 通常の選択肢クリックと同様に送信
-        const ta = document.getElementById('send_textarea');
-        if (!ta) return;
-        
+
+    async function _managementGetVariables(context) {
+        if (window.VariableManager?.getVariablesForConditions) {
+            const result = await window.VariableManager.getVariablesForConditions(
+                context.worldName,
+                context.entry
+            );
+            if (result?.ok) return result.values || {};
+        }
+        const values = {};
+        for (const entry of context.entries) {
+            if (!entry || entry.uid === null || entry.uid === undefined) continue;
+            try {
+                const data = window.LorebookExpansion.getDataFor(context.worldName, entry.uid, entry);
+                for (const variable of data?.variables || []) {
+                    if (variable?.name) values[variable.name] = variable.value;
+                }
+            } catch (error) {}
+        }
+        return values;
+    }
+
+    function _managementClearBlock(blockEl) {
+        blockEl.querySelectorAll('.rb-dummy').forEach(element => element.remove());
+        blockEl.querySelectorAll('.lbe-choices-list > .lbe-choice-item').forEach(item => {
+            item.style.display = '';
+            item.classList.remove('rb-hidden');
+        });
+    }
+
+    function _managementRandomClick(element, event) {
+        event.preventDefault();
+        event.stopPropagation();
+        let values = [];
+        try { values = JSON.parse(element.getAttribute('data-rb-vals') || '[]'); } catch (error) { return; }
+        if (!Array.isArray(values) || values.length === 0) return;
+        const pick = values[Math.floor(Math.random() * values.length)];
+        const textarea = document.getElementById('send_textarea');
+        if (!pick || !textarea) return;
         const now = Date.now();
         if (now - _lastClickTime < CLICK_DEBOUNCE_MS) return;
         if (isGenerating()) {
-            try { window.toastr?.warning?.('応答生成中です'); } catch (e) {}
+            try { window.toastr?.warning?.('応答生成中です'); } catch (error) {}
             return;
         }
         _lastClickTime = now;
-        
-        setTextareaValue(ta, pick);
-        flashItem(el, 'sending');
-        sendMessage(ta);
+        setTextareaValue(textarea, pick);
+        flashItem(element, 'sending');
+        sendMessage(textarea);
     }
-    
-    // DOM監視セットアップ
-    function _rbSetupObserver() {
-        const obs = new MutationObserver((muts) => {
-            for (const m of muts) {
-                for (const n of m.addedNodes) {
-                    if (n.nodeType !== 1) continue;
-                    // 選択肢ブロックが追加されたら処理
-                    if (n.classList?.contains('lbe-choices-block')) {
-                        _rbProcessBlock(n);
-                    } else if (n.querySelectorAll) {
-                        n.querySelectorAll('.lbe-choices-block').forEach(b => _rbProcessBlock(b));
+
+    async function _managementProcessBlock(blockEl) {
+        if (!blockEl || blockEl.getAttribute(MANAGEMENT_PROCESSING_ATTR) === '1') return;
+        blockEl.setAttribute(MANAGEMENT_PROCESSING_ATTR, '1');
+        try {
+            const context = await _managementGetBlockContext(blockEl);
+            if (!context?.data) return;
+            const manager = context.data.choiceManager;
+            const isCurrentMessage = blockEl.dataset.lbeAutoManage !== 'false';
+            if (!manager?.enabled || !isCurrentMessage) {
+                _managementClearBlock(blockEl);
+                blockEl.removeAttribute(MANAGEMENT_PROCESSED_ATTR);
+                blockEl.removeAttribute(MANAGEMENT_AUTO_ATTR);
+                return;
+            }
+            const items = Array.from(blockEl.querySelectorAll('.lbe-choices-list > .lbe-choice-item'));
+            if (items.length === 0) return;
+            const variables = await _managementGetVariables(context);
+            const resolution = window.LorebookExpansion.resolveChoiceManager?.(context.data, variables);
+            if (!resolution) return;
+            const signature = JSON.stringify({ uid: context.entry.uid, resolution });
+            if (blockEl.getAttribute(MANAGEMENT_PROCESSED_ATTR) === signature) return;
+            blockEl.setAttribute(MANAGEMENT_PROCESSED_ATTR, signature);
+            _managementClearBlock(blockEl);
+
+            if (resolution.mode === 'auto' && Number.isInteger(resolution.autoIndex)) {
+                const target = items[resolution.autoIndex];
+                if (!target) return;
+                if (blockEl.getAttribute(MANAGEMENT_AUTO_ATTR) !== '1') {
+                    blockEl.setAttribute(MANAGEMENT_AUTO_ATTR, '1');
+                    handleChoiceClick(target, {
+                        preventDefault() {},
+                        stopPropagation() {},
+                        shiftKey: false,
+                    });
+                }
+                return;
+            }
+
+            if (resolution.mode === 'random') {
+                const values = resolution.randomIndexes
+                    .map(index => getSendValue(items[index]))
+                    .filter(Boolean);
+                if (values.length === 0) return;
+                items.forEach(item => {
+                    item.style.display = 'none';
+                    item.classList.add('rb-hidden');
+                });
+                const dummy = document.createElement('div');
+                dummy.className = 'lbe-choice-item rb-dummy management-random-dummy';
+                const randomLabel = String(manager.randomLabel || 'ランダム選択').trim() || 'ランダム選択';
+                dummy.textContent = `${randomLabel} (${values.length}通り)`;
+                dummy.setAttribute('data-rb-vals', JSON.stringify(values));
+                dummy.setAttribute('role', 'button');
+                dummy.setAttribute('tabindex', '0');
+                dummy.title = 'クリックでランダムに1つ選択';
+                dummy.addEventListener('click', event => _managementRandomClick(dummy, event));
+                dummy.addEventListener('keydown', event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        _managementRandomClick(dummy, event);
+                    }
+                });
+                blockEl.appendChild(dummy);
+                return;
+            }
+
+            const visible = new Set(resolution.visibleIndexes || []);
+            items.forEach((item, index) => {
+                const show = visible.has(index);
+                item.style.display = show ? '' : 'none';
+                item.classList.toggle('rb-hidden', !show);
+            });
+        } catch (error) {
+            console.warn('[ChoiceClick] Management Entry Error:', error);
+        } finally {
+            blockEl.removeAttribute(MANAGEMENT_PROCESSING_ATTR);
+        }
+    }
+
+    let _managementRefreshTimer = null;
+
+    function _managementScheduleRefresh() {
+        if (_managementRefreshTimer) clearTimeout(_managementRefreshTimer);
+        _managementRefreshTimer = setTimeout(() => {
+            _managementRefreshTimer = null;
+            _managementRefreshBlocks();
+        }, 100);
+    }
+
+    function _managementRefreshBlocks() {
+        document.querySelectorAll('.lbe-choices-block').forEach(block => {
+            block.removeAttribute(MANAGEMENT_PROCESSED_ATTR);
+            _managementProcessBlock(block);
+        });
+    }
+
+    function _managementSetupObserver() {
+        const observer = new MutationObserver(mutations => {
+            for (const mutation of mutations) {
+                for (const node of mutation.addedNodes) {
+                    if (node.nodeType !== 1) continue;
+                    if (node.classList?.contains('lbe-choices-block')) {
+                        _managementProcessBlock(node);
+                    } else if (node.querySelectorAll) {
+                        node.querySelectorAll('.lbe-choices-block').forEach(_managementProcessBlock);
                     }
                 }
             }
         });
-        obs.observe(document.body, { childList: true, subtree: true });
+        observer.observe(document.body, { childList: true, subtree: true });
     }
-    
+
     // ============================================================
     // 選択肢クリック処理
     // ============================================================
@@ -378,6 +420,7 @@
     //   - テキストが後から変わっても毎回番号を取り直す
     function bindChoiceItems() {
         document.querySelectorAll('.lbe-choice-item').forEach(item => {
+            if (item.classList.contains('rb-dummy')) return;
             const val = getSendValue(item);
             if (!val) return;
             if (item.dataset.choiceNum === val && item.dataset.choiceClickBound === '1') return;
@@ -395,7 +438,6 @@
         document.addEventListener('click', (e) => {
             const item = e.target?.closest?.('.lbe-choice-item');
             if (!item) return;
-            // ★ 追加: ランダム分岐のダミー要素は通常の選択肢処理をスキップ
             if (item.classList.contains('rb-dummy')) return;
             handleChoiceClick(item, e);
         }, true);
@@ -403,7 +445,6 @@
             if (e.key !== 'Enter' && e.key !== ' ') return;
             const item = e.target?.closest?.('.lbe-choice-item');
             if (!item) return;
-            // ★ 追加: ランダム分岐のダミー要素は通常の選択肢処理をスキップ
             if (item.classList.contains('rb-dummy')) return;
             e.preventDefault();
             handleChoiceClick(item, e);
@@ -936,11 +977,16 @@ function init() {
     setupFirstMessageAsChoice();
     watchQColorInput();
     setupGenerationEndListeners();
-    _rbSetupObserver();
+    _managementSetupObserver();
+    document.querySelectorAll('.lbe-choices-block').forEach(_managementProcessBlock);
     
     window.addEventListener('variable-manager-start-changed', () => {
-        setTimeout(setupFirstMessageAsChoice, 50);
+        setTimeout(() => {
+            setupFirstMessageAsChoice();
+            _managementScheduleRefresh();
+        }, 50);
     });
+    window.addEventListener('lbe-lex-data-updated', _managementScheduleRefresh);
     setupObserver();
     console.log(LOG, '初期化完了');
 }
