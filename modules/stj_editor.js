@@ -6853,6 +6853,7 @@ setTimeout(forceCleanGhostDom, 2500);
         svg.style.height = svgH + 'px';
 
         const sz = 14;
+        const horizontalTolerance = STJ_TREE_CELL_H / 4;
         const edges = [];
         const adjacency = new Map();
         for (const [parentKw, childKws] of children) {
@@ -6886,11 +6887,59 @@ setTimeout(forceCleanGhostDom, 2500);
             componentCount++;
         }
 
-        const groups = new Map();
+        const directEdges = [];
+        const routedEdges = [];
         for (const edge of edges) {
-            const key = `${componentByNode.get(edge.parentKw)}:${edge.parentPos.x}:${edge.childPos.x}`;
+            const parentY = edge.parentPos.y + STJ_TREE_CELL_H / 2;
+            const childY = edge.childPos.y + STJ_TREE_CELL_H / 2;
+            if (Math.abs(parentY - childY) < horizontalTolerance) directEdges.push(edge);
+            else routedEdges.push(edge);
+        }
+
+        const targetsByParentLayer = new Map();
+        for (const edge of routedEdges) {
+            const key = JSON.stringify([edge.parentKw, edge.childPos.x]);
+            if (!targetsByParentLayer.has(key)) targetsByParentLayer.set(key, new Set());
+            targetsByParentLayer.get(key).add(edge.childKw);
+        }
+
+        const groups = new Map();
+        for (const edge of routedEdges) {
+            const targetKey = JSON.stringify([edge.parentKw, edge.childPos.x]);
+            const signature = JSON.stringify([...targetsByParentLayer.get(targetKey)].sort());
+            const key = JSON.stringify([
+                componentByNode.get(edge.parentKw),
+                edge.parentPos.x,
+                edge.childPos.x,
+                signature,
+            ]);
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(edge);
+        }
+
+        const getBusY = (group) => {
+            let minY = Infinity;
+            let maxY = -Infinity;
+            for (const edge of group) {
+                const parentY = edge.parentPos.y + STJ_TREE_CELL_H / 2;
+                const childY = edge.childPos.y + STJ_TREE_CELL_H / 2;
+                minY = Math.min(minY, parentY, childY);
+                maxY = Math.max(maxY, parentY, childY);
+            }
+            return (minY + maxY) / 2;
+        };
+
+        const busGroups = new Map();
+        for (const group of groups.values()) {
+            const first = group[0];
+            const key = JSON.stringify([
+                componentByNode.get(first.parentKw),
+                first.parentPos.x,
+                first.childPos.x,
+                Math.round(getBusY(group) * 1000) / 1000,
+            ]);
+            if (!busGroups.has(key)) busGroups.set(key, []);
+            busGroups.get(key).push(...group);
         }
 
         const addPath = (d) => {
@@ -6930,7 +6979,9 @@ setTimeout(forceCleanGhostDom, 2500);
             addArrow(x2, y2, ux, uy);
         };
 
-        for (const group of groups.values()) {
+        for (const edge of directEdges) drawDirectEdge(edge);
+
+        for (const group of busGroups.values()) {
             const first = group[0];
             const x1 = first.parentPos.x + STJ_TREE_CELL_W;
             const x2 = first.childPos.x;
@@ -6939,11 +6990,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 continue;
             }
 
-            const yValues = [];
-            for (const edge of group) {
-                yValues.push(edge.parentPos.y + STJ_TREE_CELL_H / 2, edge.childPos.y + STJ_TREE_CELL_H / 2);
-            }
-            const busY = (Math.min(...yValues) + Math.max(...yValues)) / 2;
+            const busY = getBusY(group);
             const busStartX = x1 + (x2 - x1) * 0.25;
             const busEndX = x1 + (x2 - x1) * 0.75;
             const drawnParents = new Set();
