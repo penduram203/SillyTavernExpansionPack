@@ -6632,6 +6632,207 @@ setTimeout(forceCleanGhostDom, 2500);
         return { positions, children };
     }
 
+    function _stjComputeTreeLayoutLayered(graph) {
+        const { children, parents, allNodes } = graph;
+        const nodes = [...allNodes];
+        const nodeSet = new Set(nodes);
+        const validChildren = new Map();
+        const validParents = new Map();
+        const adjacency = new Map();
+        const spacing = STJ_TREE_CELL_H + STJ_TREE_V_GAP;
+
+        for (const node of nodes) {
+            const kids = [...new Set((children.get(node) || []).filter(k => nodeSet.has(k)))];
+            const pars = [...new Set((parents.get(node) || []).filter(p => nodeSet.has(p)))];
+            validChildren.set(node, kids);
+            validParents.set(node, pars);
+            adjacency.set(node, new Set([...kids, ...pars]));
+        }
+
+        const components = [];
+        const componentSeen = new Set();
+        for (const node of nodes) {
+            if (componentSeen.has(node)) continue;
+            const component = [];
+            const queue = [node];
+            componentSeen.add(node);
+            while (queue.length > 0) {
+                const current = queue.shift();
+                component.push(current);
+                for (const next of adjacency.get(current)) {
+                    if (componentSeen.has(next)) continue;
+                    componentSeen.add(next);
+                    queue.push(next);
+                }
+            }
+            components.push(component);
+        }
+
+        const positions = new Map();
+        const isolated = [];
+        let cursorY = 0;
+        let hasCycle = false;
+
+        for (const component of components) {
+            const componentSet = new Set(component);
+            if (component.length === 1 && adjacency.get(component[0]).size === 0) {
+                isolated.push(component[0]);
+                continue;
+            }
+
+            const indegree = new Map(
+                component.map(node => [node, validParents.get(node).filter(parent => componentSet.has(parent)).length])
+            );
+            const roots = component.filter(node => indegree.get(node) === 0).sort();
+            const queue = [...roots];
+            const order = [];
+            while (queue.length > 0) {
+                const node = queue.shift();
+                order.push(node);
+                for (const child of validChildren.get(node)) {
+                    if (!componentSet.has(child)) continue;
+                    indegree.set(child, indegree.get(child) - 1);
+                    if (indegree.get(child) === 0) queue.push(child);
+                }
+            }
+            if (order.length !== component.length) {
+                hasCycle = true;
+                break;
+            }
+
+            const depth = new Map();
+            for (const node of order) {
+                const pars = validParents.get(node).filter(parent => componentSet.has(parent));
+                depth.set(node, pars.length > 0
+                    ? Math.max(...pars.map(parent => (depth.get(parent) ?? 0) + 1))
+                    : 0);
+            }
+
+            const layers = new Map();
+            for (const node of order) {
+                const d = depth.get(node);
+                if (!layers.has(d)) layers.set(d, []);
+                layers.get(d).push(node);
+            }
+
+            const rank = new Map();
+            const visit = (node) => {
+                if (rank.has(node)) return;
+                rank.set(node, rank.size);
+                for (const child of validChildren.get(node)) {
+                    if (componentSet.has(child)) visit(child);
+                }
+            };
+            roots.forEach(visit);
+            [...component].sort().forEach(visit);
+            for (const layer of layers.values()) {
+                layer.sort((a, b) => rank.get(a) - rank.get(b));
+            }
+
+            const layerPositions = new Map();
+            for (const [d, layer] of layers) {
+                layer.forEach((node, index) => {
+                    layerPositions.set(node, {
+                        x: d * (STJ_TREE_CELL_W + STJ_TREE_H_GAP),
+                        y: index * spacing,
+                    });
+                });
+            }
+
+            const arrangeLayer = (d) => {
+                const layer = layers.get(d);
+                if (!layer || layer.length === 0) return;
+                const sorted = [...layer].sort((a, b) => {
+                    const delta = layerPositions.get(a).y - layerPositions.get(b).y;
+                    return delta || rank.get(a) - rank.get(b);
+                });
+                const clusters = [];
+                let cluster = [sorted[0]];
+                for (let i = 1; i < sorted.length; i++) {
+                    const previous = cluster[cluster.length - 1];
+                    const gap = layerPositions.get(sorted[i]).y - layerPositions.get(previous).y;
+                    if (gap < spacing - 0.001) {
+                        cluster.push(sorted[i]);
+                    } else {
+                        clusters.push(cluster);
+                        cluster = [sorted[i]];
+                    }
+                }
+                clusters.push(cluster);
+                for (const group of clusters) {
+                    const center = group.reduce((sum, node) => sum + layerPositions.get(node).y, 0) / group.length;
+                    group.forEach((node, index) => {
+                        layerPositions.get(node).y = center + (index - (group.length - 1) / 2) * spacing;
+                    });
+                }
+                const ordered = [...layer].sort((a, b) => {
+                    const delta = layerPositions.get(a).y - layerPositions.get(b).y;
+                    return delta || rank.get(a) - rank.get(b);
+                });
+                const beforeAverage = ordered.reduce((sum, node) => sum + layerPositions.get(node).y, 0) / ordered.length;
+                let previousY = -Infinity;
+                for (const node of ordered) {
+                    const nextY = Math.max(layerPositions.get(node).y, previousY + spacing);
+                    layerPositions.get(node).y = nextY;
+                    previousY = nextY;
+                }
+                const afterAverage = ordered.reduce((sum, node) => sum + layerPositions.get(node).y, 0) / ordered.length;
+                const shift = beforeAverage - afterAverage;
+                for (const node of ordered) layerPositions.get(node).y += shift;
+            };
+
+            const maxDepth = Math.max(...layers.keys());
+            for (let iteration = 0; iteration < 12; iteration++) {
+                for (let d = 1; d <= maxDepth; d++) {
+                    const layer = layers.get(d);
+                    if (!layer) continue;
+                    const desired = new Map();
+                    for (const node of layer) {
+                        const pars = validParents.get(node).filter(parent =>
+                            componentSet.has(parent) && depth.get(parent) < d
+                        );
+                        if (pars.length > 0) {
+                            desired.set(node, pars.reduce((sum, parent) => sum + layerPositions.get(parent).y, 0) / pars.length);
+                        }
+                    }
+                    for (const [node, y] of desired) layerPositions.get(node).y = y;
+                    arrangeLayer(d);
+                }
+                for (let d = maxDepth - 1; d >= 0; d--) {
+                    const layer = layers.get(d);
+                    if (!layer) continue;
+                    const desired = new Map();
+                    for (const node of layer) {
+                        const kids = validChildren.get(node).filter(child =>
+                            componentSet.has(child) && depth.get(child) > d
+                        );
+                        if (kids.length > 0) {
+                            desired.set(node, kids.reduce((sum, child) => sum + layerPositions.get(child).y, 0) / kids.length);
+                        }
+                    }
+                    for (const [node, y] of desired) layerPositions.get(node).y = y;
+                    arrangeLayer(d);
+                }
+            }
+
+            const minY = Math.min(...component.map(node => layerPositions.get(node).y));
+            const maxY = Math.max(...component.map(node => layerPositions.get(node).y + STJ_TREE_CELL_H));
+            for (const node of component) {
+                const pos = layerPositions.get(node);
+                positions.set(node, { x: pos.x, y: pos.y - minY + cursorY });
+            }
+            cursorY += maxY - minY + STJ_TREE_V_GAP * 2;
+        }
+
+        if (hasCycle) return _stjComputeTreeLayout(graph);
+
+        for (const node of isolated.sort()) {
+            positions.set(node, { x: 0, y: cursorY });
+            cursorY += STJ_TREE_CELL_H + STJ_TREE_V_GAP;
+        }
+        return { positions, children };
+    }
+
     function _stjDrawConnections(container, positions, children) {
         const old = container.querySelector(':scope > .stj-tree-svg');
         if (old) old.remove();
@@ -6864,7 +7065,7 @@ setTimeout(forceCleanGhostDom, 2500);
             const prevHeight = parseFloat(container.style.height) || 0;
             _stjLastGraphSignature = nextSignature;
  
-            const { positions, children } = _stjComputeTreeLayout(graph);
+            const { positions, children } = _stjComputeTreeLayoutLayered(graph);
 
             const connectedSet = new Set();
             for (const [parentKw, childKws] of (graph?.children || new Map()).entries()) {
