@@ -135,6 +135,175 @@ function extractChoiceTriggerText(choiceStr) {
     return str;
 }
 
+const CHOICE_MANAGER_MODES = ['manual', 'random', 'condition', 'auto'];
+const CHOICE_CONDITION_OPERATORS = ['<', '<=', '==', '!=', '>=', '>'];
+
+function createDefaultChoiceManager() {
+    return { enabled: false, defaultMode: 'manual', randomLabel: 'ランダム選択', rules: [] };
+}
+
+function normalizeChoiceCondition(raw) {
+    const source = raw && typeof raw === 'object' ? raw : {};
+    let operator = String(source.operator ?? source.op ?? '==').trim();
+    if (operator === '=' || operator === '===') operator = '==';
+    if (operator === '!==') operator = '!=';
+    if (!CHOICE_CONDITION_OPERATORS.includes(operator)) operator = '==';
+    const join = String(source.join ?? source.logic ?? 'AND').toUpperCase() === 'OR' ? 'OR' : 'AND';
+    return {
+        variable: String(source.variable ?? source.name ?? source.left ?? ''),
+        operator,
+        value: typeof source.value === 'string' ? source.value : String(source.value ?? source.right ?? ''),
+        join,
+    };
+}
+
+function normalizeChoiceManager(raw) {
+    const source = raw && typeof raw === 'object' ? raw : { enabled: raw === true };
+    const rules = Array.isArray(source.rules) ? source.rules.map((rule, index) => {
+        const item = rule && typeof rule === 'object' ? rule : {};
+        const numericIndex = Number(item.choiceIndex);
+        const choiceIndex = item.choiceIndex !== undefined && item.choiceIndex !== null &&
+            Number.isInteger(numericIndex) && numericIndex >= 0 ? numericIndex : index;
+        return {
+            choiceIndex,
+            mode: CHOICE_MANAGER_MODES.includes(item.mode) ? item.mode : 'manual',
+            conditions: Array.isArray(item.conditions) ? item.conditions.map(normalizeChoiceCondition) : [],
+        };
+    }) : [];
+    return {
+        enabled: source.enabled === true || source.enabled === 1 || source.enabled === '1',
+        defaultMode: source.defaultMode === 'random' ? 'random' : 'manual',
+        randomLabel: typeof source.randomLabel === 'string' ? source.randomLabel : 'ランダム選択',
+        rules,
+    };
+}
+
+function getChoiceVariableMap(variables) {
+    const map = new Map();
+    const unwrap = value => value && typeof value === 'object' && Object.prototype.hasOwnProperty.call(value, 'value')
+        ? value.value
+        : value;
+    if (Array.isArray(variables)) {
+        for (const variable of variables) {
+            if (variable && typeof variable.name === 'string' && variable.name) {
+                map.set(variable.name, unwrap(variable));
+            }
+        }
+    } else if (variables instanceof Map) {
+        for (const [name, value] of variables.entries()) map.set(String(name), unwrap(value));
+    } else if (variables && typeof variables === 'object') {
+        for (const [name, value] of Object.entries(variables)) map.set(name, unwrap(value));
+    }
+    return map;
+}
+
+function compareChoiceConditionValues(left, right, operator) {
+    const leftText = String(left ?? '').trim();
+    const rightText = String(right ?? '').trim();
+    const leftNumber = Number(leftText);
+    const rightNumber = Number(rightText);
+    const numeric = leftText !== '' && rightText !== '' && Number.isFinite(leftNumber) && Number.isFinite(rightNumber);
+    const a = numeric ? leftNumber : leftText;
+    const b = numeric ? rightNumber : rightText;
+    switch (operator) {
+        case '<': return a < b;
+        case '<=': return a <= b;
+        case '==': return a === b;
+        case '!=': return a !== b;
+        case '>=': return a >= b;
+        case '>': return a > b;
+        default: return false;
+    }
+}
+
+function evaluateChoiceConditions(conditions, variables) {
+    if (!Array.isArray(conditions) || conditions.length === 0) return false;
+    const map = getChoiceVariableMap(variables);
+    let orResult = false;
+    let andResult = null;
+    for (const raw of conditions) {
+        const condition = normalizeChoiceCondition(raw);
+        const variableName = condition.variable.trim();
+        const valueName = String(condition.value ?? '').trim();
+        const matched = map.has(variableName)
+            ? compareChoiceConditionValues(
+                map.get(variableName),
+                map.has(valueName) ? map.get(valueName) : condition.value,
+                condition.operator
+            )
+            : false;
+        if (andResult === null) {
+            andResult = matched;
+        } else if (condition.join === 'OR') {
+            orResult = orResult || andResult;
+            andResult = matched;
+        } else {
+            andResult = andResult && matched;
+        }
+    }
+    return Boolean(orResult || andResult);
+}
+
+function resolveChoiceManager(data, variables) {
+    const choices = Array.isArray(data?.choices) ? data.choices : [];
+    const manager = normalizeChoiceManager(data?.choiceManager);
+    const allIndexes = choices.map((_, index) => index);
+    const result = {
+        enabled: manager.enabled,
+        defaultMode: manager.defaultMode,
+        mode: 'manual',
+        visibleIndexes: allIndexes,
+        randomIndexes: [],
+        autoIndex: null,
+        matchedRuleIndex: null,
+    };
+    if (!manager.enabled) return result;
+
+    const rules = manager.rules.map((rule, index) => {
+        const choiceIndex = Number.isInteger(rule.choiceIndex) && rule.choiceIndex >= 0 && rule.choiceIndex < choices.length
+            ? rule.choiceIndex
+            : (index < choices.length ? index : -1);
+        return { ...rule, choiceIndex, ruleIndex: index };
+    }).filter(rule => rule.choiceIndex >= 0);
+    const randomRules = rules.filter(rule => rule.mode === 'random');
+    const randomIndexes = randomRules.length > 0
+        ? [...new Set(randomRules.map(rule => rule.choiceIndex))]
+        : allIndexes;
+    const hasConditionalRules = rules.some(rule => rule.conditions.length > 0 &&
+        ['condition', 'auto', 'random'].includes(rule.mode));
+    const hasUnconditionalRandom = rules.some(rule => rule.mode === 'random' && rule.conditions.length === 0);
+    const matched = rules.find(rule => rule.conditions.length > 0 &&
+        ['condition', 'auto', 'random'].includes(rule.mode) &&
+        evaluateChoiceConditions(rule.conditions, variables));
+
+    if (matched) {
+        result.matchedRuleIndex = matched.ruleIndex;
+        result.visibleIndexes = [matched.choiceIndex];
+        if (matched.mode === 'auto') {
+            result.mode = 'auto';
+            result.autoIndex = matched.choiceIndex;
+        } else if (matched.mode === 'random') {
+            result.mode = 'random';
+            result.visibleIndexes = [];
+            result.randomIndexes = randomIndexes;
+        } else {
+            result.mode = 'condition';
+        }
+        return result;
+    }
+
+    if (manager.defaultMode === 'random' || (hasUnconditionalRandom && !hasConditionalRules)) {
+        result.mode = 'random';
+        result.visibleIndexes = [];
+        result.randomIndexes = randomIndexes;
+    }
+    return result;
+}
+
+function isManagementEntry(data) {
+    return normalizeChoiceManager(data?.choiceManager).enabled;
+}
+
 function normalizeLexData(raw) {
     if (!raw || typeof raw !== 'object') {
         return {
@@ -144,6 +313,7 @@ function normalizeLexData(raw) {
             templates: [{ img_prompt: '', negative_prompt: '', resolution: '1280x720' }],
             selectedTemplate: '0',
             choices: [],
+            choiceManager: createDefaultChoiceManager(),
             variables: [],
         };
     }
@@ -190,25 +360,32 @@ function normalizeLexData(raw) {
         negative_prompt: '',
         resolution: '1280x720',
     };
-    
+
+    const choiceEntries = Array.isArray(raw.choices)
+        ? raw.choices
+            .map((choice, index) => ({ index, text: normalizeChoiceItem(choice) }))
+            .filter(entry => entry.text)
+        : [];
+    const choices = choiceEntries.map(entry => entry.text);
+    const choiceManager = normalizeChoiceManager(raw.choiceManager);
+    if (choiceEntries.length > 0) {
+        const retainedIndexes = new Map(choiceEntries.map((entry, index) => [entry.index, index]));
+        choiceManager.rules = choiceManager.rules
+            .map(rule => ({
+                ...rule,
+                choiceIndex: retainedIndexes.has(rule.choiceIndex) ? retainedIndexes.get(rule.choiceIndex) : -1,
+            }))
+            .filter(rule => rule.choiceIndex >= 0);
+    }
+
     return {
         img_prompt: mirror.img_prompt,
         negative_prompt: mirror.negative_prompt,
         resolution: mirror.resolution,
         templates,
         selectedTemplate,
-        choices: Array.isArray(raw.choices)
-            ? raw.choices.map(c => {
-                if (typeof c === 'string') return c.trim();
-                if (c && typeof c === 'object') {
-                    const num = (c.id ?? c.number ?? c.code ?? '').toString().trim();
-                    const txt = (c.text ?? c.content ?? c.label ?? '').toString().trim();
-                    if (num && txt) return txt.startsWith(num) ? txt : `${num}${txt}`;
-                    return num || txt;
-                }
-                return '';
-            }).filter(Boolean)
-            : [],
+        choices,
+        choiceManager,
 
         variables: Array.isArray(raw.variables)
             ? raw.variables
@@ -818,6 +995,7 @@ function getDataFor(worldName, uid, entry) {
         templates: [{ img_prompt: '', negative_prompt: '', resolution: '1280x720' }],
         selectedTemplate: '0',
         choices: [],
+        choiceManager: createDefaultChoiceManager(),
         variables: [],
     };
 
@@ -853,12 +1031,20 @@ function getDataFor(worldName, uid, entry) {
             ? normalizeLexData(store[charKey])
             : null;
 
+        const aliasHasChoiceManager = aliasData.choiceManager?.enabled === true ||
+            (Array.isArray(aliasData.choiceManager?.rules) && aliasData.choiceManager.rules.length > 0);
+
         // alias側が空でも、名前キー側に選択肢が残っていればそちらを優先する
-        if (
-            aliasData.choices.length === 0 &&
-            namedData &&
-            namedData.choices.length > 0
-        ) {
+        if (aliasData.choices.length === 0 && namedData && namedData.choices.length > 0) {
+            if (aliasHasChoiceManager) {
+                const mergedData = {
+                    ...namedData,
+                    choiceManager: aliasData.choiceManager,
+                };
+                store[uidAliasKey] = mergedData;
+                saveLexStore();
+                return mergedData;
+            }
             store[uidAliasKey] = namedData;
             saveLexStore();
             return namedData;
@@ -991,6 +1177,7 @@ function getExpansionData(entry) {
         templates: [{ img_prompt: '', negative_prompt: '', resolution: '1280x720' }],
         selectedTemplate: '0',
         choices: [],
+        choiceManager: createDefaultChoiceManager(),
         variables: [],
     };
 
@@ -1304,7 +1491,17 @@ function findEntryForUserText(entries, text) {
 // ============================================================
 const CHOICE_BLOCK_CLASS = 'lbe-choices-block';
 
-function renderChoicesBlock(msgIdx, choices) {
+function setChoiceBlockSource(block, source) {
+    if (source.worldName) block.dataset.lbeWorldName = source.worldName;
+    if (source.entry && source.entry.uid !== null && source.entry.uid !== undefined) {
+        block.dataset.lbeUid = String(source.entry.uid);
+    }
+    if (typeof source.autoManage === 'boolean') {
+        block.dataset.lbeAutoManage = String(source.autoManage);
+    }
+}
+
+function renderChoicesBlock(msgIdx, choices, source = {}) {
     const mesEl = document.querySelector(`.mes[mesid="${msgIdx}"]`);
     if (!mesEl) return;
 
@@ -1314,13 +1511,17 @@ function renderChoicesBlock(msgIdx, choices) {
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
     const newSig = JSON.stringify(choices);
     const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
-    if (existing && existing.dataset.choiceSig === newSig) return;
+    if (existing && existing.dataset.choiceSig === newSig) {
+        setChoiceBlockSource(existing, source);
+        return;
+    }
 
     mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
 
     const block = document.createElement('div');
     block.className = CHOICE_BLOCK_CLASS;
     block.dataset.choiceSig = newSig;
+    setChoiceBlockSource(block, source);
 
     const list = document.createElement('div');
     list.className = 'lbe-choices-list';
@@ -1351,9 +1552,11 @@ async function appendChoicesToLastAiMessage() {
     const startCharName = ctx?.characters?.[ctx?.characterId]?.name || null;
 
     let lastAiIdx = -1;
+    let lastNonSystemIdx = -1;
     for (let i = ctx.chat.length - 1; i >= 0; i--) {
         const m = ctx.chat[i];
         if (m.is_system) continue;
+        if (lastNonSystemIdx < 0) lastNonSystemIdx = i;
         if (!m.is_user) { lastAiIdx = i; break; }
     }
     if (lastAiIdx < 0) return;
@@ -1405,7 +1608,7 @@ async function appendChoicesToLastAiMessage() {
     const data = getDataFor(worldName, uid, entry);
     if (!data.choices || data.choices.length === 0) return;
 
-    renderChoicesBlock(lastAiIdx, data.choices);
+    renderChoicesBlock(lastAiIdx, data.choices, { worldName, entry, autoManage: lastNonSystemIdx === lastAiIdx });
 }
 
 // ============================================================
@@ -1420,6 +1623,18 @@ async function appendChoicesToAllAiMessages() {
     // ★ 非同期処理中のキャラ切替を検出するため、開始時のキャラIDを記録
     const startCharId = ctx?.characterId;
     const startCharName = ctx?.characters?.[ctx?.characterId]?.name || null;
+
+    let lastAiIdx = -1;
+    let lastNonSystemIdx = -1;
+    for (let i = ctx.chat.length - 1; i >= 0; i--) {
+        const message = ctx.chat[i];
+        if (message.is_system) continue;
+        if (lastNonSystemIdx < 0) lastNonSystemIdx = i;
+        if (!message.is_user) {
+            lastAiIdx = i;
+            break;
+        }
+    }
 
     // ★ キャラ関連ワールドを最優先
     const worldName = getChoicesWorldName();
@@ -1465,7 +1680,7 @@ async function appendChoicesToAllAiMessages() {
         const data = getDataFor(worldName, uid, entry);
         if (!data.choices || data.choices.length === 0) continue;
 
-        renderChoicesBlock(i, data.choices);
+        renderChoicesBlock(i, data.choices, { worldName, entry, autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx });
     }
 }
 
@@ -1574,7 +1789,67 @@ function getResolutionOptionsForLex() {
     ];
 }
 
-function buildExpansionSection(uid, worldName, data, onChange) {
+const _managementControlStates = new WeakMap();
+
+function setManagementControlDisabled(control, disabled) {
+    if (!control) return;
+    if (disabled) {
+        if (!_managementControlStates.has(control)) {
+            _managementControlStates.set(control, {
+                disabled: control.disabled === true,
+                readOnly: control.readOnly === true,
+            });
+        }
+        if ('readOnly' in control && (control.tagName === 'TEXTAREA' || control.tagName === 'INPUT')) {
+            control.readOnly = true;
+        } else {
+            control.disabled = true;
+        }
+        control.classList.add('lbe-management-disabled');
+        control.setAttribute('aria-disabled', 'true');
+        return;
+    }
+    const state = _managementControlStates.get(control);
+    if (state) {
+        control.disabled = state.disabled;
+        if ('readOnly' in control) control.readOnly = state.readOnly;
+        _managementControlStates.delete(control);
+    }
+    control.classList.remove('lbe-management-disabled');
+    control.removeAttribute('aria-disabled');
+}
+
+function applyManagementEntryState(entryEl, enabled, section = null) {
+    if (entryEl) {
+        entryEl.classList.toggle('lbe-management-entry', enabled);
+        if (enabled) entryEl.setAttribute('data-lbe-management', 'true');
+        else entryEl.removeAttribute('data-lbe-management');
+        entryEl.querySelectorAll([
+            'textarea[name="content"]',
+            'input[name="content"]',
+            'textarea[name="key"]',
+            'textarea[name="keys"]',
+            'input[name="key"]',
+            'input[name="keys"]',
+            'textarea[name="keysecondary"]',
+            'input[name="keysecondary"]',
+        ].join(',')).forEach(control => setManagementControlDisabled(control, enabled));
+    }
+    const root = section || entryEl;
+    if (root) {
+        root.classList.toggle('lbe-management-section', enabled);
+        root.querySelectorAll([
+            '.lbe-template-select',
+            '.lbe-template-add',
+            '.lbe-template-del',
+            '.lbe-resolution-select',
+            '.lbe-img-prompt',
+            '.lbe-negative-prompt',
+        ].join(',')).forEach(control => setManagementControlDisabled(control, enabled));
+    }
+}
+
+function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
     const section = document.createElement('div');
     section.className = UI_SECTION_CLASS;
     section.setAttribute(ATTR_UID, String(uid));
@@ -2185,20 +2460,212 @@ function buildExpansionSection(uid, worldName, data, onChange) {
     choicesContainer.style.cssText = 'margin:0;padding:0;display:flex;flex-direction:column;gap:2px;';
     section.appendChild(choicesContainer);
 
-    const renderChoices = () => {
+    const ensureManagerRules = () => {
+        if (!data.choiceManager || typeof data.choiceManager !== 'object') {
+            data.choiceManager = normalizeChoiceManager(data.choiceManager);
+        }
+        if (!Array.isArray(data.choiceManager.rules)) data.choiceManager.rules = [];
+        if (typeof data.choiceManager.randomLabel !== 'string') data.choiceManager.randomLabel = 'ランダム選択';
+        while (data.choiceManager.rules.length < data.choices.length) {
+            const index = data.choiceManager.rules.length;
+            data.choiceManager.rules.push({ choiceIndex: index, mode: 'manual', conditions: [] });
+        }
+        if (data.choices.length > 0 && data.choiceManager.rules.length > data.choices.length) {
+            data.choiceManager.rules.length = data.choices.length;
+        }
+        data.choiceManager.rules.forEach((rule, index) => {
+            rule.choiceIndex = index;
+            if (!CHOICE_MANAGER_MODES.includes(rule.mode)) rule.mode = 'manual';
+            if (!Array.isArray(rule.conditions)) rule.conditions = [];
+        });
+        return data.choiceManager;
+    };
+
+    const updateManagementControls = () => {
+        const manager = ensureManagerRules();
+        updateReadOnlyState();
+        applyManagementEntryState(entryEl, manager.enabled === true, section);
+    };
+
+    function renderChoices() {
         choicesContainer.innerHTML = '';
+        const manager = ensureManagerRules();
+
+        const managerBar = document.createElement('div');
+        managerBar.className = 'lbe-management-bar';
+        const defaultLabel = document.createElement('label');
+        defaultLabel.className = 'lbe-management-label';
+        defaultLabel.textContent = '既定の動作';
+        const defaultSelect = document.createElement('select');
+        defaultSelect.className = 'lbe-management-default text_pole';
+        defaultSelect.title = '条件に一致しない場合の選択方法';
+        for (const [value, label] of [['manual', '手動選択'], ['random', 'ランダム選択']]) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            defaultSelect.appendChild(option);
+        }
+        defaultSelect.value = manager.defaultMode;
+        defaultSelect.addEventListener('change', () => {
+            manager.defaultMode = defaultSelect.value === 'random' ? 'random' : 'manual';
+            onChange(data);
+        });
+        managerBar.appendChild(defaultLabel);
+        managerBar.appendChild(defaultSelect);
+        const randomLabelInput = document.createElement('input');
+        randomLabelInput.type = 'text';
+        randomLabelInput.className = 'lbe-management-random-label text_pole';
+        randomLabelInput.title = 'ランダム選択ボタンに表示する文言';
+        randomLabelInput.placeholder = 'ランダム選択';
+        randomLabelInput.value = manager.randomLabel;
+        randomLabelInput.addEventListener('input', () => {
+            manager.randomLabel = randomLabelInput.value;
+            onChange(data);
+        });
+        managerBar.appendChild(randomLabelInput);
+        const hint = document.createElement('span');
+        hint.className = 'lbe-management-hint';
+        hint.textContent = '条件が一致した選択肢を優先します';
+        managerBar.appendChild(hint);
+        managerBar.style.display = manager.enabled ? 'flex' : 'none';
+        choicesContainer.appendChild(managerBar);
 
         data.choices.forEach((choice, idx) => {
             const row = document.createElement('div');
             row.className = 'lbe-choice-row';
-            row.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
+            row.style.cssText = manager.enabled
+                ? 'display:flex;align-items:flex-start;gap:4px;margin:0;padding:0;flex-wrap:wrap;height:auto;'
+                : 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
+            const rule = manager.rules[idx];
+
+            if (manager.enabled) {
+                const editor = document.createElement('div');
+                editor.className = 'lbe-choice-rule-editor';
+                const modeSelect = document.createElement('select');
+                modeSelect.className = 'lbe-choice-mode text_pole';
+                modeSelect.title = 'この選択肢への分岐方法';
+                for (const [value, label] of [
+                    ['manual', '手動'],
+                    ['random', 'ランダム'],
+                    ['condition', '条件で表示'],
+                    ['auto', '条件で自動進行'],
+                ]) {
+                    const option = document.createElement('option');
+                    option.value = value;
+                    option.textContent = label;
+                    modeSelect.appendChild(option);
+                }
+                modeSelect.value = rule.mode;
+                modeSelect.addEventListener('change', () => {
+                    rule.mode = modeSelect.value;
+                    if ((rule.mode === 'condition' || rule.mode === 'auto') && rule.conditions.length === 0) {
+                        rule.conditions.push({ variable: '', operator: '==', value: '', join: 'AND' });
+                    }
+                    onChange(data);
+                    renderChoices();
+                });
+                editor.appendChild(modeSelect);
+
+                if (rule.mode !== 'manual') {
+                    const conditionsContainer = document.createElement('div');
+                    conditionsContainer.className = 'lbe-condition-list';
+                    rule.conditions.forEach((condition, conditionIdx) => {
+                        const conditionRow = document.createElement('div');
+                        conditionRow.className = 'lbe-condition-row';
+
+                        const joinSelect = document.createElement('select');
+                        joinSelect.className = 'lbe-condition-join text_pole';
+                        joinSelect.title = '前の条件との結合';
+                        for (const value of ['AND', 'OR']) {
+                            const option = document.createElement('option');
+                            option.value = value;
+                            option.textContent = value;
+                            joinSelect.appendChild(option);
+                        }
+                        joinSelect.value = condition.join === 'OR' ? 'OR' : 'AND';
+                        joinSelect.style.display = conditionIdx === 0 ? 'none' : '';
+                        joinSelect.addEventListener('change', () => {
+                            condition.join = joinSelect.value === 'OR' ? 'OR' : 'AND';
+                            onChange(data);
+                        });
+                        conditionRow.appendChild(joinSelect);
+
+                        const variableInput = document.createElement('input');
+                        variableInput.type = 'text';
+                        variableInput.className = 'lbe-condition-variable text_pole';
+                        variableInput.placeholder = '変数名 (例: HP_now)';
+                        variableInput.value = condition.variable || '';
+                        variableInput.addEventListener('input', () => {
+                            condition.variable = variableInput.value;
+                            onChange(data);
+                        });
+                        conditionRow.appendChild(variableInput);
+
+                        const operatorSelect = document.createElement('select');
+                        operatorSelect.className = 'lbe-condition-operator text_pole';
+                        operatorSelect.title = '比較演算子';
+                        for (const value of CHOICE_CONDITION_OPERATORS) {
+                            const option = document.createElement('option');
+                            option.value = value;
+                            option.textContent = value;
+                            operatorSelect.appendChild(option);
+                        }
+                        operatorSelect.value = condition.operator;
+                        operatorSelect.addEventListener('change', () => {
+                            condition.operator = operatorSelect.value;
+                            onChange(data);
+                        });
+                        conditionRow.appendChild(operatorSelect);
+
+                        const valueInput = document.createElement('input');
+                        valueInput.type = 'text';
+                        valueInput.className = 'lbe-condition-value text_pole';
+                        valueInput.placeholder = '値 / 変数名';
+                        valueInput.value = condition.value || '';
+                        valueInput.addEventListener('input', () => {
+                            condition.value = valueInput.value;
+                            onChange(data);
+                        });
+                        conditionRow.appendChild(valueInput);
+
+                        const conditionDelBtn = document.createElement('button');
+                        conditionDelBtn.type = 'button';
+                        conditionDelBtn.className = 'lbe-condition-del menu_button';
+                        conditionDelBtn.textContent = '✕';
+                        conditionDelBtn.title = 'この条件を削除';
+                        conditionDelBtn.addEventListener('click', () => {
+                            rule.conditions.splice(conditionIdx, 1);
+                            onChange(data);
+                            renderChoices();
+                        });
+                        conditionRow.appendChild(conditionDelBtn);
+                        conditionsContainer.appendChild(conditionRow);
+                    });
+
+                    const addConditionBtn = document.createElement('button');
+                    addConditionBtn.type = 'button';
+                    addConditionBtn.className = 'lbe-condition-add menu_button';
+                    addConditionBtn.textContent = '＋条件';
+                    addConditionBtn.title = 'AND/OR条件を追加';
+                    addConditionBtn.addEventListener('click', () => {
+                        rule.conditions.push({ variable: '', operator: '==', value: '', join: 'AND' });
+                        onChange(data);
+                        renderChoices();
+                    });
+                    editor.appendChild(conditionsContainer);
+                    editor.appendChild(addConditionBtn);
+                }
+                row.appendChild(editor);
+            }
 
             const textInput = document.createElement('input');
             textInput.type = 'text';
             textInput.className = 'lbe-choice-input text_pole';
             textInput.placeholder = _t('lbe.choice.text_ph', '例: 001ドアを開ける / ドアを開ける');
             textInput.value = normalizeChoiceItem(choice);
-            textInput.style.cssText = 'flex:1;min-width:0;margin:0;padding:2px 6px;height:auto;line-height:1.25;';
+            textInput.style.cssText = manager.enabled
+                ? 'flex:1 1 220px;min-width:0;margin:0;padding:2px 6px;height:auto;line-height:1.25;'
+                : 'flex:1;min-width:0;margin:0;padding:2px 6px;height:auto;line-height:1.25;';
             textInput.addEventListener('input', () => {
                 data.choices[idx] = textInput.value;
                 onChange(data);
@@ -2212,28 +2679,48 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             delBtn.title = _t('lbe.choice.del_title', 'この選択肢を削除');
             delBtn.style.cssText = 'width:auto;margin:0;padding:2px 6px;height:auto;line-height:1.2;font-size:12px;flex-shrink:0;';
             delBtn.addEventListener('click', () => {
-                data.choices.splice(idx, 1);  // ★ 修正: data.choices を操作
-                renderChoices();              // ★ 修正: renderChoices() を呼び出し
+                data.choices.splice(idx, 1);
+                manager.rules.splice(idx, 1);
+                manager.rules.forEach((item, index) => { item.choiceIndex = index; });
                 onChange(data);
+                renderChoices();
             });
             row.appendChild(delBtn);
             choicesContainer.appendChild(row);
         });
 
+        const actions = document.createElement('div');
+        actions.className = 'lbe-choice-actions';
         const addBtn = document.createElement('button');
         addBtn.type = 'button';
         addBtn.className = 'lbe-choice-add menu_button';
         addBtn.textContent = _t('lbe.choice.add', '＋ 選択肢を追加');
-        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5;  align-self: flex-start;font-size: calc(var(--exp-scale, 1) * 13px);';
+        addBtn.style.cssText = 'margin:0;padding:2px 6px;height:auto;line-height:1.5;font-size:calc(var(--exp-scale, 1) * 13px);';
         addBtn.addEventListener('click', () => {
             if (!Array.isArray(data.choices)) data.choices = [];
+            if (data.choices.length === 0) manager.rules = [];
             data.choices.push('');
-            renderChoices();
+            manager.rules.push({ choiceIndex: data.choices.length - 1, mode: 'manual', conditions: [] });
             onChange(data);
+            renderChoices();
         });
-        choicesContainer.appendChild(addBtn);
-    };
- 
+
+        const managementBtn = document.createElement('button');
+        managementBtn.type = 'button';
+        managementBtn.className = 'lbe-management-toggle menu_button';
+        managementBtn.textContent = manager.enabled ? '管理エントリ解除' : '管理エントリ化';
+        managementBtn.title = manager.enabled ? '通常エントリに戻す' : '選択肢を管理エントリとして処理する';
+        managementBtn.addEventListener('click', () => {
+            manager.enabled = !manager.enabled;
+            onChange(data);
+            renderChoices();
+        });
+        actions.appendChild(addBtn);
+        actions.appendChild(managementBtn);
+        choicesContainer.appendChild(actions);
+        updateManagementControls();
+    }
+
     renderChoices();
     // choices の後ろに変数を配置
     section.appendChild(varsContainer);
@@ -2558,7 +3045,7 @@ async function injectExpansionSections() {
             setDataFor(worldName, uid, entry, newData);
         };
 
-        const section = buildExpansionSection(uid, worldName, data, onChange);
+        const section = buildExpansionSection(uid, worldName, data, onChange, entryEl);
 
         const { parent, ref } = findInsertionPoint(entryEl);
         if (ref) {
@@ -3312,6 +3799,10 @@ window.LorebookExpansion = {
     extractChoiceNumber,
     findEntryByChoice,
     findEntryForUserText,
+    normalizeChoiceManager,
+    evaluateChoiceConditions,
+    resolveChoiceManager,
+    isManagementEntry,
     getEntryKeys,
 
     appendChoicesToLastAiMessage,

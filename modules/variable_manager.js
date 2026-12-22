@@ -2603,9 +2603,66 @@ import('./sound_effects.js').catch(err => {
         return !!(maxVar && nowVar && maxType === 'number' && nowType === 'number');
     }
     
+    async function getVariablesForConditions(worldName, entry) {
+        const definitions = new Map();
+        const collect = data => {
+            if (!data || !Array.isArray(data.variables)) return;
+            for (const variable of data.variables) {
+                if (!variable || typeof variable.name !== 'string' || !variable.name) continue;
+                definitions.set(variable.name, {
+                    ...variable,
+                    value: typeof variable.value === 'string' ? variable.value : String(variable.value ?? ''),
+                });
+            }
+        };
+
+        try {
+            const entries = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
+            if (entries) {
+                for (const item of Object.values(entries)) {
+                    if (!item || item.uid === null || item.uid === undefined) continue;
+                    try {
+                        collect(window.LorebookExpansion.getDataFor(worldName, item.uid, item));
+                    } catch (error) {}
+                }
+            }
+        } catch (error) {}
+
+        try {
+            const current = await getCurrentVariables();
+            if (current?.ok) collect(current);
+        } catch (error) {}
+
+        for (const [name, state] of Object.entries(_variableStateCache)) {
+            if (definitions.has(name)) continue;
+            definitions.set(name, {
+                name,
+                value: typeof state.value === 'string' ? state.value : String(state.value ?? ''),
+                type: state.type || 'string',
+            });
+        }
+
+        const values = {};
+        for (const [name, variable] of definitions.entries()) {
+            let value = variable.value;
+            if (variable.type === 'number' && isFormulaValue(value)) {
+                const targetName = name.endsWith(CHANGE_SUFFIX)
+                    ? name.slice(0, -CHANGE_SUFFIX.length)
+                    : name;
+                const cached = _variableStateCache[name]?.value ??
+                    _variableStateCache[targetName]?.value ?? definitions.get(targetName)?.value;
+                const calculated = calculateFormula(cached ?? value, value);
+                if (calculated !== null) value = calculated;
+            }
+            values[name] = value;
+        }
+        return { ok: true, worldName, entry, values, variables: Array.from(definitions.values()) };
+    }
+
     window.VariableManager = {
         refresh: render,
         getCurrentVariables,
+        getVariablesForConditions,
         getCommonRuleVariables,
         refreshCommonRuleFlags,
         getCommonRuleFlags: () => ({ ..._commonRuleFlags }),
