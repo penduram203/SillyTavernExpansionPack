@@ -161,6 +161,7 @@
     max-width: 100%;
     box-sizing: border-box;
     flex-wrap: nowrap;
+    height: 3vh;
 }
 
 /* ★ ST本体の .drawer-content select { width: 100% } に勝つため
