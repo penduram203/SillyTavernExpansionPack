@@ -1503,17 +1503,17 @@ function setChoiceBlockSource(block, source) {
 
 function renderChoicesBlock(msgIdx, choices, source = {}) {
     const mesEl = document.querySelector(`.mes[mesid="${msgIdx}"]`);
-    if (!mesEl) return;
+    if (!mesEl) return null;
 
     const mesTextEl = mesEl.querySelector('.mes_text');
-    if (!mesTextEl) return;
+    if (!mesTextEl) return null;
 
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
     const newSig = JSON.stringify(choices);
     const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
     if (existing && existing.dataset.choiceSig === newSig) {
         setChoiceBlockSource(existing, source);
-        return;
+        return existing;
     }
 
     mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
@@ -1535,6 +1535,29 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
 
     mesTextEl.appendChild(block);
     debugLog(`選択肢ブロックをメッセージ ${msgIdx} に追加`, choices);
+    return block;
+}
+
+function updateChoicesBlock(block, choices, source = {}) {
+    if (!block) return false;
+    const list = block.querySelector('.lbe-choices-list');
+    if (!list) return false;
+    const normalized = Array.isArray(choices)
+        ? choices.map(normalizeChoiceItem).filter(Boolean)
+        : [];
+    block.querySelectorAll('.rb-dummy').forEach(element => element.remove());
+    list.innerHTML = '';
+    for (const choice of normalized) {
+        const item = document.createElement('div');
+        item.className = 'lbe-choice-item';
+        item.textContent = choice;
+        list.appendChild(item);
+    }
+    block.dataset.choiceSig = JSON.stringify(normalized);
+    setChoiceBlockSource(block, source);
+    block.removeAttribute('data-choice-management-processed');
+    block.removeAttribute('data-choice-management-auto');
+    return true;
 }
 
 function removeAllChoicesBlocks() {
@@ -2548,7 +2571,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
                     ['manual', '手動'],
                     ['random', 'ランダム'],
                     ['condition', '条件で表示'],
-                    ['auto', '条件で自動進行'],
+                    ['auto', '条件で選択'],
                 ]) {
                     const option = document.createElement('option');
                     option.value = value;
@@ -3807,6 +3830,8 @@ window.LorebookExpansion = {
 
     appendChoicesToLastAiMessage,
     appendChoicesToAllAiMessages,
+    renderChoicesBlock,
+    updateChoicesBlock,
     refreshAllChoicesBlocks,
 
     loadWorldInfoEntriesByName,

@@ -1385,6 +1385,18 @@ async function processChoice(force = false) {
             console.log(`[GIC-Lore] エントリ採用: uid=${entry.uid}, comment="${entry.comment || ''}"`);
         }
 
+        const entryData = window.LorebookExpansion?.getDataFor?.(worldName, entry.uid, entry);
+        const entryExtensionData = window.LorebookExpansion?.getData?.(entry);
+        const entryRawManager = entry.extensions?.lorebook_expansion?.choiceManager;
+        if (window.LorebookExpansion?.isManagementEntry?.(entryData) ||
+            entryData?.choiceManager?.enabled === true ||
+            window.LorebookExpansion?.isManagementEntry?.(entryExtensionData) ||
+            entryExtensionData?.choiceManager?.enabled === true ||
+            entryRawManager?.enabled === true) {
+            if (settings.verbose) console.log('[GIC-Lore] 管理エントリのため画像生成をスキップ');
+            return;
+        }
+
         const pickedTemplate = pickTemplateForGeneration(worldName, entry);
 
         let prompt = null;

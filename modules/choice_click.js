@@ -168,8 +168,95 @@
     })();
     
     const MANAGEMENT_PROCESSED_ATTR = 'data-choice-management-processed';
-    const MANAGEMENT_AUTO_ATTR = 'data-choice-management-auto';
     const MANAGEMENT_PROCESSING_ATTR = 'data-choice-management-processing';
+    const _managementEntryIndexes = new Map();
+    const _managementEntrySources = new Map();
+    let _managementNavigationInFlight = false;
+
+    function _normalizeManagementValue(value) {
+        return String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+    }
+
+    function _setManagementEntryIndex(entries, worldName, force = false) {
+        if (!worldName) return;
+        if (!force && _managementEntrySources.get(worldName) === entries && _managementEntryIndexes.has(worldName)) return;
+        const lbe = window.LorebookExpansion;
+        const values = new Set();
+        for (const [uid, entry] of Object.entries(entries || {})) {
+            if (!entry) continue;
+            let data = null;
+            let fallback = null;
+            try { data = lbe?.getDataFor?.(worldName, entry.uid ?? uid, entry); } catch (error) {}
+            try { fallback = lbe?.getData?.(entry); } catch (error) {}
+            const managed = lbe?.isManagementEntry?.(data) || data?.choiceManager?.enabled === true ||
+                lbe?.isManagementEntry?.(fallback) || fallback?.choiceManager?.enabled === true;
+            if (!managed) continue;
+            const keys = lbe?.getEntryKeys?.(entry) ||
+                (Array.isArray(entry.keys) ? entry.keys : Array.isArray(entry.key) ? entry.key : []);
+            const addName = name => {
+                const normalized = _normalizeManagementValue(name);
+                if (!normalized) return;
+                values.add(normalized);
+                values.add(normalized.replace(/\s*[（(].*?[）)]\s*$/, '').trim());
+            };
+            addName(entry.comment);
+            addName(entry.uid ?? uid);
+            for (const key of keys) addName(key);
+        }
+        _managementEntryIndexes.set(worldName, values);
+        _managementEntrySources.set(worldName, entries);
+    }
+
+    async function _refreshManagementEntryIndex(force = false) {
+        try {
+            const lbe = window.LorebookExpansion;
+            const worldName = lbe?.getChoicesWorldName?.() || lbe?.getCurrentWorldName?.();
+            if (!worldName) return;
+            const entries = await lbe?.loadWorldInfoEntriesByName?.(worldName);
+            if (entries) _setManagementEntryIndex(entries, worldName, force);
+        } catch (error) {}
+    }
+
+    function _isManagementEntryValue(value) {
+        const lbe = window.LorebookExpansion;
+        const worldName = lbe?.getChoicesWorldName?.() || lbe?.getCurrentWorldName?.();
+        let values = _managementEntryIndexes.get(worldName);
+        if (!values) {
+            const cachedEntries = window.world_info?.[worldName]?.entries ||
+                window.SillyTavern?.getContext?.()?.world_info?.[worldName]?.entries;
+            if (cachedEntries) {
+                _setManagementEntryIndex(cachedEntries, worldName);
+                values = _managementEntryIndexes.get(worldName);
+            }
+        }
+        if (!values) return false;
+        const normalized = _normalizeManagementValue(value);
+        if (values.has(normalized)) return true;
+        const withoutNumber = normalized.replace(/^\d{1,4}\s*/, '').trim();
+        return withoutNumber !== normalized && values.has(withoutNumber);
+    }
+
+    function _managementSendGuard(event) {
+        const textarea = document.getElementById('send_textarea');
+        if (!textarea || !_isManagementEntryValue(textarea.value)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        _tryManagementNavigation(textarea.value, null);
+    }
+
+    function _installManagementSendGuard() {
+        if (window.__lbeManagementSendGuardInstalled) return;
+        window.__lbeManagementSendGuardInstalled = true;
+        document.addEventListener('click', event => {
+            if (event.target?.closest?.('#send_but')) _managementSendGuard(event);
+        }, true);
+        document.addEventListener('keydown', event => {
+            if (event.target?.id === 'send_textarea' && event.key === 'Enter' &&
+                !event.shiftKey && !event.isComposing) {
+                _managementSendGuard(event);
+            }
+        }, true);
+    }
 
     async function _managementGetBlockContext(blockEl) {
         const lbe = window.LorebookExpansion;
@@ -179,6 +266,7 @@
         if (!worldName) return null;
         const entries = await lbe.loadWorldInfoEntriesByName?.(worldName);
         if (!entries) return null;
+        _setManagementEntryIndex(entries, worldName);
         const list = Object.values(entries);
         const uid = blockEl.dataset.lbeUid;
         let entry = null;
@@ -226,6 +314,116 @@
         return values;
     }
 
+    function _managementEntryCandidates(value, sourceElement) {
+        const itemText = _normalizeManagementValue(sourceElement?.textContent || '');
+        const withoutNumber = itemText.replace(/^\d{1,4}\s*/, '').trim();
+        return [...new Set([_normalizeManagementValue(value), itemText, withoutNumber].filter(Boolean))];
+    }
+
+    function _findManagementTarget(entries, worldName, value, sourceElement) {
+        const lbe = window.LorebookExpansion;
+        const list = Object.values(entries);
+        const targets = [];
+        for (const candidate of _managementEntryCandidates(value, sourceElement)) {
+            const entry = lbe.findEntryForUserText?.(list, candidate) || null;
+            if (entry && !targets.includes(entry)) targets.push(entry);
+        }
+        const choiceNumber = lbe.extractChoiceNumber?.(value) || extractNumFromItem(sourceElement);
+        if (choiceNumber) {
+            const entry = lbe.findEntryByChoice?.(list, choiceNumber) || null;
+            if (entry && !targets.includes(entry)) targets.push(entry);
+        }
+        for (const entry of targets) {
+            const uid = entry.uid ?? Object.keys(entries).find(key => entries[key] === entry);
+            let data = null;
+            let fallback = null;
+            try { data = lbe.getDataFor?.(worldName, uid, entry); } catch (error) {}
+            try { fallback = lbe.getData?.(entry); } catch (error) {}
+            if (lbe.isManagementEntry?.(data) || data?.choiceManager?.enabled === true) {
+                return { entry, data, uid };
+            }
+            if (lbe.isManagementEntry?.(fallback) || fallback?.choiceManager?.enabled === true) {
+                return { entry, data: fallback, uid };
+            }
+        }
+        return null;
+    }
+
+    async function _managementNavigateToEntry(value, sourceElement) {
+        const lbe = window.LorebookExpansion;
+        if (!lbe || !value) return false;
+        const sourceBlock = sourceElement?.closest?.('.lbe-choices-block') || null;
+        const worldName = sourceBlock?.dataset.lbeWorldName ||
+            lbe.getChoicesWorldName?.() || lbe.getCurrentWorldName?.();
+        if (!worldName) return false;
+        const entries = await lbe.loadWorldInfoEntriesByName?.(worldName);
+        if (!entries) return _isManagementEntryValue(value);
+        _setManagementEntryIndex(entries, worldName);
+        const target = _findManagementTarget(entries, worldName, value, sourceElement);
+        if (!target) return _isManagementEntryValue(value);
+        const targetEntry = target.entry.uid === null || target.entry.uid === undefined
+            ? { ...target.entry, uid: target.uid }
+            : target.entry;
+
+        const blocks = Array.from(document.querySelectorAll('.lbe-choices-block'));
+        const currentBlock = blocks.reverse().find(block => block.dataset.lbeAutoManage === 'true');
+        let block = sourceBlock && sourceBlock.dataset.lbeAutoManage !== 'false'
+            ? sourceBlock
+            : currentBlock || sourceBlock;
+        let rendered = false;
+        if (!block && lbe.renderChoicesBlock) {
+            const ctx = _getCtx();
+            let messageIndex = -1;
+            for (let i = (ctx?.chat?.length || 0) - 1; i >= 0; i--) {
+                const message = ctx.chat[i];
+                if (!message.is_system && !message.is_user) {
+                    messageIndex = i;
+                    break;
+                }
+            }
+            if (messageIndex >= 0) {
+                block = lbe.renderChoicesBlock(messageIndex, target.data.choices, {
+                    worldName,
+                    entry: targetEntry,
+                    autoManage: true,
+                });
+                rendered = !!block;
+            }
+        }
+        if (!block) return true;
+        if (!rendered) {
+            if (!lbe.updateChoicesBlock) return true;
+            const updated = lbe.updateChoicesBlock(block, target.data.choices, {
+                worldName,
+                entry: targetEntry,
+                autoManage: true,
+            });
+            if (!updated) return true;
+        }
+        _lastClickTime = Date.now();
+        unlockChoices();
+        await _managementProcessBlock(block, {
+            worldName,
+            entry: targetEntry,
+            data: target.data,
+            entries: Object.values(entries),
+        });
+        return true;
+    }
+
+    async function _tryManagementNavigation(value, sourceElement) {
+        if (_managementNavigationInFlight) return true;
+        _managementNavigationInFlight = true;
+        try {
+            return await _managementNavigateToEntry(value, sourceElement);
+        } catch (error) {
+            console.warn(LOG, '管理エントリ遷移エラー:', error);
+            return _isManagementEntryValue(value);
+        } finally {
+            _managementNavigationInFlight = false;
+        }
+    }
+
     function _managementClearBlock(blockEl) {
         blockEl.querySelectorAll('.rb-dummy').forEach(element => element.remove());
         blockEl.querySelectorAll('.lbe-choices-list > .lbe-choice-item').forEach(item => {
@@ -234,15 +432,17 @@
         });
     }
 
-    function _managementRandomClick(element, event) {
+    async function _managementRandomClick(element, event) {
         event.preventDefault();
         event.stopPropagation();
         let values = [];
         try { values = JSON.parse(element.getAttribute('data-rb-vals') || '[]'); } catch (error) { return; }
         if (!Array.isArray(values) || values.length === 0) return;
         const pick = values[Math.floor(Math.random() * values.length)];
+        if (!pick) return;
+        if (await _tryManagementNavigation(pick, element)) return;
         const textarea = document.getElementById('send_textarea');
-        if (!pick || !textarea) return;
+        if (!textarea) return;
         const now = Date.now();
         if (now - _lastClickTime < CLICK_DEBOUNCE_MS) return;
         if (isGenerating()) {
@@ -255,18 +455,17 @@
         sendMessage(textarea);
     }
 
-    async function _managementProcessBlock(blockEl) {
+    async function _managementProcessBlock(blockEl, preloadedContext = null) {
         if (!blockEl || blockEl.getAttribute(MANAGEMENT_PROCESSING_ATTR) === '1') return;
         blockEl.setAttribute(MANAGEMENT_PROCESSING_ATTR, '1');
         try {
-            const context = await _managementGetBlockContext(blockEl);
+            const context = preloadedContext || await _managementGetBlockContext(blockEl);
             if (!context?.data) return;
             const manager = context.data.choiceManager;
             const isCurrentMessage = blockEl.dataset.lbeAutoManage !== 'false';
             if (!manager?.enabled || !isCurrentMessage) {
                 _managementClearBlock(blockEl);
                 blockEl.removeAttribute(MANAGEMENT_PROCESSED_ATTR);
-                blockEl.removeAttribute(MANAGEMENT_AUTO_ATTR);
                 return;
             }
             const items = Array.from(blockEl.querySelectorAll('.lbe-choices-list > .lbe-choice-item'));
@@ -278,20 +477,6 @@
             if (blockEl.getAttribute(MANAGEMENT_PROCESSED_ATTR) === signature) return;
             blockEl.setAttribute(MANAGEMENT_PROCESSED_ATTR, signature);
             _managementClearBlock(blockEl);
-
-            if (resolution.mode === 'auto' && Number.isInteger(resolution.autoIndex)) {
-                const target = items[resolution.autoIndex];
-                if (!target) return;
-                if (blockEl.getAttribute(MANAGEMENT_AUTO_ATTR) !== '1') {
-                    blockEl.setAttribute(MANAGEMENT_AUTO_ATTR, '1');
-                    handleChoiceClick(target, {
-                        preventDefault() {},
-                        stopPropagation() {},
-                        shiftKey: false,
-                    });
-                }
-                return;
-            }
 
             if (resolution.mode === 'random') {
                 const values = resolution.randomIndexes
@@ -321,7 +506,9 @@
                 return;
             }
 
-            const visible = new Set(resolution.visibleIndexes || []);
+            const visible = new Set(resolution.mode === 'auto' && Number.isInteger(resolution.autoIndex)
+                ? [resolution.autoIndex]
+                : resolution.visibleIndexes || []);
             items.forEach((item, index) => {
                 const show = visible.has(index);
                 item.style.display = show ? '' : 'none';
@@ -359,7 +546,7 @@
                     if (node.classList?.contains('lbe-choices-block')) {
                         _managementProcessBlock(node);
                     } else if (node.querySelectorAll) {
-                        node.querySelectorAll('.lbe-choices-block').forEach(_managementProcessBlock);
+                        node.querySelectorAll('.lbe-choices-block').forEach(block => _managementProcessBlock(block));
                     }
                 }
             }
@@ -370,7 +557,7 @@
     // ============================================================
     // 選択肢クリック処理
     // ============================================================
-    function handleChoiceClick(item, event) {
+    async function handleChoiceClick(item, event) {
         if (!item) return;
         const num = getSendValue(item);
         if (!num) {
@@ -379,6 +566,7 @@
         }
         event.preventDefault();
         event.stopPropagation();
+        if (await _tryManagementNavigation(num, item)) return;
     
         // ★ 修正: クリックされた選択肢だけでなく、全ての選択肢をグレーアウト
         document.querySelectorAll('.lbe-choice-item').forEach(el => {
@@ -916,9 +1104,11 @@
                 if (et[name] && typeof es.on === 'function') es.on(et[name], fn);
             };
             on('CHAT_CHANGED', () => {
+                _refreshManagementEntryIndex(true);
                 setTimeout(checkAndResetStateOnChatChanged, 200);
             });
             on('CHARACTER_SELECTED', () => {
+                _refreshManagementEntryIndex(true);
                 setTimeout(checkAndResetStateOnChatChanged, 300);
             });
         };
@@ -973,12 +1163,14 @@ function setupGenerationEndListeners() {
 
 function init() {
     installDelegatedHandlers();
+    _installManagementSendGuard();
+    _refreshManagementEntryIndex(true);
     bindChoiceItems();
     setupFirstMessageAsChoice();
     watchQColorInput();
     setupGenerationEndListeners();
     _managementSetupObserver();
-    document.querySelectorAll('.lbe-choices-block').forEach(_managementProcessBlock);
+    document.querySelectorAll('.lbe-choices-block').forEach(block => _managementProcessBlock(block));
     
     window.addEventListener('variable-manager-start-changed', () => {
         setTimeout(() => {
@@ -986,7 +1178,10 @@ function init() {
             _managementScheduleRefresh();
         }, 50);
     });
-    window.addEventListener('lbe-lex-data-updated', _managementScheduleRefresh);
+    window.addEventListener('lbe-lex-data-updated', () => {
+        _refreshManagementEntryIndex(true);
+        _managementScheduleRefresh();
+    });
     setupObserver();
     console.log(LOG, '初期化完了');
 }
@@ -1004,6 +1199,7 @@ function init() {
         bind: bindChoiceItems,
         extractNum: extractNumFromItem,
         getSendValue,
+        isManagementEntryValue: _isManagementEntryValue,
         updateColors: updateChoiceColorsFromQ,
         setupGameStart: setupFirstMessageAsChoice,
         getStartState,
