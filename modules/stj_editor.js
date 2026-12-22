@@ -6743,8 +6743,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 const layer = layers.get(d);
                 if (!layer || layer.length === 0) return;
                 const sorted = [...layer].sort((a, b) => {
-                    const delta = layerPositions.get(a).y - layerPositions.get(b).y;
-                    return delta || rank.get(a) - rank.get(b);
+                    return rank.get(a) - rank.get(b);
                 });
                 const clusters = [];
                 let cluster = [sorted[0]];
@@ -6766,8 +6765,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     });
                 }
                 const ordered = [...layer].sort((a, b) => {
-                    const delta = layerPositions.get(a).y - layerPositions.get(b).y;
-                    return delta || rank.get(a) - rank.get(b);
+                    return rank.get(a) - rank.get(b);
                 });
                 const beforeAverage = ordered.reduce((sum, node) => sum + layerPositions.get(node).y, 0) / ordered.length;
                 let previousY = -Infinity;
