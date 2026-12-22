@@ -6864,21 +6864,28 @@ setTimeout(forceCleanGhostDom, 2500);
                 const y1 = parentPos.y + STJ_TREE_CELL_H / 2;
                 const x2 = childPos.x;
                 const y2 = childPos.y + STJ_TREE_CELL_H / 2;
-                const lineEndX = x2 - sz / 2;
-                const midX = x1 + (lineEndX - x1) / 2;
+                const dx = x2 - x1;
+                const dy = y2 - y1;
+                const length = Math.hypot(dx, dy);
+                const ux = length > 0 ? dx / length : 1;
+                const uy = length > 0 ? dy / length : 0;
+                const lineEndX = x2 - ux * sz / 2;
+                const lineEndY = y2 - uy * sz / 2;
 
                 const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                path.setAttribute('d',
-                    `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${lineEndX} ${y2}`);
+                path.setAttribute('d', `M ${x1} ${y1} L ${lineEndX} ${lineEndY}`);
                 path.setAttribute('stroke', '#eee');
                 path.setAttribute('stroke-width', '4');
                 path.setAttribute('fill', 'none');
                 path.setAttribute('stroke-linejoin', 'round');
                 svg.appendChild(path);
 
+                const baseX = x2 - ux * sz;
+                const baseY = y2 - uy * sz;
+                const wing = sz / 1.5;
                 const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
                 arrow.setAttribute('points',
-                    `${x2},${y2} ${x2 - sz},${y2 - sz / 1.5} ${x2 - sz},${y2 + sz / 1.5}`);
+                    `${x2},${y2} ${baseX - uy * wing},${baseY + ux * wing} ${baseX + uy * wing},${baseY - ux * wing}`);
                 arrow.setAttribute('fill', '#ffffff');
                 svg.appendChild(arrow);
             }
