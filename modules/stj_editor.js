@@ -6853,7 +6853,6 @@ setTimeout(forceCleanGhostDom, 2500);
         svg.style.height = svgH + 'px';
 
         const sz = 14;
-        const horizontalTolerance = STJ_TREE_CELL_H / 4;
         const edges = [];
         const adjacency = new Map();
         for (const [parentKw, childKws] of children) {
@@ -6887,34 +6886,38 @@ setTimeout(forceCleanGhostDom, 2500);
             componentCount++;
         }
 
-        const directEdges = [];
-        const routedEdges = [];
+        const outgoingByParent = new Map();
+        const incomingByChild = new Map();
         for (const edge of edges) {
-            const parentY = edge.parentPos.y + STJ_TREE_CELL_H / 2;
-            const childY = edge.childPos.y + STJ_TREE_CELL_H / 2;
-            if (Math.abs(parentY - childY) < horizontalTolerance) directEdges.push(edge);
-            else routedEdges.push(edge);
+            if (!outgoingByParent.has(edge.parentKw)) outgoingByParent.set(edge.parentKw, new Set());
+            if (!incomingByChild.has(edge.childKw)) incomingByChild.set(edge.childKw, new Set());
+            outgoingByParent.get(edge.parentKw).add(edge.childKw);
+            incomingByChild.get(edge.childKw).add(edge.parentKw);
         }
 
-        const targetsByParentLayer = new Map();
-        for (const edge of routedEdges) {
-            const key = JSON.stringify([edge.parentKw, edge.childPos.x]);
-            if (!targetsByParentLayer.has(key)) targetsByParentLayer.set(key, new Set());
-            targetsByParentLayer.get(key).add(edge.childKw);
+        const parentsWithMergeChildren = new Set();
+        for (const [parent, kids] of outgoingByParent) {
+            for (const child of kids) {
+                if (incomingByChild.get(child).size > 1) {
+                    parentsWithMergeChildren.add(parent);
+                    break;
+                }
+            }
         }
 
-        const groups = new Map();
-        for (const edge of routedEdges) {
-            const targetKey = JSON.stringify([edge.parentKw, edge.childPos.x]);
-            const signature = JSON.stringify([...targetsByParentLayer.get(targetKey)].sort());
-            const key = JSON.stringify([
-                componentByNode.get(edge.parentKw),
-                edge.parentPos.x,
-                edge.childPos.x,
-                signature,
-            ]);
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(edge);
+        const directEdges = [];
+        const mergeEdges = [];
+        const branchEdges = [];
+        for (const edge of edges) {
+            if (incomingByChild.get(edge.childKw).size > 1) {
+                mergeEdges.push(edge);
+            } else if (parentsWithMergeChildren.has(edge.parentKw)) {
+                directEdges.push(edge);
+            } else if (outgoingByParent.get(edge.parentKw).size > 1) {
+                branchEdges.push(edge);
+            } else {
+                directEdges.push(edge);
+            }
         }
 
         const getBusY = (group) => {
@@ -6929,15 +6932,32 @@ setTimeout(forceCleanGhostDom, 2500);
             return (minY + maxY) / 2;
         };
 
-        const busGroups = new Map();
-        for (const group of groups.values()) {
-            const first = group[0];
+        const initialGroups = new Map();
+        for (const edge of mergeEdges) {
             const key = JSON.stringify([
-                componentByNode.get(first.parentKw),
-                first.parentPos.x,
-                first.childPos.x,
-                Math.round(getBusY(group) * 1000) / 1000,
+                componentByNode.get(edge.parentKw),
+                edge.parentPos.x,
+                edge.childPos.x,
+                'merge',
             ]);
+            if (!initialGroups.has(key)) initialGroups.set(key, []);
+            initialGroups.get(key).push(edge);
+        }
+        for (const edge of branchEdges) {
+            const key = JSON.stringify([
+                componentByNode.get(edge.parentKw),
+                edge.parentKw,
+                edge.parentPos.x,
+                edge.childPos.x,
+                'branch',
+            ]);
+            if (!initialGroups.has(key)) initialGroups.set(key, []);
+            initialGroups.get(key).push(edge);
+        }
+
+        const busGroups = new Map();
+        for (const [groupKey, group] of initialGroups) {
+            const key = JSON.stringify([groupKey, Math.round(getBusY(group) * 1000) / 1000]);
             if (!busGroups.has(key)) busGroups.set(key, []);
             busGroups.get(key).push(...group);
         }
