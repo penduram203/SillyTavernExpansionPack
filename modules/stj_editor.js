@@ -6852,122 +6852,42 @@ setTimeout(forceCleanGhostDom, 2500);
         svg.style.width = svgW + 'px';
         svg.style.height = svgH + 'px';
 
-        const sz = 14;
-        const edges = [];
-        const adjacency = new Map();
         for (const [parentKw, childKws] of children) {
             const parentPos = positions.get(parentKw);
             if (!parentPos) continue;
-            for (const childKw of childKws || []) {
+            for (const childKw of childKws) {
                 const childPos = positions.get(childKw);
                 if (!childPos) continue;
-                edges.push({ parentKw, childKw, parentPos, childPos });
-                if (!adjacency.has(parentKw)) adjacency.set(parentKw, new Set());
-                if (!adjacency.has(childKw)) adjacency.set(childKw, new Set());
-                adjacency.get(parentKw).add(childKw);
-                adjacency.get(childKw).add(parentKw);
-            }
-        }
 
-        const componentByNode = new Map();
-        let componentCount = 0;
-        for (const node of adjacency.keys()) {
-            if (componentByNode.has(node)) continue;
-            const queue = [node];
-            componentByNode.set(node, componentCount);
-            while (queue.length > 0) {
-                const current = queue.shift();
-                for (const next of adjacency.get(current)) {
-                    if (componentByNode.has(next)) continue;
-                    componentByNode.set(next, componentCount);
-                    queue.push(next);
-                }
-            }
-            componentCount++;
-        }
+                const sz = 14;
+                const x1 = parentPos.x + STJ_TREE_CELL_W;
+                const y1 = parentPos.y + STJ_TREE_CELL_H / 2;
+                const x2 = childPos.x;
+                const y2 = childPos.y + STJ_TREE_CELL_H / 2;
+                const dx = x2 - x1;
+                const dy = y2 - y1;
+                const length = Math.hypot(dx, dy);
+                const ux = length > 0 ? dx / length : 1;
+                const uy = length > 0 ? dy / length : 0;
+                const lineEndX = x2 - ux * sz / 2;
+                const lineEndY = y2 - uy * sz / 2;
 
-        const groups = new Map();
-        for (const edge of edges) {
-            const key = `${componentByNode.get(edge.parentKw)}:${edge.parentPos.x}:${edge.childPos.x}`;
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(edge);
-        }
+                const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                path.setAttribute('d', `M ${x1} ${y1} L ${lineEndX} ${lineEndY}`);
+                path.setAttribute('stroke', '#eee');
+                path.setAttribute('stroke-width', '4');
+                path.setAttribute('fill', 'none');
+                path.setAttribute('stroke-linejoin', 'round');
+                svg.appendChild(path);
 
-        const addPath = (d) => {
-            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-            path.setAttribute('d', d);
-            path.setAttribute('stroke', '#eee');
-            path.setAttribute('stroke-width', '4');
-            path.setAttribute('fill', 'none');
-            path.setAttribute('stroke-linejoin', 'round');
-            svg.appendChild(path);
-        };
-        const getDirection = (fromX, fromY, toX, toY) => {
-            const dx = toX - fromX;
-            const dy = toY - fromY;
-            const length = Math.hypot(dx, dy);
-            return { ux: length > 0 ? dx / length : 1, uy: length > 0 ? dy / length : 0 };
-        };
-        const addArrow = (tipX, tipY, ux, uy) => {
-            const baseX = tipX - ux * sz;
-            const baseY = tipY - uy * sz;
-            const wing = sz / 1.5;
-            const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-            arrow.setAttribute('points',
-                `${tipX},${tipY} ${baseX - uy * wing},${baseY + ux * wing} ${baseX + uy * wing},${baseY - ux * wing}`);
-            arrow.setAttribute('fill', '#ffffff');
-            svg.appendChild(arrow);
-        };
-        const drawDirectEdge = (edge) => {
-            const x1 = edge.parentPos.x + STJ_TREE_CELL_W;
-            const y1 = edge.parentPos.y + STJ_TREE_CELL_H / 2;
-            const x2 = edge.childPos.x;
-            const y2 = edge.childPos.y + STJ_TREE_CELL_H / 2;
-            const { ux, uy } = getDirection(x1, y1, x2, y2);
-            const lineEndX = x2 - ux * sz / 2;
-            const lineEndY = y2 - uy * sz / 2;
-            addPath(`M ${x1} ${y1} L ${lineEndX} ${lineEndY}`);
-            addArrow(x2, y2, ux, uy);
-        };
-
-        for (const group of groups.values()) {
-            const first = group[0];
-            const x1 = first.parentPos.x + STJ_TREE_CELL_W;
-            const x2 = first.childPos.x;
-            if (Math.abs(x2 - x1) < 0.001) {
-                for (const edge of group) drawDirectEdge(edge);
-                continue;
-            }
-
-            const yValues = [];
-            for (const edge of group) {
-                yValues.push(edge.parentPos.y + STJ_TREE_CELL_H / 2, edge.childPos.y + STJ_TREE_CELL_H / 2);
-            }
-            const busY = (Math.min(...yValues) + Math.max(...yValues)) / 2;
-            const busStartX = x1 + (x2 - x1) * 0.25;
-            const busEndX = x1 + (x2 - x1) * 0.75;
-            const drawnParents = new Set();
-            const drawnChildren = new Set();
-
-            for (const edge of group) {
-                if (drawnParents.has(edge.parentKw)) continue;
-                drawnParents.add(edge.parentKw);
-                const parentX = edge.parentPos.x + STJ_TREE_CELL_W;
-                const parentY = edge.parentPos.y + STJ_TREE_CELL_H / 2;
-                addPath(`M ${parentX} ${parentY} L ${busStartX} ${busY}`);
-            }
-            addPath(`M ${busStartX} ${busY} L ${busEndX} ${busY}`);
-
-            for (const edge of group) {
-                if (drawnChildren.has(edge.childKw)) continue;
-                drawnChildren.add(edge.childKw);
-                const childX = edge.childPos.x;
-                const childY = edge.childPos.y + STJ_TREE_CELL_H / 2;
-                const { ux, uy } = getDirection(busEndX, busY, childX, childY);
-                const lineEndX = childX - ux * sz / 2;
-                const lineEndY = childY - uy * sz / 2;
-                addPath(`M ${busEndX} ${busY} L ${lineEndX} ${lineEndY}`);
-                addArrow(childX, childY, ux, uy);
+                const baseX = x2 - ux * sz;
+                const baseY = y2 - uy * sz;
+                const wing = sz / 1.5;
+                const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                arrow.setAttribute('points',
+                    `${x2},${y2} ${baseX - uy * wing},${baseY + ux * wing} ${baseX + uy * wing},${baseY - ux * wing}`);
+                arrow.setAttribute('fill', '#ffffff');
+                svg.appendChild(arrow);
             }
         }
 
