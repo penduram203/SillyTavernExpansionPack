@@ -1988,7 +1988,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispCoordXInput.type = 'text'; dispCoordXInput.className = 'lbe-variable-disp-coord-x text_pole';
             dispCoordXInput.placeholder = 'x';
             dispCoordXInput.title = isPairedNow ? 'X座標（_max側の設定が優先されます）' : 'X座標';
-            dispCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            dispCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:3vw;';
             dispCoordXInput.value = v.displayCoordX || '';
             dispCoordXInput.addEventListener('input', () => { v.displayCoordX = dispCoordXInput.value; onChange(data); });
             row.appendChild(dispCoordXInput);
@@ -1998,7 +1998,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             dispCoordYInput.type = 'text'; dispCoordYInput.className = 'lbe-variable-disp-coord-y text_pole';
             dispCoordYInput.placeholder = 'y';
             dispCoordYInput.title = isPairedNow ? 'Y座標（_max側の設定が優先されます）' : 'Y座標';
-            dispCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            dispCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:3vw;';
             dispCoordYInput.value = v.displayCoordY || '';
             dispCoordYInput.addEventListener('input', () => { v.displayCoordY = dispCoordYInput.value; onChange(data); });
             row.appendChild(dispCoordYInput);
@@ -2031,7 +2031,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             nameCoordXInput.type = 'text'; nameCoordXInput.className = 'lbe-variable-name-coord-x text_pole';
             nameCoordXInput.placeholder = 'nx';
             nameCoordXInput.title = isPairedNow ? '名前X座標（_max側の設定が優先されます）' : '名前表示X座標';
-            nameCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            nameCoordXInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:3vw;';
             nameCoordXInput.value = v.nameCoordX || '';
             nameCoordXInput.addEventListener('input', () => { v.nameCoordX = nameCoordXInput.value; onChange(data); });
             row.appendChild(nameCoordXInput);
@@ -2041,7 +2041,7 @@ function buildExpansionSection(uid, worldName, data, onChange) {
             nameCoordYInput.type = 'text'; nameCoordYInput.className = 'lbe-variable-name-coord-y text_pole';
             nameCoordYInput.placeholder = 'ny';
             nameCoordYInput.title = isPairedNow ? '名前Y座標（_max側の設定が優先されます）' : '名前表示Y座標';
-            nameCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:50px;';
+            nameCoordYInput.style.cssText = 'margin:0;padding:2px 4px;height:auto;width:3vw;';
             nameCoordYInput.value = v.nameCoordY || '';
             nameCoordYInput.addEventListener('input', () => { v.nameCoordY = nameCoordYInput.value; onChange(data); });
             row.appendChild(nameCoordYInput);
