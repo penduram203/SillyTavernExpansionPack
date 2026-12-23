@@ -1572,22 +1572,6 @@ async function loadWorldInfoEntries(worldName) {
                 svg.style.height = `${nextH}px`;
                 maxBottom = Math.max(maxBottom, nextH);
             }
-            svg.querySelectorAll('rect').forEach((rectEl) => {
-                for (const attr of ['x', 'y', 'width', 'height']) {
-                    const baseKey = `stjBase${attr[0].toUpperCase()}${attr.slice(1)}`;
-                    const value = rectEl.getAttribute(attr);
-                    if (value === null) continue;
-                    if (!rectEl.dataset[baseKey]) rectEl.dataset[baseKey] = value;
-                    const baseValue = parseFloat(rectEl.dataset[baseKey]);
-                    if (Number.isFinite(baseValue)) rectEl.setAttribute(attr, String(baseValue * scale));
-                }
-                const strokeWidth = parseFloat(rectEl.getAttribute('stroke-width') || '0');
-                if (Number.isFinite(strokeWidth)) {
-                    if (!rectEl.dataset.stjBaseStrokeWidth) rectEl.dataset.stjBaseStrokeWidth = String(strokeWidth);
-                    const baseStrokeWidth = parseFloat(rectEl.dataset.stjBaseStrokeWidth);
-                    if (Number.isFinite(baseStrokeWidth)) rectEl.setAttribute('stroke-width', String(baseStrokeWidth * scale));
-                }
-            });
             svg.querySelectorAll('path').forEach((pathEl) => {
                 const d = pathEl.getAttribute('d');
                 if (!d) return;
@@ -6909,25 +6893,6 @@ setTimeout(forceCleanGhostDom, 2500);
         return reverseConnections;
     }
 
-    function _stjGetReverseConnectionArea(positions, parentKw, childKw) {
-        const parentPos = positions.get(parentKw);
-        const childPos = positions.get(childKw);
-        if (!parentPos || !childPos) return null;
-
-        const left = Math.min(parentPos.x, childPos.x);
-        const right = Math.max(parentPos.x, childPos.x) + STJ_TREE_CELL_W;
-        let top = Infinity;
-        let bottom = -Infinity;
-
-        for (const pos of positions.values()) {
-            if (pos.x < left - 0.001 || pos.x + STJ_TREE_CELL_W > right + 0.001) continue;
-            top = Math.min(top, pos.y);
-            bottom = Math.max(bottom, pos.y + STJ_TREE_CELL_H);
-        }
-        if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
-        return { x: left, y: top, width: right - left, height: bottom - top };
-    }
-
     function _stjDrawConnections(container, positions, children, additionalReverseConnections = null) {
         const old = container.querySelector(':scope > .stj-tree-svg');
         if (old) old.remove();
@@ -6959,24 +6924,6 @@ setTimeout(forceCleanGhostDom, 2500);
         svg.setAttribute('height', String(svgH));
         svg.style.width = svgW + 'px';
         svg.style.height = svgH + 'px';
-
-        for (const key of reverseConnections) {
-            const [parentKw, childKw] = JSON.parse(key);
-            const area = _stjGetReverseConnectionArea(positions, parentKw, childKw);
-            if (!area) continue;
-            const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-            rect.classList.add('stj-reverse-connection-area');
-            rect.setAttribute('x', String(area.x));
-            rect.setAttribute('y', String(area.y));
-            rect.setAttribute('width', String(area.width));
-            rect.setAttribute('height', String(area.height));
-            rect.setAttribute('fill', '#ff9f43');
-            rect.setAttribute('fill-opacity', '0.12');
-            rect.setAttribute('stroke', '#ff9f43');
-            rect.setAttribute('stroke-opacity', '0.7');
-            rect.setAttribute('stroke-width', '3');
-            svg.appendChild(rect);
-        }
 
         for (const [parentKw, childKws] of children) {
             const parentPos = positions.get(parentKw);
@@ -11583,8 +11530,7 @@ function _stjCleanupDeletedRecords() {
                     const svg = container.querySelector(':scope > .stj-tree-svg');
                     if (!svg) return false;
                     const paths = svg.querySelectorAll('path');
-                    const areas = svg.querySelectorAll('.stj-reverse-connection-area');
-                    return paths.length > 0 || areas.length > 0;
+                    return paths.length > 0;
                 } catch (_) {
                     return true;
                 }
