@@ -1800,6 +1800,9 @@ async function showImageByEntryKey(entryKey, options = {}) {
     });
 
     async function updateImage() {
+        const userMessages = Array.from(document.querySelectorAll('.mes[is_user="true"] .mes_text'));
+        const lastUserText = userMessages.length > 0 ? userMessages[userMessages.length - 1].textContent || '' : '';
+        if (lastUserText && window.ChoiceClick?.isManagementEntryValue?.(lastUserText)) return;
         // ★ 追加: GIC準備中はスキップ
         if (_isGicPreparing) {
             console.debug('[ImageDisplay] GIC準備中のため image 更新をスキップ');
@@ -1900,6 +1903,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
 
     function handleImmediateSendKeyword(text) {
         if (!text || !text.trim()) return;
+        if (window.ChoiceClick?.isManagementEntryValue?.(text)) return;
         // 合体モード時は送信瞬間の即時切替を行わない（5秒後に gic_lorebook.js 側で表示）
         if (isCombinedModeActive()) return;
 
@@ -1922,6 +1926,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
             if (window.GicApi?.isCombinedMode?.() === true || window.GicLorebook?.getSettings?.()?.enabled === true) return;
             const text = target.value;
             if (!text || !text.trim()) return;
+            if (window.ChoiceClick?.isManagementEntryValue?.(text)) return;
             const matchedUrl = findMatchingImageUrl(text);
             if (matchedUrl) {
                 _lastSentKeywordImage = matchedUrl;   // ★ ロック
@@ -1938,6 +1943,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
             if (!textarea) return;
             const text = textarea.value;
             if (!text || !text.trim()) return;
+            if (window.ChoiceClick?.isManagementEntryValue?.(text)) return;
             const matchedUrl = findMatchingImageUrl(text);
             if (matchedUrl) {
                 _lastSentKeywordImage = matchedUrl;   // ★ ロック
