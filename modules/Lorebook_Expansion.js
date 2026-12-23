@@ -272,9 +272,10 @@ function resolveChoiceManager(data, variables) {
     const hasConditionalRules = rules.some(rule => rule.conditions.length > 0 &&
         ['condition', 'auto', 'random'].includes(rule.mode));
     const hasUnconditionalRandom = rules.some(rule => rule.mode === 'random' && rule.conditions.length === 0);
-    const matched = rules.find(rule => rule.conditions.length > 0 &&
+    const matchedRules = rules.filter(rule => rule.conditions.length > 0 &&
         ['condition', 'auto', 'random'].includes(rule.mode) &&
         evaluateChoiceConditions(rule.conditions, variables));
+    const matched = matchedRules[0];
 
     if (matched) {
         result.matchedRuleIndex = matched.ruleIndex;
@@ -288,6 +289,9 @@ function resolveChoiceManager(data, variables) {
             result.randomIndexes = randomIndexes;
         } else {
             result.mode = 'condition';
+            result.visibleIndexes = [...new Set(matchedRules
+                .filter(rule => rule.mode === 'condition')
+                .map(rule => rule.choiceIndex))];
         }
         return result;
     }
