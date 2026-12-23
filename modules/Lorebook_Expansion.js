@@ -2938,7 +2938,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
         addBtn.type = 'button';
         addBtn.className = 'lbe-choice-add menu_button';
         addBtn.textContent = _t('lbe.choice.add', '＋ 選択肢を追加');
-        addBtn.style.cssText = 'margin:0;padding:2px 6px;height:auto;line-height:1.5;font-size:calc(var(--exp-scale, 1) * 13px);';
+        addBtn.style.cssText = 'margin:5px 0px 0px 5px;padding:2px 6px;height:auto;line-height:1.5;font-size:calc(var(--exp-scale, 1) * 17px);';
         addBtn.addEventListener('click', () => {
             if (!Array.isArray(data.choices)) data.choices = [];
             if (data.choices.length === 0) manager.rules = [];
