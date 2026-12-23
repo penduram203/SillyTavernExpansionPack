@@ -6853,13 +6853,13 @@ setTimeout(forceCleanGhostDom, 2500);
         return reverseConnections;
     }
 
-    function _stjAreTreePositionsEqual(first, second) {
-        if (first.size !== second.size) return false;
-        for (const [keyword, pos] of first) {
-            const other = second.get(keyword);
-            if (!other || Math.abs(pos.x - other.x) > 0.001 || Math.abs(pos.y - other.y) > 0.001) return false;
-        }
-        return true;
+    function _stjGetTreeLayoutRestorePositions(positions, basePositions, reverseConnections) {
+        if (reverseConnections.size === 0 || basePositions.size === 0) return null;
+        if (![...positions.keys()].every(keyword => basePositions.has(keyword))) return null;
+        return new Map([...positions.keys()].map(keyword => [
+            keyword,
+            { ...basePositions.get(keyword) },
+        ]));
     }
 
     function _stjDrawConnections(container, positions, children, additionalReverseConnections = null) {
@@ -6944,7 +6944,7 @@ setTimeout(forceCleanGhostDom, 2500);
     let _stjTreeLayoutInFlight = false;
     let _stjTreeLayoutPending = false;
     let _stjLastGraphSignature = '';
-    let _stjLastTreeLayout = null;
+    let _stjLastTreeBaseLayout = null;
 
     function _stjBuildGraphSignature(graph) {
         if (!graph) return '';
@@ -6959,37 +6959,6 @@ setTimeout(forceCleanGhostDom, 2500);
         return `${nodes.join('|')}#${edges.join(',')}`;
     }
 
-    function _stjResolveTreeLayout(previousLayout, container, charName, signature, positions, children) {
-        const reverseConnections = _stjGetReverseTreeConnections(positions, children);
-        const sameContainer = previousLayout?.container === container
-            || previousLayout?.container?.isConnected === false;
-        if (!previousLayout || !sameContainer || previousLayout.charName !== charName) {
-            return { positions, reverseConnections, rolledBack: false };
-        }
-        if (previousLayout.signature === signature) {
-            return {
-                positions: new Map(previousLayout.positions),
-                reverseConnections,
-                rolledBack: previousLayout.rolledBack === true,
-                offsetX: previousLayout.offsetX,
-                offsetY: previousLayout.offsetY,
-            };
-        }
-        const canRestorePositions = previousLayout.positions.size === positions.size
-            && [...positions.keys()].every(keyword => previousLayout.positions.has(keyword));
-        if (reverseConnections.size > 0 && canRestorePositions
-            && !_stjAreTreePositionsEqual(previousLayout.positions, positions)) {
-            return {
-                positions: new Map(previousLayout.positions),
-                reverseConnections,
-                rolledBack: true,
-                offsetX: previousLayout.offsetX,
-                offsetY: previousLayout.offsetY,
-            };
-        }
-        return { positions, reverseConnections, rolledBack: false };
-    }
-    
     function _stjSyncStandalonePanel(containerEl, graph) {
         const panelBody = document.getElementById('stj_standalone_body');
         if (!panelBody || !containerEl) return;
@@ -7099,6 +7068,18 @@ setTimeout(forceCleanGhostDom, 2500);
             container.classList.add('stj-tree-mode');
             const startCharName = document.getElementById('stj_char_name_display')?.textContent;
             if (!startCharName) return;
+            const layoutCharName = String(startCharName).trim();
+            const basePositions = _stjLastTreeBaseLayout?.charName === layoutCharName
+                ? new Map(_stjLastTreeBaseLayout.basePositions)
+                : new Map();
+            container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
+                const keyword = getCellKeyword(cell).trim();
+                const x = parseFloat(cell.dataset.stjBaseLeft);
+                const y = parseFloat(cell.dataset.stjBaseTop);
+                if (keyword && Number.isFinite(x) && Number.isFinite(y)) {
+                    basePositions.set(keyword, { x, y });
+                }
+            });
 
             // 前回の独立セル・特殊要素の配置を一旦リセットしてから再計算
             container.querySelectorAll('.stj-tree-bottom-left-other .stj-keyword-item, .stj-standalone-cell-item').forEach((cell) => {
@@ -7128,7 +7109,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     cell.style.width = STJ_TREE_CELL_W + 'px';
                     cell.style.height = STJ_TREE_CELL_H + 'px';
                 });
-                _stjLastTreeLayout = null;
+                _stjLastTreeBaseLayout = null;
                 const emptySig = `cells:${cellCount}#`;
                 const prevHeight = parseFloat(container.style.height) || 0;
                 const graphChanged = _stjLastGraphSignature !== emptySig;
@@ -7168,17 +7149,13 @@ setTimeout(forceCleanGhostDom, 2500);
                 }
             }
 
-            const layoutResolution = _stjResolveTreeLayout(
-                _stjLastTreeLayout,
-                container,
-                startCharName,
-                nextSignature,
+            const reverseConnections = _stjGetReverseTreeConnections(positions, children);
+            const restoredPositions = _stjGetTreeLayoutRestorePositions(
                 positions,
-                children
+                basePositions,
+                reverseConnections
             );
-            positions = layoutResolution.positions;
-            const reverseConnections = layoutResolution.reverseConnections;
-            const rolledBack = layoutResolution.rolledBack;
+            if (restoredPositions) positions = restoredPositions;
 
             container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
                 const kw = getCellKeyword(cell).trim();
@@ -7209,12 +7186,8 @@ setTimeout(forceCleanGhostDom, 2500);
                     minY = Math.min(minY, pos.y);
                 }
             }
-            const offsetX = Number.isFinite(layoutResolution.offsetX)
-                ? layoutResolution.offsetX
-                : STJ_TREE_PADDING - minX;
-            const offsetY = Number.isFinite(layoutResolution.offsetY)
-                ? layoutResolution.offsetY
-                : STJ_TREE_PADDING - minY;
+            const offsetX = restoredPositions ? 0 : STJ_TREE_PADDING - minX;
+            const offsetY = restoredPositions ? 0 : STJ_TREE_PADDING - minY;
 
             const unpositioned = [];
             container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
@@ -7268,15 +7241,12 @@ setTimeout(forceCleanGhostDom, 2500);
             container.dataset.stjBaseMinW = String(totalWidth);
             container.dataset.stjBaseMinH = String(totalHeight);
             _stjSyncStandalonePanel(container, graph);
-            _stjLastTreeLayout = {
-                container,
-                charName: startCharName,
-                signature: nextSignature,
-                offsetX,
-                offsetY,
-                positions: new Map([...positions].map(([keyword, pos]) => [keyword, { x: pos.x, y: pos.y }])),
-                reverseConnections: new Set(reverseConnections),
-                rolledBack,
+            _stjLastTreeBaseLayout = {
+                charName: layoutCharName,
+                basePositions: new Map([...positions].map(([keyword, pos]) => [
+                    keyword,
+                    { x: pos.x + offsetX, y: pos.y + offsetY },
+                ])),
             };
             const currentH = parseFloat(container.style.height) || 0;
             if (!graphOrCellChanged && prevHeight > 0 && prevHeight <= currentH) {
