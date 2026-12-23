@@ -140,7 +140,7 @@ const CHOICE_CONDITION_OPERATORS = ['<', '<=', '==', '!=', '>=', '>'];
 const CHOICE_CONDITION_OPERATOR_LABELS = {
     '<': '未満',
     '<=': '以下',
-    '==': '',
+    '==': 'と同じ',
     '!=': 'ではない',
     '>=': '以上',
     '>': 'より上',
