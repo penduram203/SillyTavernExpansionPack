@@ -1499,6 +1499,11 @@ function setChoiceBlockSource(block, source) {
     if (typeof source.autoManage === 'boolean') {
         block.dataset.lbeAutoManage = String(source.autoManage);
     }
+    if (typeof source.managementResolved === 'boolean') {
+        block.dataset.lbeManagementResolved = String(source.managementResolved);
+    } else {
+        block.removeAttribute?.('data-lbe-management-resolved');
+    }
 }
 
 function renderChoicesBlock(msgIdx, choices, source = {}) {
@@ -1508,11 +1513,23 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
     const mesTextEl = mesEl.querySelector('.mes_text');
     if (!mesTextEl) return null;
 
+    if (!Array.isArray(choices) || choices.length === 0) {
+        mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
+        return null;
+    }
+
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
     const newSig = JSON.stringify(choices);
     const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
     if (existing && existing.dataset.choiceSig === newSig) {
         setChoiceBlockSource(existing, source);
+        if (source.managementResolved) {
+            existing.querySelectorAll('.rb-dummy').forEach(element => element.remove());
+            existing.querySelectorAll('.lbe-choice-item').forEach(item => {
+                item.style.display = '';
+                item.classList.remove('rb-hidden');
+            });
+        }
         return existing;
     }
 
@@ -1558,6 +1575,147 @@ function updateChoicesBlock(block, choices, source = {}) {
     block.removeAttribute('data-choice-management-processed');
     block.removeAttribute('data-choice-management-auto');
     return true;
+}
+
+function getChoiceEntryUid(entries, entry) {
+    if (!entry) return null;
+    if (entry.uid !== null && entry.uid !== undefined) return entry.uid;
+    if (Array.isArray(entries)) {
+        const index = entries.indexOf(entry);
+        return index >= 0 ? index : null;
+    }
+    const key = Object.keys(entries || {}).find(key => entries[key] === entry);
+    return key ?? null;
+}
+
+function getChoiceEntryData(worldName, entry, uid) {
+    let data = null;
+    let fallback = null;
+    try { data = getDataFor(worldName, uid, entry); } catch (error) {}
+    try { fallback = getExpansionData(entry); } catch (error) {}
+    if (isManagementEntry(data) || data?.choiceManager?.enabled === true) return data;
+    if (isManagementEntry(fallback) || fallback?.choiceManager?.enabled === true) return fallback;
+    return data || fallback || { choices: [] };
+}
+
+function findEntryForChoiceItem(entries, choice, worldName = null) {
+    const display = normalizeChoiceItem(choice);
+    const object = choice && typeof choice === 'object' ? choice : {};
+    const text = String(object.text ?? object.content ?? object.label ?? '').trim();
+    const id = String(object.id ?? object.number ?? object.code ?? object.num ?? '').trim();
+    const normalizedDisplay = normalizeChoiceText(display);
+    const normalizedText = normalizeChoiceText(text);
+    const candidates = [
+        display,
+        text,
+        normalizedDisplay,
+        normalizedText,
+        normalizedDisplay.replace(/^\d{1,4}\s*/, ''),
+        normalizedText.replace(/^\d{1,4}\s*/, ''),
+        normalizeEntryComment(normalizedDisplay),
+        normalizeEntryComment(normalizedText),
+        object.entry,
+        object.target,
+    ].filter(value => typeof value === 'string' || typeof value === 'number')
+        .map(value => String(value).trim())
+        .filter(Boolean);
+    const targets = [];
+    for (const candidate of candidates) {
+        const entry = findEntryForUserText(entries, candidate);
+        if (entry && !targets.includes(entry)) targets.push(entry);
+    }
+    const numbers = [
+        id,
+        /^\d+$/.test(id) ? id.padStart(3, '0') : '',
+        extractChoiceNumber(display),
+    ].filter(Boolean);
+    for (const number of numbers) {
+        const entry = findEntryByChoice(entries, number);
+        if (entry && !targets.includes(entry)) targets.push(entry);
+    }
+    if (worldName && targets.length > 1) {
+        for (const entry of targets) {
+            const uid = getChoiceEntryUid(entries, entry);
+            const data = getChoiceEntryData(worldName, entry, uid);
+            if (isManagementEntry(data)) return entry;
+        }
+    }
+    return targets[0] || null;
+}
+
+function getRawChoiceVariables(worldName, entries) {
+    const values = {};
+    for (const [uid, entry] of Object.entries(entries || {})) {
+        if (!entry) continue;
+        try {
+            const data = getChoiceEntryData(worldName, entry, entry.uid ?? uid);
+            for (const variable of data?.variables || []) {
+                if (variable?.name) values[variable.name] = variable.value;
+            }
+        } catch (error) {}
+    }
+    return values;
+}
+
+async function getChoiceVariables(worldName, entries, entry, cache) {
+    if (cache.has(entry)) return cache.get(entry);
+    const promise = (async () => {
+        let values = null;
+        if (window.VariableManager?.getVariablesForConditions) {
+            try {
+                const result = await window.VariableManager.getVariablesForConditions(worldName, entry);
+                if (result?.ok) values = result.values || {};
+            } catch (error) {}
+        }
+        if (!values) values = getRawChoiceVariables(worldName, entries);
+        return values;
+    })();
+    cache.set(entry, promise);
+    return promise;
+}
+
+async function expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache) {
+    const target = findEntryForChoiceItem(entries, choice, worldName);
+    if (!target) return [choice];
+    const uid = getChoiceEntryUid(entries, target);
+    const data = getChoiceEntryData(worldName, target, uid);
+    if (!isManagementEntry(data)) return [choice];
+    return resolveManagementChoicesForDisplay(worldName, entries, target, data, visited, variablesCache);
+}
+
+async function resolveManagementChoicesForDisplay(worldName, entries, entry, data, visited, variablesCache) {
+    const uid = getChoiceEntryUid(entries, entry);
+    const key = uid === null ? entry : String(uid);
+    if (visited.has(key)) return [];
+    const nextVisited = new Set(visited);
+    nextVisited.add(key);
+    const variables = await getChoiceVariables(worldName, entries, entry, variablesCache);
+    const resolution = resolveChoiceManager(data, variables);
+    if (!resolution) return [];
+    const choices = Array.isArray(data?.choices) ? data.choices : [];
+    let indexes = resolution.visibleIndexes || [];
+    if (resolution.mode === 'random') indexes = resolution.randomIndexes || [];
+    else if (resolution.mode === 'auto' && Number.isInteger(resolution.autoIndex)) indexes = [resolution.autoIndex];
+    const selected = [...new Set(indexes)]
+        .filter(index => Number.isInteger(index) && index >= 0 && index < choices.length)
+        .map(index => choices[index]);
+    const result = [];
+    for (const choice of selected) {
+        result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache));
+    }
+    return result;
+}
+
+async function resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache = new Map()) {
+    const choices = Array.isArray(data?.choices) ? data.choices : [];
+    const uid = getChoiceEntryUid(entries, entry);
+    const visited = new Set();
+    if (entry) visited.add(uid === null ? entry : String(uid));
+    const result = [];
+    for (const choice of choices) {
+        result.push(...await expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache));
+    }
+    return result;
 }
 
 function removeAllChoicesBlocks() {
@@ -1629,9 +1787,16 @@ async function appendChoicesToLastAiMessage() {
     if (uid === null || uid === undefined) return;
 
     const data = getDataFor(worldName, uid, entry);
-    if (!data.choices || data.choices.length === 0) return;
+    if (!data) return;
+    const choices = await resolveChoicesForDisplay(worldName, entries, entry, data);
+    if (getContext()?.characterId !== startCharId) return;
 
-    renderChoicesBlock(lastAiIdx, data.choices, { worldName, entry, autoManage: lastNonSystemIdx === lastAiIdx });
+    renderChoicesBlock(lastAiIdx, choices, {
+        worldName,
+        entry,
+        autoManage: lastNonSystemIdx === lastAiIdx,
+        managementResolved: true,
+    });
 }
 
 // ============================================================
@@ -1676,6 +1841,7 @@ async function appendChoicesToAllAiMessages() {
         return;
     }
 
+    const variablesCache = new Map();
     let pendingUserText = null;
     for (let i = 0; i < ctx.chat.length; i++) {
         const m = ctx.chat[i];
@@ -1701,10 +1867,26 @@ async function appendChoicesToAllAiMessages() {
         if (uid === null || uid === undefined) continue;
 
         const data = getDataFor(worldName, uid, entry);
-        if (!data.choices || data.choices.length === 0) continue;
+        if (!data) continue;
+        const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache);
+        if (getContext()?.characterId !== startCharId) return;
 
-        renderChoicesBlock(i, data.choices, { worldName, entry, autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx });
+        renderChoicesBlock(i, choices, {
+            worldName,
+            entry,
+            autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
+            managementResolved: true,
+        });
     }
+}
+
+let _choicesRefreshTimer = null;
+function scheduleChoicesRefresh() {
+    if (_choicesRefreshTimer) clearTimeout(_choicesRefreshTimer);
+    _choicesRefreshTimer = setTimeout(() => {
+        _choicesRefreshTimer = null;
+        refreshAllChoicesBlocks();
+    }, 100);
 }
 
 function refreshAllChoicesBlocks() {
@@ -3352,6 +3534,8 @@ function registerEventListeners() {
             });
         }
     }
+    window.addEventListener('lbe-lex-data-updated', scheduleChoicesRefresh);
+    window.addEventListener('variable-manager-start-changed', scheduleChoicesRefresh);
 }
 
 async function init() {
@@ -3825,6 +4009,7 @@ window.LorebookExpansion = {
     normalizeChoiceManager,
     evaluateChoiceConditions,
     resolveChoiceManager,
+    resolveChoicesForDisplay,
     isManagementEntry,
     getEntryKeys,
 
