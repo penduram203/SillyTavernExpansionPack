@@ -3819,6 +3819,8 @@ async function cleanupOrphanedLexData(worldName) {
             validCharKeys.add(charKey);
             validCharKeys.add(normalizeEntryComment(charKey));
         }
+        const uidAliasKey = getUidAliasKey(entry.uid);
+        if (uidAliasKey) validCharKeys.add(uidAliasKey);
     }
 
     let removedStore = 0;
