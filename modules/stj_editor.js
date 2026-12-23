@@ -6945,6 +6945,7 @@ setTimeout(forceCleanGhostDom, 2500);
     let _stjTreeLayoutPending = false;
     let _stjLastGraphSignature = '';
     let _stjLastTreeBaseLayout = null;
+    let _stjTreeLayoutTransaction = null;
 
     function _stjBuildGraphSignature(graph) {
         if (!graph) return '';
@@ -7088,9 +7089,22 @@ setTimeout(forceCleanGhostDom, 2500);
             if (!startCharName) return;
             const layoutCharName = String(startCharName).trim();
             _stjCaptureTreeBaseLayout(container, layoutCharName);
-            const basePositions = _stjLastTreeBaseLayout?.charName === layoutCharName
+            let basePositions = _stjLastTreeBaseLayout?.charName === layoutCharName
                 ? new Map(_stjLastTreeBaseLayout.basePositions)
                 : new Map();
+            const now = Date.now();
+            const shouldStartTransaction = !_stjTreeLayoutTransaction
+                || _stjTreeLayoutTransaction.charName !== layoutCharName
+                || now - _stjTreeLayoutTransaction.startedAt > 5000;
+            if (shouldStartTransaction) {
+                _stjTreeLayoutTransaction = basePositions.size > 0 ? {
+                    charName: layoutCharName,
+                    basePositions: new Map(basePositions),
+                    startedAt: now,
+                } : null;
+            } else {
+                basePositions = new Map(_stjTreeLayoutTransaction.basePositions);
+            }
 
             // 前回の独立セル・特殊要素の配置を一旦リセットしてから再計算
             container.querySelectorAll('.stj-tree-bottom-left-other .stj-keyword-item, .stj-standalone-cell-item').forEach((cell) => {
@@ -7121,6 +7135,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     cell.style.height = STJ_TREE_CELL_H + 'px';
                 });
                 _stjLastTreeBaseLayout = null;
+                _stjTreeLayoutTransaction = null;
                 const emptySig = `cells:${cellCount}#`;
                 const prevHeight = parseFloat(container.style.height) || 0;
                 const graphChanged = _stjLastGraphSignature !== emptySig;
