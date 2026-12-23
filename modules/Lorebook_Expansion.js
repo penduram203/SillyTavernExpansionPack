@@ -2756,25 +2756,11 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
         applyManagementEntryState(entryEl, manager.enabled === true, section);
     };
 
+    let selectedDisplayMode = null;
+
     function renderChoices() {
         choicesContainer.innerHTML = '';
         const manager = ensureManagerRules();
-
-        const managerBar = document.createElement('div');
-        managerBar.className = 'lbe-management-bar';
-        const randomLabelInput = document.createElement('input');
-        randomLabelInput.type = 'text';
-        randomLabelInput.className = 'lbe-management-random-label text_pole';
-        randomLabelInput.title = 'ランダム選択ボタンに表示する文言';
-        randomLabelInput.placeholder = 'ランダム選択';
-        randomLabelInput.value = manager.randomLabel;
-        randomLabelInput.addEventListener('input', () => {
-            manager.randomLabel = randomLabelInput.value;
-            onChange(data);
-        });
-        managerBar.appendChild(randomLabelInput);
-        managerBar.style.display = manager.enabled ? 'flex' : 'none';
-        choicesContainer.appendChild(managerBar);
 
         data.choices.forEach((choice, idx) => {
             const row = document.createElement('div');
@@ -2944,8 +2930,15 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
         addBtn.addEventListener('click', () => {
             if (!Array.isArray(data.choices)) data.choices = [];
             if (data.choices.length === 0) manager.rules = [];
+            const mode = manager.enabled ? (selectedDisplayMode || manager.rules[0]?.mode || 'condition') : 'manual';
             data.choices.push('');
-            manager.rules.push({ choiceIndex: data.choices.length - 1, mode: manager.enabled ? 'condition' : 'manual', conditions: [] });
+            manager.rules.push({
+                choiceIndex: data.choices.length - 1,
+                mode,
+                conditions: manager.enabled && (mode === 'condition' || mode === 'auto')
+                    ? [{ variable: '', operator: '==', value: '', join: 'AND' }]
+                    : [],
+            });
             onChange(data);
             renderChoices();
         });
@@ -2961,8 +2954,41 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             onChange(data);
             renderChoices();
         });
+        const displayModes = [
+            ['random', 'ランダム'],
+            ['condition', '条件手動選択'],
+            ['auto', '条件自動選択'],
+        ];
+        const displaySelect = document.createElement('select');
+        displaySelect.className = 'lbe-management-display-select text_pole';
+        displaySelect.title = '表示選択';
+        displaySelect.setAttribute('aria-label', '表示選択');
+        for (const [value, label] of displayModes) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            displaySelect.appendChild(option);
+        }
+        const initialDisplayMode = manager.rules[0]?.mode;
+        if (!selectedDisplayMode) {
+            selectedDisplayMode = displayModes.some(([value]) => value === initialDisplayMode) ? initialDisplayMode : 'random';
+        }
+        displaySelect.value = selectedDisplayMode;
+        displaySelect.addEventListener('change', () => {
+            const mode = displaySelect.value;
+            selectedDisplayMode = mode;
+            manager.rules.forEach(rule => {
+                rule.mode = mode;
+                if ((mode === 'condition' || mode === 'auto') && rule.conditions.length === 0) {
+                    rule.conditions.push({ variable: '', operator: '==', value: '', join: 'AND' });
+                }
+            });
+            onChange(data);
+            renderChoices();
+        });
         actions.appendChild(addBtn);
         actions.appendChild(managementBtn);
+        actions.appendChild(displaySelect);
         choicesContainer.appendChild(actions);
         updateManagementControls();
     }

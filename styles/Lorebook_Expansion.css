@@ -430,6 +430,11 @@ label[for="sd_resolution"] {
     border-left: 2px solid var(--choice-hover-border, #00e5ff);
 }
 
+.lbe-management-entry .lbe-choice-mode,
+.lbe-management-section .lbe-choice-mode {
+    visibility: collapse !important;
+}
+
 .lbe-choice-mode {
     width: auto;
     max-width: 100%;
