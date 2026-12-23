@@ -1687,6 +1687,11 @@ async function expandChoiceForDisplay(choice, worldName, entries, visited, varia
     const uid = getChoiceEntryUid(entries, target);
     const data = getChoiceEntryData(worldName, target, uid);
     if (!isManagementEntry(data)) return [choice];
+    if (options.preserveDummyModes?.length) {
+        const variables = await getChoiceVariables(worldName, entries, target, variablesCache);
+        const resolution = resolveChoiceManager(data, variables);
+        if (resolution && options.preserveDummyModes.includes(resolution.mode)) return [choice];
+    }
     return resolveManagementChoicesForDisplay(worldName, entries, target, data, visited, variablesCache, options);
 }
 
@@ -1823,6 +1828,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
     const autoOptions = {
         allowAutoSelect: options.allowAutoSelect === true && !isManagementEntry(data) && lastNonSystemIdx === lastAiIdx &&
             autoMessage && typeof autoMessage === 'object' && !_autoSelectedMessages.has(autoMessage),
+        preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
     };
     const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, new Map(), autoOptions);
@@ -1913,6 +1919,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             allowAutoSelect: options.allowAutoSelect === true && !isManagementEntry(data) && i === lastAiIdx &&
                 lastNonSystemIdx === lastAiIdx && autoMessage && typeof autoMessage === 'object' &&
                 !_autoSelectedMessages.has(autoMessage),
+            preserveDummyModes: ['random', 'auto'],
             autoSelect: {},
         };
         const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
@@ -3515,12 +3522,6 @@ function onCharacterMessageRendered() {
     }, 250);
 }
 
-function onGenerationEndedForChoices() {
-    setTimeout(() => {
-        appendChoicesToAllAiMessages({ allowAutoSelect: true }).catch(e => console.warn(LOG, e));
-    }, 250);
-}
-
 function onChatChanged() {
     removeAllChoicesBlocks();
     setTimeout(() => {
@@ -3539,9 +3540,6 @@ function onMessageUpdatedOrDeleted() {
 // ============================================================
 function registerEventListeners() {
     eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onCharacterMessageRendered);
-    if (event_types.GENERATION_ENDED) {
-        eventSource.on(event_types.GENERATION_ENDED, onGenerationEndedForChoices);
-    }
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
     if (event_types.MESSAGE_UPDATED) {
         eventSource.on(event_types.MESSAGE_UPDATED, onMessageUpdatedOrDeleted);
@@ -4069,6 +4067,7 @@ window.LorebookExpansion = {
     evaluateChoiceConditions,
     resolveChoiceManager,
     resolveChoicesForDisplay,
+    clickAutoChoice,
     isManagementEntry,
     getEntryKeys,
 

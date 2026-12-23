@@ -365,8 +365,12 @@
             ? { ...target.entry, uid: target.uid }
             : target.entry;
         const canResolve = typeof lbe.resolveChoicesForDisplay === 'function';
+        const autoOptions = {
+            allowAutoSelect: !sourceBlock || sourceBlock.dataset.lbeAutoManage !== 'false',
+            autoSelect: {},
+        };
         const displayChoices = canResolve
-            ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data)
+            ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data, new Map(), autoOptions)
             : target.data.choices;
         const source = { worldName, entry: targetEntry, autoManage: true, managementResolved: canResolve };
 
@@ -405,6 +409,13 @@
             data: target.data,
             entries: Object.values(entries),
         });
+        if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined && lbe.clickAutoChoice) {
+            const choice = autoOptions.autoSelect.choice;
+            setTimeout(() => {
+                if (block.isConnected === false) return;
+                lbe.clickAutoChoice(block, choice);
+            }, 0);
+        }
         return true;
     }
 
