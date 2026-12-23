@@ -466,8 +466,14 @@ label[for="sd_resolution"] {
     display: flex;
     align-items: center;
     gap: 2px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     width: 100%;
+}
+
+.lbe-condition-particle {
+    flex: 0 0 auto;
+    margin: 0 4px;
+    white-space: nowrap;
 }
 
 .lbe-condition-variable {
@@ -484,12 +490,15 @@ label[for="sd_resolution"] {
 
 .lbe-condition-operator,
 .lbe-condition-join {
-    width: auto;
+    flex: 0 0 auto;
+    width: auto !important;
     padding: 2px 3px;
+    white-space: nowrap;
 }
 
 .lbe-condition-del,
 .lbe-condition-add {
+    flex: 0 0 auto;
     width: auto;
     padding: 2px 5px;
     font-size: 12px;

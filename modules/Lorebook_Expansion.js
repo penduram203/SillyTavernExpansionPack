@@ -137,6 +137,14 @@ function extractChoiceTriggerText(choiceStr) {
 
 const CHOICE_MANAGER_MODES = ['manual', 'random', 'condition', 'auto'];
 const CHOICE_CONDITION_OPERATORS = ['<', '<=', '==', '!=', '>=', '>'];
+const CHOICE_CONDITION_OPERATOR_LABELS = {
+    '<': '未満',
+    '<=': '以下',
+    '==': '',
+    '!=': 'ではない',
+    '>=': '以上',
+    '>': 'より上',
+};
 
 function createDefaultChoiceManager() {
     return { enabled: false, defaultMode: 'manual', randomLabel: 'ランダム選択', rules: [] };
@@ -2832,13 +2840,18 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
                         });
                         conditionRow.appendChild(variableInput);
 
+                        const conditionParticle = document.createElement('span');
+                        conditionParticle.className = 'lbe-condition-particle';
+                        conditionParticle.textContent = 'が';
+                        conditionRow.appendChild(conditionParticle);
+
                         const operatorSelect = document.createElement('select');
                         operatorSelect.className = 'lbe-condition-operator text_pole';
                         operatorSelect.title = '比較演算子';
                         for (const value of CHOICE_CONDITION_OPERATORS) {
                             const option = document.createElement('option');
                             option.value = value;
-                            option.textContent = value;
+                            option.textContent = CHOICE_CONDITION_OPERATOR_LABELS[value] ?? value;
                             operatorSelect.appendChild(option);
                         }
                         operatorSelect.value = condition.operator;
@@ -2846,8 +2859,6 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
                             condition.operator = operatorSelect.value;
                             onChange(data);
                         });
-                        conditionRow.appendChild(operatorSelect);
-
                         const valueInput = document.createElement('input');
                         valueInput.type = 'text';
                         valueInput.className = 'lbe-condition-value text_pole';
@@ -2858,6 +2869,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
                             onChange(data);
                         });
                         conditionRow.appendChild(valueInput);
+                        conditionRow.appendChild(operatorSelect);
 
                         const conditionDelBtn = document.createElement('button');
                         conditionDelBtn.type = 'button';
