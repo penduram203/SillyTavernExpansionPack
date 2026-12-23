@@ -1681,16 +1681,16 @@ async function getChoiceVariables(worldName, entries, entry, cache) {
     return promise;
 }
 
-async function expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache) {
+async function expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache, options = {}) {
     const target = findEntryForChoiceItem(entries, choice, worldName);
     if (!target) return [choice];
     const uid = getChoiceEntryUid(entries, target);
     const data = getChoiceEntryData(worldName, target, uid);
     if (!isManagementEntry(data)) return [choice];
-    return resolveManagementChoicesForDisplay(worldName, entries, target, data, visited, variablesCache);
+    return resolveManagementChoicesForDisplay(worldName, entries, target, data, visited, variablesCache, options);
 }
 
-async function resolveManagementChoicesForDisplay(worldName, entries, entry, data, visited, variablesCache) {
+async function resolveManagementChoicesForDisplay(worldName, entries, entry, data, visited, variablesCache, options = {}) {
     const uid = getChoiceEntryUid(entries, entry);
     const key = uid === null ? entry : String(uid);
     if (visited.has(key)) return [];
@@ -1708,28 +1708,52 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
         .map(index => choices[index]);
     const result = [];
     for (const choice of selected) {
-        result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache));
+        result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache, { ...options, allowAutoSelect: false }));
+    }
+    if (options.allowAutoSelect && (resolution.mode === 'auto' || resolution.mode === 'random') && result.length > 0) {
+        if (!options.autoSelect) options.autoSelect = {};
+        if (options.autoSelect.choice === undefined) {
+            options.autoSelect.choice = resolution.mode === 'random'
+                ? result[Math.floor(Math.random() * result.length)]
+                : result[0];
+        }
     }
     return result;
 }
 
-async function resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache = new Map()) {
+async function resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache = new Map(), options = {}) {
     const choices = Array.isArray(data?.choices) ? data.choices : [];
     const uid = getChoiceEntryUid(entries, entry);
     const visited = new Set();
     if (entry) visited.add(uid === null ? entry : String(uid));
     const result = [];
     for (const choice of choices) {
-        result.push(...await expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache));
+        result.push(...await expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache, options));
     }
     return result;
+}
+
+const _autoSelectedMessages = new WeakSet();
+
+function clickAutoChoice(block, choice) {
+    if (!block || choice === undefined || choice === null) return false;
+    const targetText = normalizeChoiceText(normalizeChoiceItem(choice));
+    const item = Array.from(block.querySelectorAll('.lbe-choice-item')).find(element =>
+        !element.classList.contains('rb-dummy') &&
+        normalizeChoiceText(element.textContent) === targetText
+    );
+    if (!item || typeof item.click !== 'function') return false;
+    if (item.dataset) item.dataset.lbeAutoSelect = 'true';
+    item.click();
+    if (item.dataset) delete item.dataset.lbeAutoSelect;
+    return true;
 }
 
 function removeAllChoicesBlocks() {
     document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
 }
 
-async function appendChoicesToLastAiMessage() {
+async function appendChoicesToLastAiMessage(options = {}) {
     if (!settings.enabled || !settings.autoAppendChoices) return;
 
     const ctx = getContext();
@@ -1795,21 +1819,30 @@ async function appendChoicesToLastAiMessage() {
 
     const data = getDataFor(worldName, uid, entry);
     if (!data) return;
-    const choices = await resolveChoicesForDisplay(worldName, entries, entry, data);
+    const autoMessage = ctx.chat[lastAiIdx];
+    const autoOptions = {
+        allowAutoSelect: options.allowAutoSelect === true && !isManagementEntry(data) && lastNonSystemIdx === lastAiIdx &&
+            autoMessage && typeof autoMessage === 'object' && !_autoSelectedMessages.has(autoMessage),
+        autoSelect: {},
+    };
+    const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, new Map(), autoOptions);
     if (getContext()?.characterId !== startCharId) return;
 
-    renderChoicesBlock(lastAiIdx, choices, {
+    const block = renderChoicesBlock(lastAiIdx, choices, {
         worldName,
         entry,
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
     });
+    if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
+        _autoSelectedMessages.add(autoMessage);
+    }
 }
 
 // ============================================================
 // ★ 全 AI メッセージに対して選択肢ブロックを描画
 // ============================================================
-async function appendChoicesToAllAiMessages() {
+async function appendChoicesToAllAiMessages(options = {}) {
     if (!settings.enabled || !settings.autoAppendChoices) return;
 
     const ctx = getContext();
@@ -1875,15 +1908,25 @@ async function appendChoicesToAllAiMessages() {
 
         const data = getDataFor(worldName, uid, entry);
         if (!data) continue;
-        const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache);
+        const autoMessage = ctx.chat[i];
+        const autoOptions = {
+            allowAutoSelect: options.allowAutoSelect === true && !isManagementEntry(data) && i === lastAiIdx &&
+                lastNonSystemIdx === lastAiIdx && autoMessage && typeof autoMessage === 'object' &&
+                !_autoSelectedMessages.has(autoMessage),
+            autoSelect: {},
+        };
+        const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
         if (getContext()?.characterId !== startCharId) return;
 
-        renderChoicesBlock(i, choices, {
+        const block = renderChoicesBlock(i, choices, {
             worldName,
             entry,
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
         });
+        if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
+            _autoSelectedMessages.add(autoMessage);
+        }
     }
 }
 
@@ -3472,6 +3515,12 @@ function onCharacterMessageRendered() {
     }, 250);
 }
 
+function onGenerationEndedForChoices() {
+    setTimeout(() => {
+        appendChoicesToAllAiMessages({ allowAutoSelect: true }).catch(e => console.warn(LOG, e));
+    }, 250);
+}
+
 function onChatChanged() {
     removeAllChoicesBlocks();
     setTimeout(() => {
@@ -3490,6 +3539,9 @@ function onMessageUpdatedOrDeleted() {
 // ============================================================
 function registerEventListeners() {
     eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onCharacterMessageRendered);
+    if (event_types.GENERATION_ENDED) {
+        eventSource.on(event_types.GENERATION_ENDED, onGenerationEndedForChoices);
+    }
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
     if (event_types.MESSAGE_UPDATED) {
         eventSource.on(event_types.MESSAGE_UPDATED, onMessageUpdatedOrDeleted);
