@@ -191,6 +191,10 @@
                 z-index: 1;
                 transition: left 0.15s ease, top 0.15s ease;
             }
+            #stj_keywords_container.stj-tree-mode > .stj-keyword-item.stj-reverse-connection {
+                outline: 3px solid #ff9f43 !important;
+                outline-offset: 2px !important;
+            }
             #stj_keywords_container.stj-tree-mode > .stj-keyword-item > .stj-image-preview {
                 flex: 1 1 auto;
                 min-height: 0;
@@ -6834,6 +6838,17 @@ setTimeout(forceCleanGhostDom, 2500);
         const old = container.querySelector(':scope > .stj-tree-svg');
         if (old) old.remove();
 
+        const cells = Array.from(container.querySelectorAll(':scope > .stj-keyword-item'));
+        cells.forEach(cell => cell.classList.remove('stj-reverse-connection'));
+        const markReverseConnection = (keyword) => {
+            const targetKeyword = String(keyword || '').trim();
+            for (const cell of cells) {
+                if (String(getCellKeyword(cell) || '').trim() === targetKeyword) {
+                    cell.classList.add('stj-reverse-connection');
+                }
+            }
+        };
+
         let maxX = 0, maxY = 0;
         for (const pos of positions.values()) {
             maxX = Math.max(maxX, pos.x + STJ_TREE_CELL_W);
@@ -6861,6 +6876,11 @@ setTimeout(forceCleanGhostDom, 2500);
                 const y1 = parentPos.y + STJ_TREE_CELL_H / 2;
                 const x2 = childPos.x;
                 const y2 = childPos.y + STJ_TREE_CELL_H / 2;
+                if (x2 < x1) {
+                    markReverseConnection(parentKw);
+                    markReverseConnection(childKw);
+                    continue;
+                }
                 const dx = x2 - x1;
                 const dy = y2 - y1;
                 const length = Math.hypot(dx, dy);
