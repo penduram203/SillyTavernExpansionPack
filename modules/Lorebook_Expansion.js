@@ -2907,8 +2907,8 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             textInput.placeholder = _t('lbe.choice.text_ph', '例: 001ドアを開ける / ドアを開ける');
             textInput.value = normalizeChoiceItem(choice);
             textInput.style.cssText = manager.enabled
-                ? 'flex:1 1 220px;min-width:0;margin:10px;padding:2px 6px;height:auto;line-height:1.25;'
-                : 'flex:1;min-width:0;margin:10px;padding:2px 6px;height:auto;line-height:1.25;';
+                ? 'flex:1 1 220px;min-width:0;margin:1vh;padding:2px 6px;height:auto;line-height:1.25;'
+                : 'flex:1;min-width:0;margin:1vh;padding:2px 6px;height:auto;line-height:1.25;';
             textInput.addEventListener('input', () => {
                 data.choices[idx] = textInput.value;
                 onChange(data);
@@ -2920,7 +2920,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             delBtn.className = 'lbe-choice-del menu_button';
             delBtn.textContent = '✕';
             delBtn.title = _t('lbe.choice.del_title', 'この選択肢を削除');
-            delBtn.style.cssText = 'width:auto;margin:0;padding:2px 6px;height:auto;line-height:1.2;font-size:12px;flex-shrink:0;';
+            delBtn.style.cssText = 'width:3vh;margin:1vh;padding:2px 6px;height:3vh;line-height:1.2;font-size:12px;flex-shrink:0;';
             delBtn.addEventListener('click', () => {
                 data.choices.splice(idx, 1);
                 manager.rules.splice(idx, 1);
