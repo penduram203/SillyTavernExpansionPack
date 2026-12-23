@@ -6961,7 +6961,9 @@ setTimeout(forceCleanGhostDom, 2500);
 
     function _stjResolveTreeLayout(previousLayout, container, charName, signature, positions, children) {
         const reverseConnections = _stjGetReverseTreeConnections(positions, children);
-        if (!previousLayout || previousLayout.container !== container || previousLayout.charName !== charName) {
+        const sameContainer = previousLayout?.container === container
+            || previousLayout?.container?.isConnected === false;
+        if (!previousLayout || !sameContainer || previousLayout.charName !== charName) {
             return { positions, reverseConnections, rolledBack: false };
         }
         if (previousLayout.signature === signature) {
@@ -6973,11 +6975,9 @@ setTimeout(forceCleanGhostDom, 2500);
                 offsetY: previousLayout.offsetY,
             };
         }
-        const previousReverseConnections = previousLayout.reverseConnections || new Set();
-        const hasNewReverseConnection = [...reverseConnections].some(key => !previousReverseConnections.has(key));
         const canRestorePositions = previousLayout.positions.size === positions.size
             && [...positions.keys()].every(keyword => previousLayout.positions.has(keyword));
-        if (hasNewReverseConnection && canRestorePositions
+        if (reverseConnections.size > 0 && canRestorePositions
             && !_stjAreTreePositionsEqual(previousLayout.positions, positions)) {
             return {
                 positions: new Map(previousLayout.positions),
