@@ -2907,8 +2907,8 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             textInput.placeholder = _t('lbe.choice.text_ph', '例: 001ドアを開ける / ドアを開ける');
             textInput.value = normalizeChoiceItem(choice);
             textInput.style.cssText = manager.enabled
-                ? 'flex:1 1 220px;min-width:0;margin:0;padding:2px 6px;height:auto;line-height:1.25;'
-                : 'flex:1;min-width:0;margin:0;padding:2px 6px;height:auto;line-height:1.25;';
+                ? 'flex:1 1 220px;min-width:0;margin:10px;padding:2px 6px;height:auto;line-height:1.25;'
+                : 'flex:1;min-width:0;margin:10px;padding:2px 6px;height:auto;line-height:1.25;';
             textInput.addEventListener('input', () => {
                 data.choices[idx] = textInput.value;
                 onChange(data);
