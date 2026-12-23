@@ -6959,6 +6959,24 @@ setTimeout(forceCleanGhostDom, 2500);
         return `${nodes.join('|')}#${edges.join(',')}`;
     }
 
+    function _stjCaptureTreeBaseLayout(container, charName) {
+        if (!container || !charName) return;
+        const basePositions = _stjLastTreeBaseLayout?.charName === charName
+            ? new Map(_stjLastTreeBaseLayout.basePositions)
+            : new Map();
+        container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
+            const keyword = getCellKeyword(cell).trim();
+            const x = parseFloat(cell.dataset.stjBaseLeft);
+            const y = parseFloat(cell.dataset.stjBaseTop);
+            if (keyword && Number.isFinite(x) && Number.isFinite(y)) {
+                basePositions.set(keyword, { x, y });
+            }
+        });
+        if (basePositions.size > 0) {
+            _stjLastTreeBaseLayout = { charName, basePositions };
+        }
+    }
+
     function _stjSyncStandalonePanel(containerEl, graph) {
         const panelBody = document.getElementById('stj_standalone_body');
         if (!panelBody || !containerEl) return;
@@ -7069,17 +7087,10 @@ setTimeout(forceCleanGhostDom, 2500);
             const startCharName = document.getElementById('stj_char_name_display')?.textContent;
             if (!startCharName) return;
             const layoutCharName = String(startCharName).trim();
+            _stjCaptureTreeBaseLayout(container, layoutCharName);
             const basePositions = _stjLastTreeBaseLayout?.charName === layoutCharName
                 ? new Map(_stjLastTreeBaseLayout.basePositions)
                 : new Map();
-            container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
-                const keyword = getCellKeyword(cell).trim();
-                const x = parseFloat(cell.dataset.stjBaseLeft);
-                const y = parseFloat(cell.dataset.stjBaseTop);
-                if (keyword && Number.isFinite(x) && Number.isFinite(y)) {
-                    basePositions.set(keyword, { x, y });
-                }
-            });
 
             // 前回の独立セル・特殊要素の配置を一旦リセットしてから再計算
             container.querySelectorAll('.stj-tree-bottom-left-other .stj-keyword-item, .stj-standalone-cell-item').forEach((cell) => {
@@ -7235,12 +7246,6 @@ setTimeout(forceCleanGhostDom, 2500);
                 });
             }
 
-            _stjDrawConnections(container, offsetPositions, children, reverseConnections);
-
-            applyTreeScaleToContainer(container);
-            container.dataset.stjBaseMinW = String(totalWidth);
-            container.dataset.stjBaseMinH = String(totalHeight);
-            _stjSyncStandalonePanel(container, graph);
             _stjLastTreeBaseLayout = {
                 charName: layoutCharName,
                 basePositions: new Map([...positions].map(([keyword, pos]) => [
@@ -7248,6 +7253,12 @@ setTimeout(forceCleanGhostDom, 2500);
                     { x: pos.x + offsetX, y: pos.y + offsetY },
                 ])),
             };
+            _stjDrawConnections(container, offsetPositions, children, reverseConnections);
+
+            applyTreeScaleToContainer(container);
+            container.dataset.stjBaseMinW = String(totalWidth);
+            container.dataset.stjBaseMinH = String(totalHeight);
+            _stjSyncStandalonePanel(container, graph);
             const currentH = parseFloat(container.style.height) || 0;
             if (!graphOrCellChanged && prevHeight > 0 && prevHeight <= currentH) {
                 container.style.setProperty('min-height', `${prevHeight}px`);
@@ -7306,6 +7317,9 @@ setTimeout(forceCleanGhostDom, 2500);
 
         const container = document.getElementById('stj_keywords_container');
         if (!container) return;
+        const charName = document.getElementById('stj_char_name_display')?.textContent?.trim()
+            || String(detectCharacterNameFromDOM() || '').trim();
+        _stjCaptureTreeBaseLayout(container, charName);
 
         const activeKeys = Object.keys(imageMap).filter(k => k !== 'default' && k !== 'thumbnail');
 
