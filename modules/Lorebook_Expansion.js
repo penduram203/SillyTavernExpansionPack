@@ -2920,7 +2920,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             delBtn.className = 'lbe-choice-del menu_button';
             delBtn.textContent = '✕';
             delBtn.title = _t('lbe.choice.del_title', 'この選択肢を削除');
-            delBtn.style.cssText = 'width:3vh;margin:1vh;padding:2px 6px;height:3vh;line-height:1.2;font-size:12px;flex-shrink:0;';
+            delBtn.style.cssText = 'width:2.75vh;margin:1vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
             delBtn.addEventListener('click', () => {
                 data.choices.splice(idx, 1);
                 manager.rules.splice(idx, 1);
