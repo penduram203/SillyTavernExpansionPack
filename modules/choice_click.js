@@ -364,6 +364,11 @@
         const targetEntry = target.entry.uid === null || target.entry.uid === undefined
             ? { ...target.entry, uid: target.uid }
             : target.entry;
+        const canResolve = typeof lbe.resolveChoicesForDisplay === 'function';
+        const displayChoices = canResolve
+            ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data)
+            : target.data.choices;
+        const source = { worldName, entry: targetEntry, autoManage: true, managementResolved: canResolve };
 
         const blocks = Array.from(document.querySelectorAll('.lbe-choices-block'));
         const currentBlock = blocks.reverse().find(block => block.dataset.lbeAutoManage === 'true');
@@ -382,22 +387,14 @@
                 }
             }
             if (messageIndex >= 0) {
-                block = lbe.renderChoicesBlock(messageIndex, target.data.choices, {
-                    worldName,
-                    entry: targetEntry,
-                    autoManage: true,
-                });
+                block = lbe.renderChoicesBlock(messageIndex, displayChoices, source);
                 rendered = !!block;
             }
         }
         if (!block) return true;
         if (!rendered) {
             if (!lbe.updateChoicesBlock) return true;
-            const updated = lbe.updateChoicesBlock(block, target.data.choices, {
-                worldName,
-                entry: targetEntry,
-                autoManage: true,
-            });
+            const updated = lbe.updateChoicesBlock(block, displayChoices, source);
             if (!updated) return true;
         }
         _lastClickTime = Date.now();
@@ -457,6 +454,7 @@
 
     async function _managementProcessBlock(blockEl, preloadedContext = null) {
         if (!blockEl || blockEl.getAttribute(MANAGEMENT_PROCESSING_ATTR) === '1') return;
+        if (blockEl.dataset.lbeManagementResolved === 'true') return;
         blockEl.setAttribute(MANAGEMENT_PROCESSING_ATTR, '1');
         try {
             const context = preloadedContext || await _managementGetBlockContext(blockEl);
