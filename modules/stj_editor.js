@@ -6635,6 +6635,43 @@ setTimeout(forceCleanGhostDom, 2500);
         return { positions, children };
     }
 
+    function _stjGetAcyclicTreeGraph(graph) {
+        const nodeSet = new Set(graph.allNodes);
+        const children = new Map();
+        const parents = new Map([...nodeSet].map(node => [node, []]));
+        const visited = new Set();
+        const visiting = new Set();
+
+        const visit = (node) => {
+            visited.add(node);
+            visiting.add(node);
+            const kids = [];
+            for (const child of graph.children.get(node) || []) {
+                if (!nodeSet.has(child) || visiting.has(child)) continue;
+                kids.push(child);
+                if (!visited.has(child)) visit(child);
+            }
+            visiting.delete(node);
+            children.set(node, kids);
+            for (const child of kids) parents.get(child).push(node);
+        };
+
+        const indegree = new Map([...nodeSet].map(node => [node, 0]));
+        for (const node of nodeSet) {
+            for (const child of graph.children.get(node) || []) {
+                if (nodeSet.has(child)) indegree.set(child, indegree.get(child) + 1);
+            }
+        }
+        const startNodes = [
+            ...[...nodeSet].filter(node => indegree.get(node) === 0).sort(),
+            ...[...nodeSet].filter(node => indegree.get(node) !== 0).sort(),
+        ];
+        for (const node of startNodes) {
+            if (!visited.has(node)) visit(node);
+        }
+        return { children, parents, allNodes: nodeSet };
+    }
+
     function _stjComputeTreeLayoutLayered(graph) {
         const { children, parents, allNodes } = graph;
         const nodes = [...allNodes];
@@ -6825,7 +6862,10 @@ setTimeout(forceCleanGhostDom, 2500);
             cursorY += maxY - minY + STJ_TREE_V_GAP * 2;
         }
 
-        if (hasCycle) return _stjComputeTreeLayout(graph);
+        if (hasCycle) {
+            const layout = _stjComputeTreeLayoutLayered(_stjGetAcyclicTreeGraph(graph));
+            return { positions: layout.positions, children };
+        }
 
         for (const node of isolated.sort()) {
             positions.set(node, { x: 0, y: cursorY });
@@ -6851,15 +6891,6 @@ setTimeout(forceCleanGhostDom, 2500);
             }
         }
         return reverseConnections;
-    }
-
-    function _stjGetTreeLayoutRestorePositions(positions, basePositions, reverseConnections) {
-        if (reverseConnections.size === 0 || basePositions.size === 0) return null;
-        if (![...positions.keys()].every(keyword => basePositions.has(keyword))) return null;
-        return new Map([...positions.keys()].map(keyword => [
-            keyword,
-            { ...basePositions.get(keyword) },
-        ]));
     }
 
     function _stjDrawConnections(container, positions, children, additionalReverseConnections = null) {
@@ -6944,8 +6975,6 @@ setTimeout(forceCleanGhostDom, 2500);
     let _stjTreeLayoutInFlight = false;
     let _stjTreeLayoutPending = false;
     let _stjLastGraphSignature = '';
-    let _stjLastTreeBaseLayout = null;
-    let _stjTreeLayoutTransaction = null;
 
     function _stjBuildGraphSignature(graph) {
         if (!graph) return '';
@@ -6958,24 +6987,6 @@ setTimeout(forceCleanGhostDom, 2500);
         }
         edges.sort();
         return `${nodes.join('|')}#${edges.join(',')}`;
-    }
-
-    function _stjCaptureTreeBaseLayout(container, charName) {
-        if (!container || !charName) return;
-        const basePositions = _stjLastTreeBaseLayout?.charName === charName
-            ? new Map(_stjLastTreeBaseLayout.basePositions)
-            : new Map();
-        container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
-            const keyword = getCellKeyword(cell).trim();
-            const x = parseFloat(cell.dataset.stjBaseLeft);
-            const y = parseFloat(cell.dataset.stjBaseTop);
-            if (keyword && Number.isFinite(x) && Number.isFinite(y)) {
-                basePositions.set(keyword, { x, y });
-            }
-        });
-        if (basePositions.size > 0) {
-            _stjLastTreeBaseLayout = { charName, basePositions };
-        }
     }
 
     function _stjSyncStandalonePanel(containerEl, graph) {
@@ -7087,25 +7098,6 @@ setTimeout(forceCleanGhostDom, 2500);
             container.classList.add('stj-tree-mode');
             const startCharName = document.getElementById('stj_char_name_display')?.textContent;
             if (!startCharName) return;
-            const layoutCharName = String(startCharName).trim();
-            _stjCaptureTreeBaseLayout(container, layoutCharName);
-            let basePositions = _stjLastTreeBaseLayout?.charName === layoutCharName
-                ? new Map(_stjLastTreeBaseLayout.basePositions)
-                : new Map();
-            const now = Date.now();
-            const shouldStartTransaction = !_stjTreeLayoutTransaction
-                || _stjTreeLayoutTransaction.charName !== layoutCharName
-                || now - _stjTreeLayoutTransaction.startedAt > 5000;
-            if (shouldStartTransaction) {
-                _stjTreeLayoutTransaction = basePositions.size > 0 ? {
-                    charName: layoutCharName,
-                    basePositions: new Map(basePositions),
-                    startedAt: now,
-                } : null;
-            } else {
-                basePositions = new Map(_stjTreeLayoutTransaction.basePositions);
-            }
-
             // 前回の独立セル・特殊要素の配置を一旦リセットしてから再計算
             container.querySelectorAll('.stj-tree-bottom-left-other .stj-keyword-item, .stj-standalone-cell-item').forEach((cell) => {
                 delete cell.dataset.stjIsOtherCell;
@@ -7134,8 +7126,6 @@ setTimeout(forceCleanGhostDom, 2500);
                     cell.style.width = STJ_TREE_CELL_W + 'px';
                     cell.style.height = STJ_TREE_CELL_H + 'px';
                 });
-                _stjLastTreeBaseLayout = null;
-                _stjTreeLayoutTransaction = null;
                 const emptySig = `cells:${cellCount}#`;
                 const prevHeight = parseFloat(container.style.height) || 0;
                 const graphChanged = _stjLastGraphSignature !== emptySig;
@@ -7159,7 +7149,7 @@ setTimeout(forceCleanGhostDom, 2500);
             const prevHeight = parseFloat(container.style.height) || 0;
             _stjLastGraphSignature = nextSignature;
  
-            let { positions, children } = _stjComputeTreeLayoutLayered(graph);
+            const { positions, children } = _stjComputeTreeLayoutLayered(graph);
 
             const connectedSet = new Set();
             for (const [parentKw, childKws] of (graph?.children || new Map()).entries()) {
@@ -7176,12 +7166,6 @@ setTimeout(forceCleanGhostDom, 2500);
             }
 
             const reverseConnections = _stjGetReverseTreeConnections(positions, children);
-            const restoredPositions = _stjGetTreeLayoutRestorePositions(
-                positions,
-                basePositions,
-                reverseConnections
-            );
-            if (restoredPositions) positions = restoredPositions;
 
             container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
                 const kw = getCellKeyword(cell).trim();
@@ -7212,8 +7196,8 @@ setTimeout(forceCleanGhostDom, 2500);
                     minY = Math.min(minY, pos.y);
                 }
             }
-            const offsetX = restoredPositions ? 0 : STJ_TREE_PADDING - minX;
-            const offsetY = restoredPositions ? 0 : STJ_TREE_PADDING - minY;
+            const offsetX = STJ_TREE_PADDING - minX;
+            const offsetY = STJ_TREE_PADDING - minY;
 
             const unpositioned = [];
             container.querySelectorAll(':scope > .stj-keyword-item').forEach(cell => {
@@ -7261,13 +7245,6 @@ setTimeout(forceCleanGhostDom, 2500);
                 });
             }
 
-            _stjLastTreeBaseLayout = {
-                charName: layoutCharName,
-                basePositions: new Map([...positions].map(([keyword, pos]) => [
-                    keyword,
-                    { x: pos.x + offsetX, y: pos.y + offsetY },
-                ])),
-            };
             _stjDrawConnections(container, offsetPositions, children, reverseConnections);
 
             applyTreeScaleToContainer(container);
@@ -7332,10 +7309,6 @@ setTimeout(forceCleanGhostDom, 2500);
 
         const container = document.getElementById('stj_keywords_container');
         if (!container) return;
-        const charName = document.getElementById('stj_char_name_display')?.textContent?.trim()
-            || String(detectCharacterNameFromDOM() || '').trim();
-        _stjCaptureTreeBaseLayout(container, charName);
-
         const activeKeys = Object.keys(imageMap).filter(k => k !== 'default' && k !== 'thumbnail');
 
         if (preserveOrder) {
