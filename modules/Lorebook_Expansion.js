@@ -301,6 +301,9 @@ function resolveChoiceManager(data, variables) {
         result.visibleIndexes = [];
         result.randomIndexes = randomIndexes;
     }
+    if (hasConditionalRules) {
+        result.visibleIndexes = [];
+    }
     return result;
 }
 
