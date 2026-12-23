@@ -557,6 +557,8 @@
     // ============================================================
     async function handleChoiceClick(item, event) {
         if (!item) return;
+        const isAutoSelect = item.dataset?.lbeAutoSelect === 'true';
+        if (isAutoSelect && item.dataset) delete item.dataset.lbeAutoSelect;
         const num = getSendValue(item);
         if (!num) {
             console.warn(LOG, '選択肢テキストが空です');
@@ -586,7 +588,7 @@
         }
     
         const now = Date.now();
-        if (now - _lastClickTime < CLICK_DEBOUNCE_MS) {
+        if (!isAutoSelect && now - _lastClickTime < CLICK_DEBOUNCE_MS) {
             console.debug(LOG, '連打防止のためスキップ');
             return;
         }
