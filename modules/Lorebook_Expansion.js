@@ -1727,9 +1727,15 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
 }
 
 async function resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache = new Map(), options = {}) {
-    const choices = Array.isArray(data?.choices) ? data.choices : [];
     const uid = getChoiceEntryUid(entries, entry);
     const visited = new Set();
+    if (options.resolveRootManagement) {
+        const rootData = isManagementEntry(data) ? data : getChoiceEntryData(worldName, entry, uid);
+        if (isManagementEntry(rootData)) {
+            return resolveManagementChoicesForDisplay(worldName, entries, entry, rootData, visited, variablesCache, options);
+        }
+    }
+    const choices = Array.isArray(data?.choices) ? data.choices : [];
     if (entry) visited.add(uid === null ? entry : String(uid));
     const result = [];
     for (const choice of choices) {

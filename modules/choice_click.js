@@ -367,6 +367,7 @@
         const canResolve = typeof lbe.resolveChoicesForDisplay === 'function';
         const autoOptions = {
             allowAutoSelect: !sourceBlock || sourceBlock.dataset.lbeAutoManage !== 'false',
+            resolveRootManagement: true,
             autoSelect: {},
         };
         const displayChoices = canResolve
