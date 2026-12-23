@@ -391,6 +391,20 @@ label[for="sd_resolution"] {
     white-space: nowrap !important;
 }
 
+.lbe-management-controls {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.lbe-management-display-select {
+    flex: 0 0 auto;
+    width: auto !important;
+}
+
 .lbe-management-bar {
     align-items: center;
     gap: 6px;

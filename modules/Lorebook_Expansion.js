@@ -2986,9 +2986,12 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             onChange(data);
             renderChoices();
         });
+        const managementControls = document.createElement('div');
+        managementControls.className = 'lbe-management-controls';
+        managementControls.appendChild(managementBtn);
+        managementControls.appendChild(displaySelect);
         actions.appendChild(addBtn);
-        actions.appendChild(managementBtn);
-        actions.appendChild(displaySelect);
+        actions.appendChild(managementControls);
         choicesContainer.appendChild(actions);
         updateManagementControls();
     }
