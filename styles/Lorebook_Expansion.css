@@ -476,6 +476,15 @@ label[for="sd_resolution"] {
     font-size: 12px;
 }
 
+.lbe-management-entry [name="keywordsAndLogicBlock"],
+.lbe-management-entry textarea[name="content"],
+.lbe-management-entry input[name="content"],
+.lbe-management-entry .lbe-template-row,
+.lbe-management-entry .lbe-img-prompt,
+.lbe-management-entry .lbe-negative-prompt {
+    visibility: collapse !important;
+}
+
 .lbe-management-entry textarea[name="content"],
 .lbe-management-entry input[name="content"],
 .lbe-management-entry textarea[name="key"],
