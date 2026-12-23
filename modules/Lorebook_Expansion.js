@@ -2744,6 +2744,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
         data.choiceManager.rules.forEach((rule, index) => {
             rule.choiceIndex = index;
             if (!CHOICE_MANAGER_MODES.includes(rule.mode)) rule.mode = 'manual';
+            if (data.choiceManager.enabled === true && rule.mode === 'manual') rule.mode = 'condition';
             if (!Array.isArray(rule.conditions)) rule.conditions = [];
         });
         return data.choiceManager;
@@ -2761,25 +2762,6 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
 
         const managerBar = document.createElement('div');
         managerBar.className = 'lbe-management-bar';
-        const defaultLabel = document.createElement('label');
-        defaultLabel.className = 'lbe-management-label';
-        defaultLabel.textContent = '既定の動作';
-        const defaultSelect = document.createElement('select');
-        defaultSelect.className = 'lbe-management-default text_pole';
-        defaultSelect.title = '条件に一致しない場合の選択方法';
-        for (const [value, label] of [['manual', '手動選択'], ['random', 'ランダム選択']]) {
-            const option = document.createElement('option');
-            option.value = value;
-            option.textContent = label;
-            defaultSelect.appendChild(option);
-        }
-        defaultSelect.value = manager.defaultMode;
-        defaultSelect.addEventListener('change', () => {
-            manager.defaultMode = defaultSelect.value === 'random' ? 'random' : 'manual';
-            onChange(data);
-        });
-        managerBar.appendChild(defaultLabel);
-        managerBar.appendChild(defaultSelect);
         const randomLabelInput = document.createElement('input');
         randomLabelInput.type = 'text';
         randomLabelInput.className = 'lbe-management-random-label text_pole';
@@ -2791,10 +2773,6 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             onChange(data);
         });
         managerBar.appendChild(randomLabelInput);
-        const hint = document.createElement('span');
-        hint.className = 'lbe-management-hint';
-        hint.textContent = '条件が一致した選択肢を優先します';
-        managerBar.appendChild(hint);
         managerBar.style.display = manager.enabled ? 'flex' : 'none';
         choicesContainer.appendChild(managerBar);
 
@@ -2813,7 +2791,6 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
                 modeSelect.className = 'lbe-choice-mode text_pole';
                 modeSelect.title = 'この選択肢への分岐方法';
                 for (const [value, label] of [
-                    ['manual', '手動'],
                     ['random', 'ランダム'],
                     ['condition', '条件で表示'],
                     ['auto', '条件で選択'],
@@ -2968,7 +2945,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             if (!Array.isArray(data.choices)) data.choices = [];
             if (data.choices.length === 0) manager.rules = [];
             data.choices.push('');
-            manager.rules.push({ choiceIndex: data.choices.length - 1, mode: 'manual', conditions: [] });
+            manager.rules.push({ choiceIndex: data.choices.length - 1, mode: manager.enabled ? 'condition' : 'manual', conditions: [] });
             onChange(data);
             renderChoices();
         });
@@ -2980,6 +2957,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
         managementBtn.title = manager.enabled ? '通常エントリに戻す' : '選択肢を管理エントリとして処理する';
         managementBtn.addEventListener('click', () => {
             manager.enabled = !manager.enabled;
+            ensureManagerRules();
             onChange(data);
             renderChoices();
         });
