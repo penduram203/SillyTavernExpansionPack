@@ -248,6 +248,8 @@
             'lbe.choice.add': '＋ Add choice',
             'lbe.choice.up_title': 'Move choice up',
             'lbe.choice.down_title': 'Move choice down',
+            'lbe.start_entry': 'Start entry',
+            'lbe.start_entry.title': 'Register this entry as the character\'s start entry',
 
             // === Random Prompt Wildcard / Recommended LoRA ===
             'rpw.title': 'Random Prompt Wildcard Settings',
@@ -570,6 +572,8 @@
             'lbe.choice.add': '＋ 選択肢を追加',
             'lbe.choice.up_title': '選択肢を上に移動',
             'lbe.choice.down_title': '選択肢を下に移動',
+            'lbe.start_entry': '開始エントリ化',
+            'lbe.start_entry.title': 'このエントリを開始エントリに設定する',
 
             // === Random Prompt Wildcard / 推奨 LoRA ===
             'rpw.title': 'キャラ別Wildcard',

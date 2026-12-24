@@ -70,6 +70,30 @@
         } catch (e) { return false; }
     }
 
+    async function resolveGameStartValue() {
+        try {
+            const startEntry = await window.LorebookExpansion?.getStartEntry?.();
+            const name = typeof startEntry === 'string' ? startEntry : startEntry?.name;
+            if (typeof name === 'string' && name.trim()) return name.trim();
+        } catch (error) {
+            console.warn(LOG, '開始エントリ名の取得に失敗しました:', error);
+        }
+        return GAME_START_NUMBER;
+    }
+
+    async function updateGameStartButtonTitle(btn) {
+        if (!btn || btn.classList.contains('game-reset-choice')) return;
+        const value = await resolveGameStartValue();
+        if (btn.isConnected === false) return;
+        btn.title = `クリックで「${value}」を送信`;
+    }
+
+    function updateGameStartButtonTitles() {
+        document.querySelectorAll('.game-start-choice:not(.game-reset-choice)').forEach(btn => {
+            updateGameStartButtonTitle(btn);
+        });
+    }
+
     // ============================================================
     // 汎用ヘルパー
     // ============================================================
@@ -113,15 +137,21 @@
         return cs.display !== 'none' && cs.visibility !== 'hidden';
     }
 
-    function sendMessage(textarea) {
-        const sendBtn = document.getElementById('send_but');
-        if (sendBtn) { sendBtn.click(); return true; }
-        const ev = new KeyboardEvent('keydown', {
-            key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
-            bubbles: true, cancelable: true,
-        });
-        textarea.dispatchEvent(ev);
-        return false;
+    function sendMessage(textarea, skipManagementGuard = false) {
+        const skipGuard = skipManagementGuard && window.__lbeManagementSendGuardInstalled === true;
+        if (skipGuard) textarea.dataset.choiceClickSkipManagementGuard = 'true';
+        try {
+            const sendBtn = document.getElementById('send_but');
+            if (sendBtn) { sendBtn.click(); return true; }
+            const ev = new KeyboardEvent('keydown', {
+                key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
+                bubbles: true, cancelable: true,
+            });
+            textarea.dispatchEvent(ev);
+            return false;
+        } finally {
+            if (skipGuard) delete textarea.dataset.choiceClickSkipManagementGuard;
+        }
     }
 
     function flashItem(item, mode) {
@@ -223,7 +253,8 @@
 
     function _managementSendGuard(event) {
         const textarea = document.getElementById('send_textarea');
-        if (!textarea || !_isManagementEntryValue(textarea.value)) return;
+        if (!textarea || textarea.dataset.choiceClickSkipManagementGuard === 'true') return;
+        if (!_isManagementEntryValue(textarea.value)) return;
         event.preventDefault();
         event.stopImmediatePropagation();
         _tryManagementNavigation(textarea.value, null);
@@ -735,7 +766,7 @@
             ? 'クリックでチャットをリセットしてゲームを最初からやり直す'
             : `クリックで「${GAME_START_NUMBER}」を送信`);
 
-        const handler = (e) => {
+        const handler = async (e) => {
             if (e) { e.preventDefault(); e.stopPropagation(); }
             const now = Date.now();
             if (now - _lastClickTime < CLICK_DEBOUNCE_MS) return;
@@ -750,14 +781,16 @@
                     try { setupFirstMessageAsChoice(); } catch (err) { /* ignore */ }
                 }
 
+                const value = await resolveGameStartValue();
+                if (charName && _getCurrentCharName() !== charName) return;
                 const textarea = document.getElementById('send_textarea');
                 if (!textarea) {
                     console.warn(LOG, '#send_textarea が見つかりません');
                     return;
                 }
-                setTextareaValue(textarea, GAME_START_NUMBER);
+                setTextareaValue(textarea, value);
                 flashItem(btn, 'sending');
-                sendMessage(textarea);
+                sendMessage(textarea, true);
             }
         };
 
@@ -769,6 +802,7 @@
             }
         });
 
+        if (!isReset) updateGameStartButtonTitle(btn);
         return btn;
     }
 
@@ -1106,7 +1140,10 @@
             });
             on('CHARACTER_SELECTED', () => {
                 _refreshManagementEntryIndex(true);
-                setTimeout(checkAndResetStateOnChatChanged, 300);
+                setTimeout(() => {
+                    checkAndResetStateOnChatChanged();
+                    updateGameStartButtonTitles();
+                }, 300);
             });
         };
         tryInstall();
@@ -1178,6 +1215,8 @@ function init() {
     window.addEventListener('lbe-lex-data-updated', () => {
         _refreshManagementEntryIndex(true);
         _managementScheduleRefresh();
+        setupFirstMessageAsChoice();
+        updateGameStartButtonTitles();
     });
     setupObserver();
     console.log(LOG, '初期化完了');

@@ -329,6 +329,7 @@ function normalizeLexData(raw) {
             selectedTemplate: '0',
             choices: [],
             choiceManager: createDefaultChoiceManager(),
+            startEntry: false,
             variables: [],
         };
     }
@@ -401,6 +402,7 @@ function normalizeLexData(raw) {
         selectedTemplate,
         choices,
         choiceManager,
+        startEntry: raw.startEntry === true || raw.startEntry === 1 || raw.startEntry === '1',
 
         variables: Array.isArray(raw.variables)
             ? raw.variables
@@ -1011,6 +1013,7 @@ function getDataFor(worldName, uid, entry) {
         selectedTemplate: '0',
         choices: [],
         choiceManager: createDefaultChoiceManager(),
+        startEntry: false,
         variables: [],
     };
 
@@ -1048,21 +1051,25 @@ function getDataFor(worldName, uid, entry) {
 
         const aliasHasChoiceManager = aliasData.choiceManager?.enabled === true ||
             (Array.isArray(aliasData.choiceManager?.rules) && aliasData.choiceManager.rules.length > 0);
+        const startEntry = aliasData.startEntry === true || namedData?.startEntry === true;
 
         // alias側が空でも、名前キー側に選択肢が残っていればそちらを優先する
         if (aliasData.choices.length === 0 && namedData && namedData.choices.length > 0) {
-            if (aliasHasChoiceManager) {
-                const mergedData = {
-                    ...namedData,
-                    choiceManager: aliasData.choiceManager,
-                };
-                store[uidAliasKey] = mergedData;
-                saveLexStore();
-                return mergedData;
-            }
-            store[uidAliasKey] = namedData;
+            const mergedData = {
+                ...namedData,
+                choiceManager: aliasHasChoiceManager ? aliasData.choiceManager : namedData.choiceManager,
+                startEntry,
+            };
+            store[uidAliasKey] = mergedData;
             saveLexStore();
-            return namedData;
+            return mergedData;
+        }
+
+        if (startEntry !== aliasData.startEntry) {
+            const mergedData = { ...aliasData, startEntry };
+            store[uidAliasKey] = mergedData;
+            saveLexStore();
+            return mergedData;
         }
 
         return aliasData;
@@ -1184,6 +1191,94 @@ function setDataFor(worldName, uid, entry, data) {
     } catch (e) { /* ignore */ }
 }
 
+function getStartEntryName(entry, uid) {
+    const comment = typeof entry?.comment === 'string' ? entry.comment.trim() : '';
+    if (comment) return comment;
+    const key = getEntryKeys(entry)
+        .map(value => String(value ?? '').trim())
+        .find(Boolean);
+    if (key) return key;
+    return uid === null || uid === undefined ? '' : String(uid);
+}
+
+function findStartEntry(worldName, entries) {
+    if (!worldName || !entries || typeof entries !== 'object') return null;
+    for (const [key, entry] of Object.entries(entries)) {
+        if (!entry) continue;
+        const uid = entry.uid ?? key;
+        const data = getDataFor(worldName, uid, entry);
+        if (data?.startEntry !== true) continue;
+        return {
+            worldName,
+            uid: String(uid),
+            entry,
+            data,
+            name: getStartEntryName(entry, uid),
+        };
+    }
+    return null;
+}
+
+async function getStartEntry(worldName = getChoicesWorldName()) {
+    if (!worldName) return null;
+    const entries = await loadWorldInfoEntriesByName(worldName);
+    return findStartEntry(worldName, entries);
+}
+
+function syncStartEntryCheckboxes(worldName, activeUid) {
+    document.querySelectorAll('.lbe-section').forEach(section => {
+        if (section.getAttribute('data-lbe-world-name') !== worldName) return;
+        const checkbox = section.querySelector('.lbe-start-entry-checkbox');
+        if (!checkbox) return;
+        checkbox.checked = activeUid !== null && activeUid !== undefined &&
+            String(section.getAttribute(ATTR_UID)) === String(activeUid);
+    });
+}
+
+const _startEntryUpdateQueues = new Map();
+
+async function setStartEntry(worldName, uid, entry, data, enabled) {
+    if (!worldName || uid === null || uid === undefined) return null;
+    const previous = _startEntryUpdateQueues.get(worldName) || Promise.resolve();
+    const operation = previous.catch(() => {}).then(async () => {
+        const nextData = data || getDataFor(worldName, uid, entry);
+        nextData.startEntry = enabled === true;
+        let entries = null;
+        if (enabled) {
+            entries = await loadWorldInfoEntriesByName(worldName);
+            if (!entries) throw new Error(`世界情報エントリを取得できません: ${worldName}`);
+            for (const [key, otherEntry] of Object.entries(entries)) {
+                if (!otherEntry) continue;
+                const otherUid = otherEntry.uid ?? key;
+                if (String(otherUid) === String(uid)) continue;
+                const otherData = getDataFor(worldName, otherUid, otherEntry);
+                if (otherData?.startEntry !== true) continue;
+                otherData.startEntry = false;
+                setDataFor(worldName, otherUid, otherEntry, otherData);
+            }
+        }
+        setDataFor(worldName, uid, entry, nextData);
+        const activeUid = enabled ? String(uid) : null;
+        syncStartEntryCheckboxes(worldName, activeUid);
+        if (!enabled) return null;
+        return {
+            worldName,
+            uid: String(uid),
+            entry,
+            data: getDataFor(worldName, uid, entry),
+            name: getStartEntryName(entry, uid),
+        };
+    });
+    _startEntryUpdateQueues.set(worldName, operation);
+    try {
+        return await operation;
+    } finally {
+        if (_startEntryUpdateQueues.get(worldName) === operation) {
+            _startEntryUpdateQueues.delete(worldName);
+        }
+    }
+}
+
 function getExpansionData(entry) {
     const empty = {
         img_prompt: '',
@@ -1193,6 +1288,7 @@ function getExpansionData(entry) {
         selectedTemplate: '0',
         choices: [],
         choiceManager: createDefaultChoiceManager(),
+        startEntry: false,
         variables: [],
     };
 
@@ -2125,10 +2221,11 @@ function applyManagementEntryState(entryEl, enabled, section = null) {
     }
 }
 
-function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
+function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, entry = null) {
     const section = document.createElement('div');
     section.className = UI_SECTION_CLASS;
     section.setAttribute(ATTR_UID, String(uid));
+    section.setAttribute('data-lbe-world-name', worldName);
     section.style.cssText = 'display:flex;flex-direction:column;gap:3px;margin:2px 0;padding:2px 0;';
 
     // ── data の正規化（念のため） ──
@@ -3036,10 +3133,35 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             onChange(data);
             renderChoices();
         });
+        const startEntryLabel = document.createElement('label');
+        startEntryLabel.className = 'lbe-start-entry-control';
+        startEntryLabel.title = _t('lbe.start_entry.title', 'このエントリを開始エントリに設定する');
+        const startEntryCheckbox = document.createElement('input');
+        startEntryCheckbox.type = 'checkbox';
+        startEntryCheckbox.className = 'lbe-start-entry-checkbox';
+        startEntryCheckbox.checked = data.startEntry === true;
+        startEntryCheckbox.addEventListener('change', async () => {
+            const enabled = startEntryCheckbox.checked;
+            startEntryCheckbox.disabled = true;
+            try {
+                const targetEntry = entry || buildFallbackEntryFromDOM(entryEl, uid, worldName) || { uid };
+                await setStartEntry(worldName, uid, targetEntry, data, enabled);
+            } catch (error) {
+                startEntryCheckbox.checked = !enabled;
+                console.warn(LOG, '開始エントリ設定エラー:', error);
+            } finally {
+                startEntryCheckbox.disabled = false;
+            }
+        });
+        const startEntryText = document.createElement('span');
+        startEntryText.textContent = _t('lbe.start_entry', '開始エントリ化');
+        startEntryLabel.appendChild(startEntryCheckbox);
+        startEntryLabel.appendChild(startEntryText);
         const managementControls = document.createElement('div');
         managementControls.className = 'lbe-management-controls';
         managementControls.appendChild(managementBtn);
         managementControls.appendChild(displaySelect);
+        managementControls.appendChild(startEntryLabel);
         actions.appendChild(addBtn);
         actions.appendChild(managementControls);
         choicesContainer.appendChild(actions);
@@ -3367,10 +3489,12 @@ async function injectExpansionSections() {
         const data = getDataFor(worldName, uid, entry);
 
         const onChange = (newData) => {
+            const storedData = getDataFor(worldName, uid, entry);
+            newData.startEntry = storedData?.startEntry === true;
             setDataFor(worldName, uid, entry, newData);
         };
 
-        const section = buildExpansionSection(uid, worldName, data, onChange, entryEl);
+        const section = buildExpansionSection(uid, worldName, data, onChange, entryEl, entry);
 
         const { parent, ref } = findInsertionPoint(entryEl);
         if (ref) {
@@ -4096,6 +4220,10 @@ setupEntryRenameHook();
 window.LorebookExpansion = {
     getDataFor,
     setDataFor,
+    getStartEntry,
+    setStartEntry,
+    getStartEntryName,
+    findStartEntry,
     removeEntryData: (worldName, charKey) => removeLexDataEverywhere(worldName, charKey),
     getData: getExpansionData,
     setData: setExpansionData,

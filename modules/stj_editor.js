@@ -195,6 +195,9 @@
                 outline: 3px solid var(--stj-reverse-color, #ff9f43) !important;
                 outline-offset: 2px !important;
             }
+            #stj_keywords_container.stj-tree-mode > .stj-keyword-item.stj-start-entry {
+                border: 4px solid #ffffff !important;
+            }
             #stj_keywords_container.stj-tree-mode > .stj-keyword-item > .stj-image-preview {
                 flex: 1 1 auto;
                 min-height: 0;
@@ -7333,6 +7336,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 _stjTreeLayoutPending = false;
                 _stjScheduleTreeLayout();
             }
+            _stjScheduleStartEntryRefresh();
         }
     }
 
@@ -7342,6 +7346,63 @@ setTimeout(forceCleanGhostDom, 2500);
         _stjTreeLayoutTimer = setTimeout(() => {
             _stjTreeLayoutTimer = null;
             _stjApplyTreeLayout().catch(e => console.warn('[STJ Editor] ツリーレイアウトエラー:', e));
+        }, 100);
+    }
+
+    let _stjStartEntryRefreshTimer = null;
+    let _stjStartEntryRefreshGeneration = 0;
+
+    function _stjApplyStartEntryDecoration(startEntry) {
+        const container = document.getElementById('stj_keywords_container');
+        if (!container) return;
+        const entry = startEntry && typeof startEntry === 'object' ? startEntry.entry : null;
+        const uid = startEntry && typeof startEntry === 'object' && startEntry.uid !== undefined
+            ? String(startEntry.uid)
+            : '';
+        const name = typeof startEntry === 'string' ? startEntry : startEntry?.name;
+        const keywords = new Set();
+        if (name) keywords.add(String(name).trim());
+        if (entry?.comment) keywords.add(String(entry.comment).trim());
+        const entryKeys = window.LorebookExpansion?.getEntryKeys?.(entry) || [];
+        for (const key of entryKeys) {
+            const keyword = String(key ?? '').trim();
+            if (keyword) keywords.add(keyword);
+        }
+        for (const cell of container.querySelectorAll(':scope > .stj-keyword-item')) {
+            const cellUid = getCellUid(cell);
+            const keyword = getCellKeyword(cell).trim();
+            const matched = !!startEntry && (
+                (uid && cellUid === uid) || keywords.has(keyword)
+            );
+            cell.classList.toggle('stj-start-entry', matched);
+        }
+    }
+
+    async function _stjRefreshStartEntryDecoration() {
+        const generation = ++_stjStartEntryRefreshGeneration;
+        const container = document.getElementById('stj_keywords_container');
+        if (!container) return;
+        const worldName = getCharacterWorldInfoName()
+            || window.LorebookExpansion?.getChoicesWorldName?.()
+            || window.LorebookExpansion?.getCurrentWorldName?.()
+            || '';
+        let startEntry = null;
+        try {
+            startEntry = await window.LorebookExpansion?.getStartEntry?.(worldName);
+        } catch (error) {
+            console.warn('[STJ Editor] 開始エントリ装飾の取得エラー:', error);
+        }
+        if (generation !== _stjStartEntryRefreshGeneration) return;
+        _stjApplyStartEntryDecoration(startEntry);
+    }
+
+    function _stjScheduleStartEntryRefresh() {
+        if (_stjStartEntryRefreshTimer) clearTimeout(_stjStartEntryRefreshTimer);
+        _stjStartEntryRefreshTimer = setTimeout(() => {
+            _stjStartEntryRefreshTimer = null;
+            _stjRefreshStartEntryDecoration().catch(error => {
+                console.warn('[STJ Editor] 開始エントリ装飾エラー:', error);
+            });
         }, 100);
     }
 
