@@ -192,7 +192,7 @@
                 transition: left 0.15s ease, top 0.15s ease;
             }
             #stj_keywords_container.stj-tree-mode > .stj-keyword-item.stj-reverse-connection {
-                outline: 3px solid #ff9f43 !important;
+                outline: 3px solid var(--stj-reverse-color, #ff9f43) !important;
                 outline-offset: 2px !important;
             }
             #stj_keywords_container.stj-tree-mode > .stj-keyword-item > .stj-image-preview {
@@ -6399,6 +6399,9 @@ setTimeout(forceCleanGhostDom, 2500);
     const STJ_TREE_H_GAP = 100;
     const STJ_TREE_V_GAP = 30;
     const STJ_TREE_PADDING = 40;
+    const STJ_REVERSE_CONNECTION_COLORS = [
+        '#ef4444', '#ff9f43', '#facc15', '#22c55e', '#3b82f6', '#a855f7', '#ec4899',
+    ];
 
     function _stjToHalfWidth(str) {
         return String(str).replace(/[Ａ-Ｚａ-ｚ０-９]/g, c =>
@@ -6940,17 +6943,28 @@ setTimeout(forceCleanGhostDom, 2500);
         if (old) old.remove();
 
         const cells = Array.from(container.querySelectorAll(':scope > .stj-keyword-item'));
-        cells.forEach(cell => cell.classList.remove('stj-reverse-connection'));
-        const markReverseConnection = (keyword) => {
+        cells.forEach(cell => {
+            cell.classList.remove('stj-reverse-connection');
+            cell.style.removeProperty('--stj-reverse-color');
+        });
+        const markReverseConnection = (keyword, color) => {
             const targetKeyword = String(keyword || '').trim();
             for (const cell of cells) {
                 if (String(getCellKeyword(cell) || '').trim() === targetKeyword) {
+                    if (!cell.classList.contains('stj-reverse-connection')) {
+                        cell.style.setProperty('--stj-reverse-color', color);
+                    }
                     cell.classList.add('stj-reverse-connection');
                 }
             }
         };
         const reverseConnections = _stjGetReverseTreeConnections(positions, children);
         for (const key of additionalReverseConnections || []) reverseConnections.add(key);
+        const reverseConnectionKeys = [...reverseConnections].sort();
+        const reverseConnectionColors = new Map(reverseConnectionKeys.map((key, index) => [
+            key,
+            STJ_REVERSE_CONNECTION_COLORS[index % STJ_REVERSE_CONNECTION_COLORS.length],
+        ]));
 
         let maxX = 0, maxY = 0;
         for (const pos of positions.values()) {
@@ -6967,8 +6981,11 @@ setTimeout(forceCleanGhostDom, 2500);
         svg.style.width = svgW + 'px';
         svg.style.height = svgH + 'px';
 
-        for (const key of reverseConnections) {
+        for (const key of reverseConnectionKeys) {
             const [parentKw, childKw] = JSON.parse(key);
+            const color = reverseConnectionColors.get(key) || STJ_REVERSE_CONNECTION_COLORS[0];
+            markReverseConnection(parentKw, color);
+            markReverseConnection(childKw, color);
             const area = _stjGetReverseConnectionArea(positions, parentKw, childKw);
             if (!area) continue;
             const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -6977,9 +6994,9 @@ setTimeout(forceCleanGhostDom, 2500);
             rect.setAttribute('y', String(area.y));
             rect.setAttribute('width', String(area.width));
             rect.setAttribute('height', String(area.height));
-            rect.setAttribute('fill', '#ff9f43');
+            rect.setAttribute('fill', color);
             rect.setAttribute('fill-opacity', '0.12');
-            rect.setAttribute('stroke', '#ff9f43');
+            rect.setAttribute('stroke', color);
             rect.setAttribute('stroke-opacity', '0.7');
             rect.setAttribute('stroke-width', '3');
             svg.appendChild(rect);
@@ -6998,8 +7015,6 @@ setTimeout(forceCleanGhostDom, 2500);
                 const x2 = childPos.x;
                 const y2 = childPos.y + STJ_TREE_CELL_H / 2;
                 if (reverseConnections.has(_stjTreeConnectionKey(parentKw, childKw))) {
-                    markReverseConnection(parentKw);
-                    markReverseConnection(childKw);
                     continue;
                 }
                 const dx = x2 - x1;
