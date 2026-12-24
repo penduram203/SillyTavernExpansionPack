@@ -6919,7 +6919,31 @@ setTimeout(forceCleanGhostDom, 2500);
         return reverseConnections;
     }
 
-    function _stjGetReverseConnectionArea(positions, parentKw, childKw) {
+    function _stjGetTreeComponent(children, startKeyword) {
+        const adjacency = new Map();
+        for (const [parentKw, childKws] of children) {
+            if (!adjacency.has(parentKw)) adjacency.set(parentKw, new Set());
+            for (const childKw of childKws) {
+                if (!adjacency.has(childKw)) adjacency.set(childKw, new Set());
+                adjacency.get(parentKw).add(childKw);
+                adjacency.get(childKw).add(parentKw);
+            }
+        }
+
+        const component = new Set([startKeyword]);
+        const queue = [startKeyword];
+        for (let index = 0; index < queue.length; index++) {
+            const current = queue[index];
+            for (const next of adjacency.get(current) || []) {
+                if (component.has(next)) continue;
+                component.add(next);
+                queue.push(next);
+            }
+        }
+        return component;
+    }
+
+    function _stjGetReverseConnectionArea(positions, parentKw, childKw, children) {
         const parentPos = positions.get(parentKw);
         const childPos = positions.get(childKw);
         if (!parentPos || !childPos) return null;
@@ -6929,7 +6953,9 @@ setTimeout(forceCleanGhostDom, 2500);
         let top = Infinity;
         let bottom = -Infinity;
 
-        for (const pos of positions.values()) {
+        const component = _stjGetTreeComponent(children, parentKw);
+        for (const [keyword, pos] of positions) {
+            if (!component.has(keyword)) continue;
             if (pos.x < left - 0.001 || pos.x + STJ_TREE_CELL_W > right + 0.001) continue;
             top = Math.min(top, pos.y);
             bottom = Math.max(bottom, pos.y + STJ_TREE_CELL_H);
@@ -6986,7 +7012,7 @@ setTimeout(forceCleanGhostDom, 2500);
             const color = reverseConnectionColors.get(key) || STJ_REVERSE_CONNECTION_COLORS[0];
             markReverseConnection(parentKw, color);
             markReverseConnection(childKw, color);
-            const area = _stjGetReverseConnectionArea(positions, parentKw, childKw);
+            const area = _stjGetReverseConnectionArea(positions, parentKw, childKw, children);
             if (!area) continue;
             const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
             rect.classList.add('stj-reverse-connection-area');
