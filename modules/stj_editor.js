@@ -1177,6 +1177,15 @@ async function loadWorldInfoEntries(worldName) {
         return [];
     }
 
+    function isValidKeywordKey(key, validKeywords) {
+        const trimmed = String(key ?? '').trim();
+        if (!trimmed) return false;
+        const parts = trimmed.split(',').map(part => part.trim()).filter(Boolean);
+        return parts.length > 0
+            ? parts.some(part => validKeywords.has(part))
+            : validKeywords.has(trimmed);
+    }
+
     function getLexDataFor(worldName, uid, entry) {
         if (window.LorebookExpansion?.getDataFor) {
             try {
@@ -2964,11 +2973,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 imageMapChanged = true;
                 continue;
             }
-            // カンマ区切りキーの各パートもチェック
-            const parts = trimmed.split(',').map(p => p.trim()).filter(Boolean);
-            const hasValidPart = parts.length > 0
-                ? parts.some(p => validKeywords.has(p))
-                : validKeywords.has(trimmed);
+            const hasValidPart = isValidKeywordKey(trimmed, validKeywords);
             if (!hasValidPart) {
                 const renamedAt =
                     window.__stjRecentImageRenames?.get(String(key)) || 0;
@@ -6329,7 +6334,7 @@ setTimeout(forceCleanGhostDom, 2500);
                         continue;
                     }
                     // ★ 実際のロアブックエントリに存在するキーワードのみ許可
-                    if (k !== 'default' && k !== 'thumbnail' && entriesLoaded && !validKeywords.has(k)) {
+                    if (k !== 'default' && k !== 'thumbnail' && entriesLoaded && !isValidKeywordKey(k, validKeywords)) {
                         console.log(`[STJ Editor] 🧹 loadExistingJSONData: 無効な残骸キー "${k}" を除外`);
                         if (typeof _explicitlyDeletedKeys !== 'undefined' && _explicitlyDeletedKeys) {
                             _explicitlyDeletedKeys.add(k);
@@ -10534,10 +10539,19 @@ if (addBtn) {
                     for (const entry of Object.values(entries)) {
                         if (!entry) continue;
                         const comment = typeof entry.comment === 'string' ? entry.comment.trim() : '';
-                        if (comment) validKeywords.add(comment);
+                        if (comment) {
+                            validKeywords.add(comment);
+                            const normalizedComment = comment.replace(/\s*[（(](?:常時有効|無効|Constant|Disabled)[）)]\s*$/i, '').trim();
+                            if (normalizedComment) validKeywords.add(normalizedComment);
+                        }
                         for (const k of getEntryKeys(entry)) {
                             const trimmed = String(k || '').trim();
                             if (trimmed) validKeywords.add(trimmed);
+                        }
+                        const uid = getEntryUid(entry);
+                        if (uid) {
+                            validKeywords.add(uid);
+                            validKeywords.add(`__uid__${uid}`);
                         }
                     }
                 }
@@ -10578,10 +10592,7 @@ if (addBtn) {
                         continue;
                     }
                     const trimmedKey = String(key).trim();
-                    const parts = trimmedKey.split(',').map(p => p.trim()).filter(Boolean);
-                    const hasValidPart = parts.length > 0
-                        ? parts.some(p => validKeywords.has(p))
-                        : validKeywords.has(trimmedKey);
+                    const hasValidPart = isValidKeywordKey(trimmedKey, validKeywords);
 
                     if (!hasValidPart) {
                         console.log(`[STJ Editor] 🧹 image_display_extension から残骸削除: "${key}"`);

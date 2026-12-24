@@ -2684,6 +2684,11 @@ import('./sound_effects.js').catch(err => {
             }
         };
 
+        let current = null;
+        try {
+            current = await getCurrentVariables();
+        } catch (error) {}
+
         try {
             const entries = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
             if (entries) {
@@ -2696,10 +2701,7 @@ import('./sound_effects.js').catch(err => {
             }
         } catch (error) {}
 
-        try {
-            const current = await getCurrentVariables();
-            if (current?.ok) collect(current);
-        } catch (error) {}
+        if (current?.ok) collect(current);
 
         for (const [name, state] of Object.entries(_variableStateCache)) {
             if (definitions.has(name)) continue;
