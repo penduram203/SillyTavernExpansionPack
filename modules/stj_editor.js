@@ -1406,6 +1406,12 @@ async function loadWorldInfoEntries(worldName) {
         });
     }
 
+    function _stjSetKeywordsContainerViewportHeight(containerEl) {
+        if (containerEl?.id !== 'stj_keywords_container') return;
+        containerEl.style.setProperty('min-height', '100vh');
+        containerEl.style.setProperty('height', '100vh');
+    }
+
     function arrangeTreeControlsAndCompress(containerEl) {
         if (!containerEl || !containerEl.classList.contains('stj-tree-mode')) return;
 
@@ -1673,6 +1679,7 @@ async function loadWorldInfoEntries(worldName) {
         containerEl.style.setProperty('min-height', `${minNeededH}px`);
         containerEl.style.setProperty('height', `${minNeededH}px`);
 
+        _stjSetKeywordsContainerViewportHeight(containerEl);
         containerEl.dataset.stjAppliedScale = String(scale);
         return scale;
     }
@@ -7180,7 +7187,7 @@ setTimeout(forceCleanGhostDom, 2500);
                     cell.style.height = STJ_TREE_CELL_H + 'px';
                 });
                 const emptySig = `cells:${cellCount}#`;
-                const prevHeight = parseFloat(container.style.height) || 0;
+                const prevHeight = container.getBoundingClientRect?.().height || parseFloat(container.style.height) || 0;
                 const graphChanged = _stjLastGraphSignature !== emptySig;
                 _stjLastGraphSignature = emptySig;
                 applyTreeScaleToContainer(container);
@@ -7199,7 +7206,7 @@ setTimeout(forceCleanGhostDom, 2500);
 
             const nextSignature = `cells:${cellCount}#${_stjBuildGraphSignature(graph)}`;
             const graphOrCellChanged = _stjLastGraphSignature !== nextSignature;
-            const prevHeight = parseFloat(container.style.height) || 0;
+            const prevHeight = container.getBoundingClientRect?.().height || parseFloat(container.style.height) || 0;
             _stjLastGraphSignature = nextSignature;
  
             const { positions, children } = _stjComputeTreeLayoutLayered(graph);
@@ -7304,11 +7311,12 @@ setTimeout(forceCleanGhostDom, 2500);
             container.dataset.stjBaseMinW = String(totalWidth);
             container.dataset.stjBaseMinH = String(totalHeight);
             _stjSyncStandalonePanel(container, graph);
-            const currentH = parseFloat(container.style.height) || 0;
+            const currentH = container.getBoundingClientRect?.().height || parseFloat(container.style.height) || 0;
             if (!graphOrCellChanged && prevHeight > 0 && prevHeight <= currentH) {
                 container.style.setProperty('min-height', `${prevHeight}px`);
                 container.style.setProperty('height', `${prevHeight}px`);
             }
+            _stjSetKeywordsContainerViewportHeight(container);
             try {
                 reconcileOrphanedKeywordImages(startCharName);
             } catch (err) {
