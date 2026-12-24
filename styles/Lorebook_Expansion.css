@@ -406,6 +406,20 @@ label[for="sd_resolution"] {
     width: auto !important;
 }
 
+.lbe-start-entry-control {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.lbe-start-entry-checkbox {
+    margin: 0;
+    cursor: pointer;
+}
+
 .lbe-management-bar {
     align-items: center;
     gap: 6px;
