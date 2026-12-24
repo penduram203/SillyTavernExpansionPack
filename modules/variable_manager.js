@@ -1132,6 +1132,21 @@ import('./sound_effects.js').catch(err => {
         } catch (e) { return 'User'; }
     }
 
+    function getPersonaUserName() {
+        try {
+            const el = document.querySelector('#persona_controls #your_name');
+            return (el?.textContent || '').trim();
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function replaceUserNamePlaceholder(name, userName = getPersonaUserName()) {
+        const source = String(name ?? '');
+        if (!source.includes('UserName') || !userName) return source;
+        return source.replace(/UserName/g, () => userName);
+    }
+
     function getCachedEnemyName() {
         return _cachedEnemyName || '敵';
     }
@@ -2002,6 +2017,7 @@ import('./sound_effects.js').catch(err => {
          }
     
          const evaluateFormula = calculateFormula;
+         const personaUserName = getPersonaUserName();
     
          // ★ 計算式をロアブックに永続化するヘルパー（非同期）
          const persistValue = (worldName, uid, entry, varName, newValue) => {
@@ -2189,6 +2205,7 @@ import('./sound_effects.js').catch(err => {
              })),
              battleActive: _battleActive,
              cachedEnemyName: _cachedEnemyName,
+             personaUserName,
          });
          if (signature === _lastRenderKey) {
              return;
@@ -2251,7 +2268,7 @@ import('./sound_effects.js').catch(err => {
                  if (v.displayName === true) {
                      const nameEl = document.createElement('div');
                      nameEl.className = 'variable-manager-value-text variable-name-label';
-                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
+                     nameEl.textContent = replaceUserNamePlaceholder(v._isPaired ? v._pairPrefix : v.name, personaUserName);
                      const nx = parseFloat(v.nameCoordX) || 0;
                      const ny = parseFloat(v.nameCoordY) || 0;
                      
@@ -2355,7 +2372,7 @@ import('./sound_effects.js').catch(err => {
                  if (v.displayName === true) {
                      const nameEl = document.createElement('div');
                      nameEl.className = 'variable-manager-value-text variable-name-label';
-                     nameEl.textContent = v._isPaired ? v._pairPrefix : v.name;
+                     nameEl.textContent = replaceUserNamePlaceholder(v._isPaired ? v._pairPrefix : v.name, personaUserName);
                      const nx = parseFloat(v.nameCoordX) || 0;
                      const ny = parseFloat(v.nameCoordY) || 0;
                      
