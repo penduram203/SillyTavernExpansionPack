@@ -2932,7 +2932,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
 
             const reorderControls = document.createElement('div');
             reorderControls.className = 'lbe-choice-reorder';
-            reorderControls.style.cssText = 'display:flex;gap:2px;align-items:center;flex-shrink:0;';
+            reorderControls.style.cssText = 'display:flex;gap:2px;align-items:center;flex-shrink:0;margin:0vh 1vh 1vh 0vh;';
             const upBtn = document.createElement('button');
             upBtn.type = 'button';
             upBtn.className = 'lbe-choice-up menu_button interactable';
