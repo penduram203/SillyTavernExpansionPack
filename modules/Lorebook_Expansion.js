@@ -147,7 +147,13 @@ const CHOICE_CONDITION_OPERATOR_LABELS = {
 };
 
 function createDefaultChoiceManager() {
-    return { enabled: false, defaultMode: 'manual', randomLabel: 'ランダム選択', rules: [] };
+    return { enabled: false, defaultMode: 'manual', randomLabel: 'ランダム選択', dummyVisible: null, rules: [] };
+}
+
+function normalizeDummyVisibility(value) {
+    if (value === true || value === 1 || value === '1') return true;
+    if (value === false || value === 0 || value === '0') return false;
+    return null;
 }
 
 function normalizeChoiceCondition(raw) {
@@ -182,6 +188,7 @@ function normalizeChoiceManager(raw) {
         enabled: source.enabled === true || source.enabled === 1 || source.enabled === '1',
         defaultMode: source.defaultMode === 'random' ? 'random' : 'manual',
         randomLabel: typeof source.randomLabel === 'string' ? source.randomLabel : 'ランダム選択',
+        dummyVisible: normalizeDummyVisibility(source.dummyVisible),
         rules,
     };
 }
@@ -313,6 +320,23 @@ function resolveChoiceManager(data, variables) {
         result.visibleIndexes = [];
     }
     return result;
+}
+
+function shouldPreserveDummyChoice(data, resolution, options = {}) {
+    const manager = normalizeChoiceManager(data?.choiceManager);
+    const preserveByMode = Array.isArray(options.preserveDummyModes) &&
+        options.preserveDummyModes.includes(resolution?.mode);
+    if (manager.dummyVisible === false) return false;
+    if (manager.dummyVisible !== true) return preserveByMode;
+    const hasConditionalRules = manager.rules.some(rule =>
+        Array.isArray(rule.conditions) && rule.conditions.length > 0 &&
+        ['condition', 'auto', 'random'].includes(rule.mode));
+    if (hasConditionalRules && resolution?.matchedRuleIndex === null) return false;
+    if (resolution?.mode === 'random') {
+        return Array.isArray(resolution.randomIndexes) && resolution.randomIndexes.length > 0;
+    }
+    if (resolution?.mode === 'auto') return Number.isInteger(resolution.autoIndex);
+    return Array.isArray(resolution?.visibleIndexes) && resolution.visibleIndexes.length > 0;
 }
 
 function isManagementEntry(data) {
@@ -921,6 +945,16 @@ function getUidAliasKey(uid) {
     return `__uid__${String(uid)}`;
 }
 
+function mergeAliasDummyVisibility(aliasManager, namedManager) {
+    if (!namedManager || aliasManager?.dummyVisible === true || aliasManager?.dummyVisible === false) {
+        return aliasManager;
+    }
+    if (namedManager.dummyVisible === true || namedManager.dummyVisible === false) {
+        return { ...(aliasManager || {}), dummyVisible: namedManager.dummyVisible };
+    }
+    return aliasManager;
+}
+
 const entryNameSnapshots = new Map();
 
 function detectEntryRename(worldName, uid, entry) {
@@ -1051,13 +1085,14 @@ function getDataFor(worldName, uid, entry) {
 
         const aliasHasChoiceManager = aliasData.choiceManager?.enabled === true ||
             (Array.isArray(aliasData.choiceManager?.rules) && aliasData.choiceManager.rules.length > 0);
+        const choiceManager = mergeAliasDummyVisibility(aliasData.choiceManager, namedData?.choiceManager);
         const startEntry = aliasData.startEntry === true || namedData?.startEntry === true;
 
         // alias側が空でも、名前キー側に選択肢が残っていればそちらを優先する
         if (aliasData.choices.length === 0 && namedData && namedData.choices.length > 0) {
             const mergedData = {
                 ...namedData,
-                choiceManager: aliasHasChoiceManager ? aliasData.choiceManager : namedData.choiceManager,
+                choiceManager: aliasHasChoiceManager ? choiceManager : namedData.choiceManager,
                 startEntry,
             };
             store[uidAliasKey] = mergedData;
@@ -1066,7 +1101,14 @@ function getDataFor(worldName, uid, entry) {
         }
 
         if (startEntry !== aliasData.startEntry) {
-            const mergedData = { ...aliasData, startEntry };
+            const mergedData = { ...aliasData, choiceManager, startEntry };
+            store[uidAliasKey] = mergedData;
+            saveLexStore();
+            return mergedData;
+        }
+
+        if (choiceManager !== aliasData.choiceManager) {
+            const mergedData = { ...aliasData, choiceManager };
             store[uidAliasKey] = mergedData;
             saveLexStore();
             return mergedData;
@@ -1791,10 +1833,11 @@ async function expandChoiceForDisplay(choice, worldName, entries, visited, varia
     const uid = getChoiceEntryUid(entries, target);
     const data = getChoiceEntryData(worldName, target, uid);
     if (!isManagementEntry(data)) return [choice];
-    if (options.preserveDummyModes?.length) {
+    const dummyVisibility = normalizeChoiceManager(data.choiceManager).dummyVisible;
+    if (options.preserveDummyModes?.length || dummyVisibility !== null) {
         const variables = await getChoiceVariables(worldName, entries, target, variablesCache);
         const resolution = resolveChoiceManager(data, variables);
-        if (resolution && options.preserveDummyModes.includes(resolution.mode)) return [choice];
+        if (resolution && shouldPreserveDummyChoice(data, resolution, options)) return [choice];
     }
     return resolveManagementChoicesForDisplay(worldName, entries, target, data, visited, variablesCache, options);
 }
@@ -2839,6 +2882,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
         }
         if (!Array.isArray(data.choiceManager.rules)) data.choiceManager.rules = [];
         if (typeof data.choiceManager.randomLabel !== 'string') data.choiceManager.randomLabel = 'ランダム選択';
+        data.choiceManager.dummyVisible = normalizeDummyVisibility(data.choiceManager.dummyVisible);
         while (data.choiceManager.rules.length < data.choices.length) {
             const index = data.choiceManager.rules.length;
             data.choiceManager.rules.push({ choiceIndex: index, mode: 'manual', conditions: [] });
@@ -3133,6 +3177,24 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             onChange(data);
             renderChoices();
         });
+        const dummySelect = document.createElement('select');
+        dummySelect.className = 'lbe-management-dummy-select text_pole';
+        dummySelect.title = 'ダミー選択肢の表示設定';
+        dummySelect.setAttribute('aria-label', 'ダミー選択肢表示');
+        for (const [value, label] of [['show', '表示'], ['hide', '非表示']]) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            dummySelect.appendChild(option);
+        }
+        const defaultDummyVisible = selectedDisplayMode === 'random' || selectedDisplayMode === 'auto';
+        const dummyVisible = manager.dummyVisible === true ||
+            (manager.dummyVisible !== false && defaultDummyVisible);
+        dummySelect.value = dummyVisible ? 'show' : 'hide';
+        dummySelect.addEventListener('change', () => {
+            manager.dummyVisible = dummySelect.value === 'show';
+            onChange(data);
+        });
         const startEntryLabel = document.createElement('label');
         startEntryLabel.className = 'lbe-start-entry-control';
         startEntryLabel.title = _t('lbe.start_entry.title', 'このエントリを開始エントリに設定する');
@@ -3161,6 +3223,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
         managementControls.className = 'lbe-management-controls';
         managementControls.appendChild(managementBtn);
         managementControls.appendChild(displaySelect);
+        managementControls.appendChild(dummySelect);
         managementControls.appendChild(startEntryLabel);
         actions.appendChild(addBtn);
         actions.appendChild(managementControls);
