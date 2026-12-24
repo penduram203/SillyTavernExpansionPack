@@ -2764,6 +2764,21 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
         applyManagementEntryState(entryEl, manager.enabled === true, section);
     };
 
+    function moveChoice(fromIndex, toIndex) {
+        if (!Array.isArray(data.choices) || fromIndex === toIndex
+            || fromIndex < 0 || fromIndex >= data.choices.length
+            || toIndex < 0 || toIndex >= data.choices.length) return;
+        const manager = ensureManagerRules();
+        if (!manager.rules[fromIndex]) return;
+        const [choice] = data.choices.splice(fromIndex, 1);
+        const [rule] = manager.rules.splice(fromIndex, 1);
+        data.choices.splice(toIndex, 0, choice);
+        manager.rules.splice(toIndex, 0, rule);
+        manager.rules.forEach((item, index) => { item.choiceIndex = index; });
+        onChange(data);
+        renderChoices();
+    }
+
     let selectedDisplayMode = null;
 
     function renderChoices() {
@@ -2914,6 +2929,29 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
                 onChange(data);
             });
             row.appendChild(textInput);
+
+            const reorderControls = document.createElement('div');
+            reorderControls.className = 'lbe-choice-reorder';
+            reorderControls.style.cssText = 'display:flex;gap:2px;align-items:center;flex-shrink:0;';
+            const upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'lbe-choice-up menu_button interactable';
+            upBtn.textContent = '↑';
+            upBtn.title = _t('lbe.choice.up_title', '選択肢を上に移動');
+            upBtn.disabled = idx === 0;
+            upBtn.style.cssText = 'width:2.75vh;margin:1vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
+            upBtn.addEventListener('click', () => moveChoice(idx, idx - 1));
+            reorderControls.appendChild(upBtn);
+            const downBtn = document.createElement('button');
+            downBtn.type = 'button';
+            downBtn.className = 'lbe-choice-down menu_button interactable';
+            downBtn.textContent = '↓';
+            downBtn.title = _t('lbe.choice.down_title', '選択肢を下に移動');
+            downBtn.disabled = idx === data.choices.length - 1;
+            downBtn.style.cssText = 'width:2.75vh;margin:1vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
+            downBtn.addEventListener('click', () => moveChoice(idx, idx + 1));
+            reorderControls.appendChild(downBtn);
+            row.appendChild(reorderControls);
 
             const delBtn = document.createElement('button');
             delBtn.type = 'button';

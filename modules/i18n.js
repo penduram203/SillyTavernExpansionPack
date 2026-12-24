@@ -246,6 +246,8 @@
             'lbe.choice.text_ph': 'Choice text (e.g. A small girl approaches)',
             'lbe.choice.del_title': 'Delete this choice',
             'lbe.choice.add': '＋ Add choice',
+            'lbe.choice.up_title': 'Move choice up',
+            'lbe.choice.down_title': 'Move choice down',
 
             // === Random Prompt Wildcard / Recommended LoRA ===
             'rpw.title': 'Random Prompt Wildcard Settings',
@@ -566,6 +568,8 @@
             'lbe.choice.text_ph': '選択肢の内容 (例: 一人の小柄な女子が近づいてきた)',
             'lbe.choice.del_title': 'この選択肢を削除',
             'lbe.choice.add': '＋ 選択肢を追加',
+            'lbe.choice.up_title': '選択肢を上に移動',
+            'lbe.choice.down_title': '選択肢を下に移動',
 
             // === Random Prompt Wildcard / 推奨 LoRA ===
             'rpw.title': 'キャラ別Wildcard',
