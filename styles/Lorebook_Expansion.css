@@ -451,7 +451,7 @@ label[for="sd_resolution"] {
 
 .lbe-choice-rule-editor {
     display: flex;
-    flex: 0 1 430px;
+    flex: 0 1 25vw;
     flex-direction: column;
     gap: 2px;
     min-width: 260px;
@@ -493,7 +493,7 @@ label[for="sd_resolution"] {
 }
 
 .lbe-condition-variable {
-    flex: 1 1 120px;
+    flex: 1 1 20vw;
     min-width: 90px;
     padding: 2px 4px;
 }
