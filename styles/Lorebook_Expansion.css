@@ -401,7 +401,8 @@ label[for="sd_resolution"] {
     gap: 4px;
 }
 
-.lbe-management-display-select {
+.lbe-management-display-select,
+.lbe-management-dummy-select {
     flex: 0 0 auto;
     width: auto !important;
 }
