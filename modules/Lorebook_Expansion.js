@@ -775,11 +775,13 @@ function migrateCharacterLexDataToWorldStore() {
                     if (entries && typeof entries === 'object') {
                         for (const entry of Object.values(entries)) {
                             if (!entry) continue;
-                            const ck = getCharKey(entry, entry.uid);
+                            const ck = getCharKey(entry, getChoiceEntryUid(entries, entry));
                             if (ck) {
                                 validCharKeys.add(ck);
                                 validCharKeys.add(normalizeEntryComment(ck));
                             }
+                            const uidAliasKey = getUidAliasKey(getChoiceEntryUid(entries, entry));
+                            if (uidAliasKey) validCharKeys.add(uidAliasKey);
                         }
                     }
                 } catch (e) { /* ignore */ }
@@ -1039,6 +1041,9 @@ function migrateImageMappingOnRename(worldName, uid, entry, renameInfo) {
 }
 
 function getDataFor(worldName, uid, entry) {
+    if ((uid === null || uid === undefined) && entry) {
+        uid = entry.uid ?? entry.id;
+    }
     const empty = {
         img_prompt: '',
         negative_prompt: '',
@@ -1158,6 +1163,9 @@ function getDataFor(worldName, uid, entry) {
 }
 
 function setDataFor(worldName, uid, entry, data) {
+    if ((uid === null || uid === undefined) && entry) {
+        uid = entry.uid ?? entry.id;
+    }
     if (!worldName || uid === null || uid === undefined) return;
 
     const renameInfo = detectEntryRename(worldName, uid, entry);
@@ -1212,6 +1220,13 @@ function setDataFor(worldName, uid, entry, data) {
 
         char.data.extensions[MODULE_NAME][storageKey] =
             JSON.parse(JSON.stringify(normalized));
+        if (uidAliasKey) {
+            const aliasStorageKey = getStorageKey(worldName, uidAliasKey);
+            if (aliasStorageKey) {
+                char.data.extensions[MODULE_NAME][aliasStorageKey] =
+                    JSON.parse(JSON.stringify(normalized));
+            }
+        }
 
         // CharStore 経由でサーバ保存（デバウンス付き・export時の _backup も同期更新される）
         if (window.CharStore?.saveCharacterExtension) {
@@ -1245,9 +1260,9 @@ function getStartEntryName(entry, uid) {
 
 function findStartEntry(worldName, entries) {
     if (!worldName || !entries || typeof entries !== 'object') return null;
-    for (const [key, entry] of Object.entries(entries)) {
+    for (const entry of Object.values(entries)) {
         if (!entry) continue;
-        const uid = entry.uid ?? key;
+        const uid = getChoiceEntryUid(entries, entry);
         const data = getDataFor(worldName, uid, entry);
         if (data?.startEntry !== true) continue;
         return {
@@ -1289,9 +1304,9 @@ async function setStartEntry(worldName, uid, entry, data, enabled) {
         if (enabled) {
             entries = await loadWorldInfoEntriesByName(worldName);
             if (!entries) throw new Error(`世界情報エントリを取得できません: ${worldName}`);
-            for (const [key, otherEntry] of Object.entries(entries)) {
+            for (const otherEntry of Object.values(entries)) {
                 if (!otherEntry) continue;
-                const otherUid = otherEntry.uid ?? key;
+                const otherUid = getChoiceEntryUid(entries, otherEntry);
                 if (String(otherUid) === String(uid)) continue;
                 const otherData = getDataFor(worldName, otherUid, otherEntry);
                 if (otherData?.startEntry !== true) continue;
@@ -1646,8 +1661,9 @@ const CHOICE_BLOCK_CLASS = 'lbe-choices-block';
 
 function setChoiceBlockSource(block, source) {
     if (source.worldName) block.dataset.lbeWorldName = source.worldName;
-    if (source.entry && source.entry.uid !== null && source.entry.uid !== undefined) {
-        block.dataset.lbeUid = String(source.entry.uid);
+    const entryUid = source.uid ?? source.entry?.uid ?? source.entry?.id;
+    if (entryUid !== null && entryUid !== undefined) {
+        block.dataset.lbeUid = String(entryUid);
     }
     if (typeof source.autoManage === 'boolean') {
         block.dataset.lbeAutoManage = String(source.autoManage);
@@ -1733,9 +1749,10 @@ function updateChoicesBlock(block, choices, source = {}) {
 function getChoiceEntryUid(entries, entry) {
     if (!entry) return null;
     if (entry.uid !== null && entry.uid !== undefined) return entry.uid;
+    if (entry.id !== null && entry.id !== undefined) return entry.id;
     if (Array.isArray(entries)) {
         const index = entries.indexOf(entry);
-        return index >= 0 ? index : null;
+        if (index >= 0) return index;
     }
     const key = Object.keys(entries || {}).find(key => entries[key] === entry);
     return key ?? null;
@@ -1798,10 +1815,10 @@ function findEntryForChoiceItem(entries, choice, worldName = null) {
 
 function getRawChoiceVariables(worldName, entries) {
     const values = {};
-    for (const [uid, entry] of Object.entries(entries || {})) {
+    for (const entry of Object.values(entries || {})) {
         if (!entry) continue;
         try {
-            const data = getChoiceEntryData(worldName, entry, entry.uid ?? uid);
+            const data = getChoiceEntryData(worldName, entry, getChoiceEntryUid(entries, entry));
             for (const variable of data?.variables || []) {
                 if (variable?.name) values[variable.name] = variable.value;
             }
@@ -1972,7 +1989,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         return;
     }
 
-    const uid = entry.uid ?? null;
+    const uid = getChoiceEntryUid(entries, entry);
     if (uid === null || uid === undefined) return;
 
     const data = getDataFor(worldName, uid, entry);
@@ -2062,7 +2079,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
         const entryWorld = typeof entry.world === 'string' ? entry.world : '';
         if (entryWorld && entryWorld !== worldName) continue;
 
-        const uid = entry.uid ?? null;
+        const uid = getChoiceEntryUid(entries, entry);
         if (uid === null || uid === undefined) continue;
 
         const data = getDataFor(worldName, uid, entry);
@@ -4039,12 +4056,12 @@ async function cleanupOrphanedLexData(worldName) {
     const validCharKeys = new Set();
     for (const entry of Object.values(entries)) {
         if (!entry) continue;
-        const charKey = getCharKey(entry, entry.uid);
+        const charKey = getCharKey(entry, getChoiceEntryUid(entries, entry));
         if (charKey) {
             validCharKeys.add(charKey);
             validCharKeys.add(normalizeEntryComment(charKey));
         }
-        const uidAliasKey = getUidAliasKey(entry.uid);
+        const uidAliasKey = getUidAliasKey(getChoiceEntryUid(entries, entry));
         if (uidAliasKey) validCharKeys.add(uidAliasKey);
     }
 
@@ -4326,6 +4343,7 @@ window.LorebookExpansion = {
     clickAutoChoice,
     isManagementEntry,
     getEntryKeys,
+    getChoiceEntryUid,
 
     appendChoicesToLastAiMessage,
     appendChoicesToAllAiMessages,
