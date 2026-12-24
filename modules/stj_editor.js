@@ -2906,14 +2906,17 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     // ===== 最新のロアブックエントリ名へ同期 =====
-    async function syncEditorWithLatestLorebook(charName) {
+    async function syncEditorWithLatestLorebook(charName, options = {}) {
+        const { readOnly = false } = options;
         if (!charName) return false;
         const syncGeneration = _stjLorebookSyncGeneration;
         const worldName = getCharacterWorldInfoName();
         if (!worldName) return false;
-        try {
-            window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
-        } catch (e) { /* ignore */ }
+        if (!readOnly) {
+            try {
+                window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
+            } catch (e) { /* ignore */ }
+        }
         const entries = await loadWorldInfoEntries(worldName);
         if (syncGeneration !== _stjLorebookSyncGeneration) return false;
         if (!entries || typeof entries !== 'object') return false;
@@ -2934,7 +2937,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 if (t) validKeywords.add(t);
             });
         }
-        if (currentImageMap) {
+        if (!readOnly && currentImageMap) {
             const revivedKeys = new Set();
             for (const key of Array.from(_explicitlyDeletedKeys)) {
                 if (validKeywords.has(key)) {
@@ -2953,7 +2956,7 @@ setTimeout(forceCleanGhostDom, 2500);
         // ★ imageMap から残骸を完全除去
         let imageMapChanged = false;
         const deletedKeys = new Set();
-        for (const key of Object.keys(imageMap)) {
+        for (const key of (readOnly ? [] : Object.keys(imageMap))) {
             if (key === 'default' || key === 'thumbnail') continue;
             const trimmed = String(key).trim();
             if (!trimmed) {
@@ -3102,8 +3105,45 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     
         runLiveTest();
-        _stjScheduleTreeLayout();
+        if (readOnly) _stjScheduleTreeLayout({ suppressReconcile: true });
+        else _stjScheduleTreeLayout();
         return true;
+    }
+
+    async function restartJsonTree() {
+        const charName = document.getElementById('stj_char_name_display')?.textContent?.trim()
+            || detectCharacterNameFromDOM() || '';
+        const container = document.getElementById('stj_keywords_container');
+        if (!charName || !container) return false;
+
+        const imageMap = getCurrentImageMapFromCharData(charName) || {};
+        _stjLorebookSyncGeneration++;
+        const restartGeneration = _stjLorebookSyncGeneration;
+        _editorLoading = true;
+        window.StjAutoExport?.suppress('tree-restart');
+        try {
+            container.innerHTML = '';
+            delete container.dataset.stjBaseMinW;
+            delete container.dataset.stjBaseMinH;
+            delete container.dataset.stjTreeBottom;
+            delete container.dataset.stjAppliedScale;
+
+            populateFormFromImageMap(imageMap);
+            await syncEditorWithLatestLorebook(charName, { readOnly: true });
+            if (restartGeneration !== _stjLorebookSyncGeneration) return false;
+            _stjScheduleTreeLayout({ suppressReconcile: true });
+            refreshAllCellPreviews(0);
+            runLiveTest();
+            syncStandaloneContainerTopState();
+            return true;
+        } catch (error) {
+            console.warn('[STJ Editor] JSONツリー再起動エラー:', error);
+            return false;
+        } finally {
+            _editorLoading = false;
+            window.StjAutoExport?.suppressFor(2000);
+            window.StjAutoExport?.resume('tree-restart');
+        }
     }
     
     // ===== ①ロアブック本体・②Lorebook Expansion・③画像マッピングの一括JSON自動出力 =====
@@ -7142,9 +7182,10 @@ setTimeout(forceCleanGhostDom, 2500);
         syncStandaloneContainerTopState();
     }
 
-    async function _stjApplyTreeLayout() {
+    async function _stjApplyTreeLayout(options = {}) {
         if (_stjTreeLayoutInFlight) {
             _stjTreeLayoutPending = true;
+            _stjTreeLayoutOptions = { ..._stjTreeLayoutOptions, ...options };
             return;
         }
         _stjTreeLayoutInFlight = true;
@@ -7315,10 +7356,12 @@ setTimeout(forceCleanGhostDom, 2500);
                 container.style.setProperty('min-height', `${prevHeight}px`);
                 container.style.setProperty('height', `${prevHeight}px`);
             }
-            try {
-                reconcileOrphanedKeywordImages(startCharName);
-            } catch (err) {
-                console.warn('[STJ Editor] ツリー照合エラー:', err);
+            if (!options.suppressReconcile) {
+                try {
+                    reconcileOrphanedKeywordImages(startCharName);
+                } catch (err) {
+                    console.warn('[STJ Editor] ツリー照合エラー:', err);
+                }
             }
         } catch (e) {
             console.warn('[STJ Editor] ツリーレイアウト適用エラー:', e);
@@ -7333,11 +7376,15 @@ setTimeout(forceCleanGhostDom, 2500);
     }
 
     let _stjTreeLayoutTimer = null;
-    function _stjScheduleTreeLayout() {
+    let _stjTreeLayoutOptions = {};
+    function _stjScheduleTreeLayout(options = {}) {
+        _stjTreeLayoutOptions = { ..._stjTreeLayoutOptions, ...options };
         if (_stjTreeLayoutTimer) clearTimeout(_stjTreeLayoutTimer);
         _stjTreeLayoutTimer = setTimeout(() => {
             _stjTreeLayoutTimer = null;
-            _stjApplyTreeLayout().catch(e => console.warn('[STJ Editor] ツリーレイアウトエラー:', e));
+            const layoutOptions = _stjTreeLayoutOptions;
+            _stjTreeLayoutOptions = {};
+            _stjApplyTreeLayout(layoutOptions).catch(e => console.warn('[STJ Editor] ツリーレイアウトエラー:', e));
         }, 100);
     }
 
@@ -9409,6 +9456,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 <div class="stj-button-group-main">
                     <button id="stj_cancel_export">${_t('stj.button.close', '終了')}</button>
                     <button id="stj_add_keyword" title="${_t('stj.button.new_entry_title', '新しいエントリを追加します')}">${_t('stj.button.new_entry', '新規')}</button>
+                    <button id="stj_update_tree" title="${_t('stj.button.update_tree_title', 'JSONツリーのみを再読み込みします')}">${_t('stj.button.update', '更新')}</button>
                 </div>
             </div>
         `;
@@ -10012,6 +10060,22 @@ if (addBtn) {
                 e.stopPropagation();
                 if (isDialogActive) return;
                 closeExportModal();
+            });
+        }
+
+        const updateTreeBtn = modal.querySelector('#stj_update_tree');
+        if (updateTreeBtn) {
+            updateTreeBtn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                if (isDialogActive || updateTreeBtn.disabled) return;
+                updateTreeBtn.disabled = true;
+                try {
+                    await restartJsonTree();
+                } catch (error) {
+                    console.warn('[STJ Editor] JSONツリー更新ボタン処理エラー:', error);
+                } finally {
+                    updateTreeBtn.disabled = false;
+                }
             });
         }
 
@@ -10909,6 +10973,11 @@ if (addBtn) {
         if (addBtn) {
             addBtn.textContent = _t('stj.button.new_entry', '新規');
             addBtn.title = _t('stj.button.new_entry_title', '新しいエントリを追加します');
+        }
+        const updateTreeBtn = stjModalEl.querySelector('#stj_update_tree');
+        if (updateTreeBtn) {
+            updateTreeBtn.textContent = _t('stj.button.update', '更新');
+            updateTreeBtn.title = _t('stj.button.update_tree_title', 'JSONツリーのみを再読み込みします');
         }
 
         const firstPreview = stjModalEl.querySelector('.stj-keyword-item .stj-preview-text');
