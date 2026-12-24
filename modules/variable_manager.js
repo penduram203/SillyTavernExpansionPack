@@ -9,6 +9,7 @@ import('./sound_effects.js').catch(err => {
     const PANEL_ID = 'variable-manager-panel';
     const STYLE_ID = 'variable-manager-style';
     const POLL_INTERVAL_MS = 1500;
+    const CHOICE_USER_MESSAGE_HIDE_CLASS = 'varmgr-choice-user-message-hidden';
 
     const EXT_SETTINGS_KEY = 'variable_manager';
     const BATTLE_START_BTN_CLASS = 'variable-battle-start-btn';
@@ -1145,6 +1146,42 @@ import('./sound_effects.js').catch(err => {
         const source = String(name ?? '');
         if (!source.includes('UserName') || !userName) return source;
         return source.replace(/UserName/g, () => userName);
+    }
+
+    function getChatUserName() {
+        return String(getPersonaUserName() || getPlayerName() || '').trim();
+    }
+
+    function updateChoiceModeMessageVisibility() {
+        const enabled = _commonRuleFlags.choicesMode === true;
+        const userName = enabled ? getChatUserName() : '';
+        document.querySelectorAll('#chat .mes').forEach(message => {
+            const matches = enabled && userName !== '' &&
+                message.getAttribute('is_user') === 'true' &&
+                (message.getAttribute('ch_name') || '').trim() === userName;
+            message.classList.toggle(CHOICE_USER_MESSAGE_HIDE_CLASS, matches);
+        });
+    }
+
+    let _choiceMessageObserver = null;
+    let _choiceMessageObserverTarget = null;
+
+    function ensureChoiceMessageObserver() {
+        const chat = document.getElementById('chat');
+        if (!chat || typeof MutationObserver === 'undefined') return;
+        if (_choiceMessageObserverTarget === chat && _choiceMessageObserver) return;
+        if (_choiceMessageObserver) _choiceMessageObserver.disconnect();
+        _choiceMessageObserverTarget = chat;
+        _choiceMessageObserver = new MutationObserver(() => {
+            updateChoiceModeMessageVisibility();
+        });
+        _choiceMessageObserver.observe(chat, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['is_user', 'ch_name'],
+        });
+        updateChoiceModeMessageVisibility();
     }
 
     function getCachedEnemyName() {
@@ -2436,6 +2473,8 @@ import('./sound_effects.js').catch(err => {
             console.warn(LOG, 'render error:', e);
         } finally {
             _renderInFlight = false;
+            ensureChoiceMessageObserver();
+            updateChoiceModeMessageVisibility();
         }
     }
 
@@ -2494,6 +2533,7 @@ import('./sound_effects.js').catch(err => {
                             'varmgr-title-screen',
                             'varmgr-hide-chat-window'
                         );
+                        updateChoiceModeMessageVisibility();
 
                         // 3) タイトル画面・バトル UI も非表示
                         try { updateTitleScreenVisibility(false); } catch (e) { /* ignore */ }
@@ -2577,7 +2617,15 @@ import('./sound_effects.js').catch(err => {
                 scheduleSaveDisplaySettings();
             }
             
-            scheduleRender();
+            const shouldRefreshCommonRules = Array.isArray(data?.variables) &&
+                data.variables.some(variable => variable?.name === VAR_NAME_CHOICES_MODE);
+            if (shouldRefreshCommonRules) {
+                refreshCommonRuleFlags(true)
+                    .catch(e => console.warn(LOG, '共通ルール更新エラー:', e))
+                    .finally(() => scheduleRender());
+            } else {
+                scheduleRender();
+            }
         });
     }
     
@@ -2589,6 +2637,9 @@ import('./sound_effects.js').catch(err => {
         ensurePanel();
         ensureBattleCommands();
         setupEventListeners();
+        await refreshCommonRuleFlags(true).catch(e => console.warn(LOG, '共通ルール更新エラー:', e));
+        ensureChoiceMessageObserver();
+        updateChoiceModeMessageVisibility();
         
         // ★ 追加: 起動時に表示設定を復元し、孤立した変数を掃除
         loadDisplaySettingsFromStorage();

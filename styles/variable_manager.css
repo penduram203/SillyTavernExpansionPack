@@ -482,6 +482,10 @@ body.varmgr-hide-user-messages .mes[is_user="true"] {
     display: none !important;
 }
 
+#chat .mes.varmgr-choice-user-message-hidden {
+    display: none !important;
+}
+
 /* ============================================================
  * ★ タイトル画面
  *   body.varmgr-title-screen が付与されている間、
