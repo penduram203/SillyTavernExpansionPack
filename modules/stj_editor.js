@@ -1321,37 +1321,52 @@ async function loadWorldInfoEntries(worldName) {
     }
     
     let _worldInfoSaveTimer = null;
+    let _stjLorebookSyncGeneration = 0;
     
+    async function persistWorldInfo(sourceEl) {
+        try {
+            const ctx = getSTContext();
+            const worldName = getCharacterWorldInfoName();
+            if (!worldName) return false;
+
+            if (typeof window.saveWorldInfo === 'function') {
+                await window.saveWorldInfo(worldName, null, true);
+            } else if (ctx && typeof ctx.saveWorldInfo === 'function') {
+                await ctx.saveWorldInfo(worldName);
+            }
+
+            if (window.LorebookExpansion?.clearWorldInfoEntriesCache) {
+                window.LorebookExpansion.clearWorldInfoEntriesCache(worldName);
+            }
+            if (ctx?.eventSource && ctx?.eventTypes?.WORLDINFO_UPDATED) {
+                const uid = sourceEl?.getAttribute?.('uid');
+                ctx.eventSource.emit(ctx.eventTypes.WORLDINFO_UPDATED, worldName, uid);
+            }
+            return true;
+        } catch (err) {
+            console.warn('[STJ Editor] ロアブック保存エラー:', err);
+            return false;
+        }
+    }
+
     function scheduleWorldInfoPersist(sourceEl) {
         if (isCellModalCancelBlockingSave()) {
             _cellModalHasPendingChanges = true;
             return;
         }
         if (_worldInfoSaveTimer) clearTimeout(_worldInfoSaveTimer);
-        _worldInfoSaveTimer = setTimeout(async () => {
+        _worldInfoSaveTimer = setTimeout(() => {
             _worldInfoSaveTimer = null;
-            try {
-                const ctx = getSTContext();
-                const worldName = getCharacterWorldInfoName();
-                if (!worldName) return;
-    
-                if (typeof window.saveWorldInfo === 'function') {
-                    await window.saveWorldInfo(worldName, null, true);
-                } else if (ctx && typeof ctx.saveWorldInfo === 'function') {
-                    await ctx.saveWorldInfo(worldName);
-                }
-    
-                if (window.LorebookExpansion?.clearWorldInfoEntriesCache) {
-                    window.LorebookExpansion.clearWorldInfoEntriesCache(worldName);
-                }
-                if (ctx?.eventSource && ctx?.eventTypes?.WORLDINFO_UPDATED) {
-                    const uid = sourceEl?.getAttribute?.('uid');
-                    ctx.eventSource.emit(ctx.eventTypes.WORLDINFO_UPDATED, worldName, uid);
-                }
-            } catch (err) {
-                console.warn('[STJ Editor] ロアブック保存エラー:', err);
-            }
+            persistWorldInfo(sourceEl);
         }, 250);
+    }
+
+    async function flushWorldInfoPersist(sourceEl) {
+        if (_worldInfoSaveTimer) {
+            clearTimeout(_worldInfoSaveTimer);
+            _worldInfoSaveTimer = null;
+        }
+        return persistWorldInfo(sourceEl);
     }
 
     function revertCellModalChangesOnCancel(modal, cell) {
@@ -2897,12 +2912,14 @@ setTimeout(forceCleanGhostDom, 2500);
     // ===== 最新のロアブックエントリ名へ同期 =====
     async function syncEditorWithLatestLorebook(charName) {
         if (!charName) return false;
+        const syncGeneration = _stjLorebookSyncGeneration;
         const worldName = getCharacterWorldInfoName();
         if (!worldName) return false;
         try {
             window.LorebookExpansion?.clearWorldInfoEntriesCache?.(worldName);
         } catch (e) { /* ignore */ }
         const entries = await loadWorldInfoEntries(worldName);
+        if (syncGeneration !== _stjLorebookSyncGeneration) return false;
         if (!entries || typeof entries !== 'object') return false;
         const list = Array.isArray(entries) ? entries : Object.values(entries);
         if (list.length === 0) return false;
@@ -5464,58 +5481,10 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     }
 
-        async function waitForStjTreeDomSettled() {
-        const root =
-            document.getElementById('stj_keywords_container') ||
-            document.querySelector('#stj_export_modal .stj-tree-mode') ||
-            document.getElementById('stj_export_modal');
-
-        // JSON側の遅延再描画が始まるのを待つ
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-
-        if (!root) {
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-            return;
-        }
-
-        await new Promise((resolve) => {
-            let quietTimer = null;
-            let finished = false;
-            const deadline = Date.now() + 10000;
-
-            const finish = () => {
-                if (finished) return;
-                finished = true;
-                observer.disconnect();
-                if (quietTimer) clearTimeout(quietTimer);
-                resolve();
-            };
-
-            const resetQuietTimer = () => {
-                if (quietTimer) clearTimeout(quietTimer);
-                quietTimer = setTimeout(finish, 1200);
-            };
-
-            const observer = new MutationObserver(() => {
-                resetQuietTimer();
-                if (Date.now() > deadline) finish();
-            });
-
-            observer.observe(root, {
-                subtree: true,
-                childList: true,
-                attributes: true,
-                characterData: true,
-            });
-
-            resetQuietTimer();
-            setTimeout(finish, 10000);
-        });
-    }
-
     async function doApplyCellModal() {
         if (!currentCellModal || !currentModalCell) return;
         _cellModalIsApplying = true;
+        _stjLorebookSyncGeneration++;
         try {
             const cell = currentModalCell;
             const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
@@ -5537,7 +5506,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 restoreMountedWorldEntry(entryHostEl);
             }
             if (sourceEntryEl) {
-                scheduleWorldInfoPersist(sourceEntryEl);
+                await flushWorldInfoPersist(sourceEntryEl);
             }
 
             const zoom = document.getElementById('stj_media_zoom');
@@ -5559,30 +5528,23 @@ setTimeout(forceCleanGhostDom, 2500);
             }
             
         } finally {
-            _cellModalIsApplying = false;
-
-            if (window.__stjShouldLockOnApply) {
-                try {
-                    // JSONツリー・選択肢・画像マッピングの連携が完了するまで待つ
-                    await new Promise((resolve) => {
-                        requestAnimationFrame(() => requestAnimationFrame(resolve));
-                    });
-
-                    if (window.__stjPendingCellRename) {
-                        await waitForCellRenameIntegration(window.__stjPendingCellRename);
-                        window.__stjPendingCellRename = null;
-                        await waitForStjTreeDomSettled();
-                    } else {
-                        await waitForStjTreeDomSettled();
-                    }
-                } finally {
+            try {
+                if (window.__stjPendingCellRename) {
+                    await waitForCellRenameIntegration(window.__stjPendingCellRename);
+                }
+                await _stjApplyTreeLayout();
+            } catch (e) {
+                console.warn('[STJ Editor] モーダル適用後レイアウトエラー:', e);
+            } finally {
+                _stjLorebookSyncGeneration++;
+                _cellModalIsApplying = false;
+                window.__stjPendingCellRename = null;
+                if (window.__stjShouldLockOnApply) {
                     clearTimeout(window.__stjOverlayWatchdog);
                     hideStjProcessLockOverlay();
                     window.__stjShouldLockOnApply = false;
                 }
             }
-
-            window.__stjPendingCellRename = null;
         }
     }
 
@@ -10712,7 +10674,7 @@ if (addBtn) {
         const et = ctx.eventTypes;
 
         async function syncLorebookEntriesToImageMap() {
-            if (currentCellModal?.classList.contains('visible')) return false;
+            if (_cellModalIsApplying || currentCellModal?.classList.contains('visible')) return false;
             const charName = detectCharacterNameFromDOM()
                 || document.getElementById('stj_char_name_display')?.textContent
                 || '';
@@ -10721,7 +10683,9 @@ if (addBtn) {
         }        
         
         const syncLater = (delay = 500) => {
+            const generation = _stjLorebookSyncGeneration;
             setTimeout(() => {
+                if (generation !== _stjLorebookSyncGeneration || _cellModalIsApplying) return;
                 syncLorebookEntriesToImageMap()
                     .then(() => scheduleUnifiedBundleExport('', 800))
                     .catch(e => console.warn('[STJ Editor] syncLorebook error:', e));
