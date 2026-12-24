@@ -2939,7 +2939,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             upBtn.textContent = '↑';
             upBtn.title = _t('lbe.choice.up_title', '選択肢を上に移動');
             upBtn.disabled = idx === 0;
-            upBtn.style.cssText = 'width:2.75vh;margin:1vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
+            upBtn.style.cssText = 'width:2.75vh;margin:0vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
             upBtn.addEventListener('click', () => moveChoice(idx, idx - 1));
             reorderControls.appendChild(upBtn);
             const downBtn = document.createElement('button');
@@ -2948,7 +2948,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             downBtn.textContent = '↓';
             downBtn.title = _t('lbe.choice.down_title', '選択肢を下に移動');
             downBtn.disabled = idx === data.choices.length - 1;
-            downBtn.style.cssText = 'width:2.75vh;margin:1vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
+            downBtn.style.cssText = 'width:2.75vh;margin:0vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
             downBtn.addEventListener('click', () => moveChoice(idx, idx + 1));
             reorderControls.appendChild(downBtn);
             row.appendChild(reorderControls);
@@ -2958,7 +2958,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null) {
             delBtn.className = 'lbe-choice-del menu_button';
             delBtn.textContent = '✕';
             delBtn.title = _t('lbe.choice.del_title', 'この選択肢を削除');
-            delBtn.style.cssText = 'width:2.75vh;margin:1vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
+            delBtn.style.cssText = 'width:2.75vh;margin:1vh 5vh 1vh 0vh;padding:2px 6px;height:2.75vh;line-height:1.2;font-size:12px;flex-shrink:0;';
             delBtn.addEventListener('click', () => {
                 data.choices.splice(idx, 1);
                 manager.rules.splice(idx, 1);
