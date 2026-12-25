@@ -74,7 +74,10 @@
         try {
             const startEntry = await window.LorebookExpansion?.getStartEntry?.();
             const name = typeof startEntry === 'string' ? startEntry : startEntry?.name;
-            if (typeof name === 'string' && name.trim()) return name.trim();
+            if (typeof name === 'string' && name.trim()) {
+                const resolved = await window.VariableManager?.resolveVariablePlaceholders?.(name) || name;
+                return resolved.trim();
+            }
         } catch (error) {
             console.warn(LOG, '開始エントリ名の取得に失敗しました:', error);
         }
@@ -229,9 +232,14 @@
                 values.add(normalized);
                 values.add(normalized.replace(/\s*[（(].*?[）)]\s*$/, '').trim());
             };
-            addName(entry.comment);
-            addName(uid);
-            for (const key of keys) addName(key);
+            const addDisplayName = name => {
+                addName(name);
+                const replaced = window.VariableManager?.replaceVariablePlaceholders?.(name, worldName);
+                if (replaced !== undefined && replaced !== name) addName(replaced);
+            };
+            addDisplayName(entry.comment);
+            addDisplayName(uid);
+            for (const key of keys) addDisplayName(key);
         }
         _managementEntryIndexes.set(worldName, values);
         _managementEntrySources.set(worldName, entries);
@@ -317,7 +325,7 @@
                 }
                 previous = previous.previousElementSibling;
             }
-            if (userText) entry = lbe.findEntryForUserText?.(list, userText) || null;
+            if (userText) entry = lbe.findEntryForUserText?.(list, userText, worldName) || null;
         }
         if (!entry) return null;
         const entryUid = _getManagementEntryUid(lbe, entries, entry);
@@ -359,7 +367,7 @@
         const list = Object.values(entries);
         const targets = [];
         for (const candidate of _managementEntryCandidates(value, sourceElement)) {
-            const entry = lbe.findEntryForUserText?.(list, candidate) || null;
+            const entry = lbe.findEntryForUserText?.(list, candidate, worldName) || null;
             if (entry && !targets.includes(entry)) targets.push(entry);
         }
         const choiceNumber = lbe.extractChoiceNumber?.(value) || extractNumFromItem(sourceElement);
@@ -1262,6 +1270,10 @@ function init() {
         _refreshManagementEntryIndex(true);
         _managementScheduleRefresh();
         setupFirstMessageAsChoice();
+        updateGameStartButtonTitles();
+    });
+    window.addEventListener('variable-manager-value-changed', () => {
+        _refreshManagementEntryIndex(true);
         updateGameStartButtonTitles();
     });
     setupObserver();

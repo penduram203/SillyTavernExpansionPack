@@ -89,6 +89,7 @@ import('./sound_effects.js').catch(err => {
     // ★ 追加: 変数名ごとの表示設定と最新の値を保持するグローバルキャッシュ
     let _variableStateCache = {}; 
     let _variableRuntimeValues = {};
+    let _variableSubstitutionCache = {};
     let _variableRuntimeExtraNames = {};
     let _explicitVariableActivations = new Map();
     let _variableChangeStates = new Map();
@@ -405,6 +406,92 @@ import('./sound_effects.js').catch(err => {
         return getVariableRuntimeStore(worldName)[name];
     }
 
+    function getVariableSubstitutionScope(worldName = getWorldName()) {
+        return JSON.stringify([getCurrentCharName() || '', worldName || '']);
+    }
+
+    function getVariableMapValue(values, name) {
+        if (!values) return undefined;
+        const key = String(name ?? '').trim();
+        let value;
+        if (typeof values.get === 'function') {
+            value = values.get(key);
+            if (value === undefined) value = values.get(name);
+        } else if (Array.isArray(values)) {
+            const record = values.find(item => item?.name === key || item?.name === name);
+            value = record?.value;
+        } else {
+            value = values[key];
+            if (value === undefined) value = values[name];
+        }
+        if (value && typeof value === 'object' && 'value' in value) return value.value;
+        return value;
+    }
+
+    function findVariableCacheValue(cache, name) {
+        if (!cache) return undefined;
+        const key = String(name ?? '').trim();
+        if (Object.prototype.hasOwnProperty.call(cache, key)) return cache[key];
+        const lower = key.toLocaleLowerCase();
+        const matchingKey = Object.keys(cache).find(candidate =>
+            candidate.toLocaleLowerCase() === lower
+        );
+        return matchingKey === undefined ? undefined : cache[matchingKey];
+    }
+
+    function getVariableSubstitutionValue(worldName, name, values) {
+        const supplied = getVariableMapValue(values, name);
+        if (supplied !== undefined) return supplied;
+        const runtime = getVariableRuntimeState(worldName, name);
+        if (runtime) return runtime.value;
+        const scope = getVariableSubstitutionScope(worldName);
+        const cached = findVariableCacheValue(_variableSubstitutionCache[scope], name);
+        if (cached !== undefined) return cached;
+        if (!worldName && !getCurrentCharName()) {
+            const state = findVariableCacheValue(_variableStateCache, name);
+            return state && typeof state === 'object' && 'value' in state ? state.value : state;
+        }
+        return undefined;
+    }
+
+    function replaceVariablePlaceholders(text, worldName = getWorldName(), values = null) {
+        const source = String(text ?? '');
+        if (!source.includes('<')) return source;
+        return source.replace(/<([^<>\r\n]+)>/g, (placeholder, rawName) => {
+            const name = rawName.trim();
+            if (!name) return placeholder;
+            const value = getVariableSubstitutionValue(worldName, name, values);
+            if (value === undefined || value === null) return placeholder;
+            return String(value);
+        });
+    }
+
+    function cacheVariableSubstitutionValues(worldName, values) {
+        if (!values) return;
+        const scope = getVariableSubstitutionScope(worldName);
+        const target = {};
+        const entries = typeof values.get === 'function'
+            ? values.entries()
+            : Array.isArray(values)
+                ? values.map(state => [state?.name, state])
+                : Object.entries(values);
+        for (const [name, state] of entries) {
+            if (!name) continue;
+            const value = state && typeof state === 'object' && 'value' in state ? state.value : state;
+            if (value !== undefined && value !== null) target[name] = String(value);
+        }
+        _variableSubstitutionCache[scope] = target;
+    }
+
+    async function resolveVariablePlaceholders(text, worldName = getWorldName()) {
+        let values = null;
+        try {
+            const result = await getVariablesForConditions(worldName, null, { includeCurrent: false });
+            if (result?.ok) values = result.values || {};
+        } catch (error) {}
+        return replaceVariablePlaceholders(text, worldName, values);
+    }
+
     function getVariableChangeKey(worldName, name) {
         return `${getVariableRuntimeScope(worldName)}\x1f${name}`;
     }
@@ -521,6 +608,18 @@ import('./sound_effects.js').catch(err => {
             value: text,
             type: runtimeType,
         };
+        if (typeof _variableSubstitutionCache !== 'undefined') {
+            const substitutionScope = getVariableRuntimeScope(worldName);
+            if (!_variableSubstitutionCache[substitutionScope]) _variableSubstitutionCache[substitutionScope] = {};
+            _variableSubstitutionCache[substitutionScope][name] = text;
+        }
+        if ((!previous || previous.value !== text) && typeof window !== 'undefined') {
+            try {
+                window.dispatchEvent(new CustomEvent('variable-manager-value-changed', {
+                    detail: { worldName, name, value: text, type: runtimeType },
+                }));
+            } catch (error) {}
+        }
         if (direction) recordVariableValueChange(worldName, name, direction);
     }
 
@@ -563,6 +662,7 @@ import('./sound_effects.js').catch(err => {
         clearVariableChangeStates();
         _variableRuntimeGeneration += 1;
         _variableRuntimeValues = {};
+        _variableSubstitutionCache = {};
         _variableRuntimeExtraNames = {};
         _explicitVariableActivations.clear();
         resetVariableCacheValues();
@@ -578,6 +678,7 @@ import('./sound_effects.js').catch(err => {
         _variableRuntimeGeneration += 1;
         const scope = getVariableRuntimeScope(worldName);
         delete _variableRuntimeValues[scope];
+        delete _variableSubstitutionCache[scope];
         delete _variableRuntimeExtraNames[scope];
         _explicitVariableActivations.clear();
         resetVariableCacheValues();
@@ -1109,7 +1210,7 @@ import('./sound_effects.js').catch(err => {
         let entry = null;
         try {
             // ★ 文章方式（発言＝キー）を優先し、見つからなければ番号方式
-            if (lastUserText) entry = window.LorebookExpansion.findEntryForUserText?.(entries, lastUserText) || null;
+            if (lastUserText) entry = window.LorebookExpansion.findEntryForUserText?.(entries, lastUserText, worldName) || null;
             if (!entry && choiceNum) entry = window.LorebookExpansion.findEntryByChoice?.(entries, choiceNum);
         } catch (e) { /* ignore */ }
         if (!entry) return { ok: false, reason: 'no-entry', choiceNum, worldName };
@@ -1523,6 +1624,111 @@ import('./sound_effects.js').catch(err => {
             attributeFilter: ['is_user', 'ch_name'],
         });
         updateChoiceModeMessageVisibility();
+    }
+
+    let _variableTextObserver = null;
+    let _variableTextObserverTarget = null;
+    let _variableTextRefreshTimer = null;
+    let _variableTextRefreshSequence = 0;
+    let _variableTextValueListenerInstalled = false;
+    const _variableTextOriginalValues = new WeakMap();
+    const _variableTextAppliedValues = new WeakMap();
+
+    function isVariableTextSubstitutionExcluded(node) {
+        const element = node?.nodeType === 1 ? node : node?.parentElement;
+        return !!element?.closest?.([
+            '.lbe-choices-block',
+            '.game-start-button-container',
+            '.variable-manager-panel',
+            'script',
+            'style',
+        ].join(','));
+    }
+
+    function replaceVariablePlaceholdersInElement(root, worldName = getWorldName(), values = null) {
+        if (!root || typeof document === 'undefined') return false;
+        const walker = document.createTreeWalker(root, 4, null);
+        const targets = [];
+        let node;
+        while ((node = walker.nextNode())) {
+            const storedOriginal = _variableTextOriginalValues.get(node);
+            const hasPlaceholder = node.nodeValue?.includes('<') || storedOriginal?.includes('<');
+            if (!hasPlaceholder || isVariableTextSubstitutionExcluded(node)) continue;
+            targets.push(node);
+        }
+        let changed = false;
+        for (const target of targets) {
+            const applied = _variableTextAppliedValues.get(target);
+            const stored = _variableTextOriginalValues.get(target);
+            const original = stored === undefined ||
+                (target.nodeValue !== applied && target.nodeValue !== stored)
+                ? target.nodeValue
+                : stored;
+            const next = replaceVariablePlaceholders(original, worldName, values);
+            _variableTextOriginalValues.set(target, original);
+            _variableTextAppliedValues.set(target, next);
+            if (next !== target.nodeValue) {
+                target.nodeValue = next;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    function isVariableTextSubstitutionMutation(mutation) {
+        if (!mutation || mutation.type !== 'characterData') return false;
+        const target = mutation.target;
+        const applied = _variableTextAppliedValues.get(target);
+        const original = _variableTextOriginalValues.get(target);
+        return applied !== undefined && applied === target.nodeValue &&
+            original !== undefined && original !== target.nodeValue;
+    }
+
+    async function refreshVariableTextSubstitution() {
+        const sequence = ++_variableTextRefreshSequence;
+        const worldName = getWorldName();
+        let values = null;
+        try {
+            const result = await getVariablesForConditions(worldName, null, { includeCurrent: false });
+            if (result?.ok) values = result.values || {};
+        } catch (error) {}
+        if (sequence !== _variableTextRefreshSequence || typeof document === 'undefined') return;
+        document.querySelectorAll('#chat .mes:not([is_user="true"]) .mes_text').forEach(element => {
+            replaceVariablePlaceholdersInElement(element, worldName, values);
+        });
+    }
+
+    function scheduleVariableTextSubstitution() {
+        if (typeof document === 'undefined') return;
+        const worldName = getWorldName();
+        document.querySelectorAll('#chat .mes:not([is_user="true"]) .mes_text').forEach(element => {
+            replaceVariablePlaceholdersInElement(element, worldName);
+        });
+        if (_variableTextRefreshTimer) clearTimeout(_variableTextRefreshTimer);
+        _variableTextRefreshTimer = setTimeout(() => {
+            _variableTextRefreshTimer = null;
+            refreshVariableTextSubstitution().catch(() => {});
+        }, 100);
+    }
+
+    function ensureVariableTextSubstitutionObserver() {
+        const chat = document.getElementById('chat');
+        if (!chat || typeof MutationObserver === 'undefined') return;
+        if (!_variableTextValueListenerInstalled) {
+            _variableTextValueListenerInstalled = true;
+            window.addEventListener('variable-manager-value-changed', scheduleVariableTextSubstitution);
+            window.addEventListener('lbe-lex-data-updated', scheduleVariableTextSubstitution);
+        }
+        if (_variableTextObserverTarget === chat && _variableTextObserver) return;
+        if (_variableTextObserver) _variableTextObserver.disconnect();
+        _variableTextObserverTarget = chat;
+        _variableTextObserver = new MutationObserver(scheduleVariableTextSubstitution);
+        _variableTextObserver.observe(chat, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+        });
+        scheduleVariableTextSubstitution();
     }
 
     function getCachedEnemyName() {
@@ -2814,6 +3020,7 @@ import('./sound_effects.js').catch(err => {
         } finally {
             _renderInFlight = false;
             ensureChoiceMessageObserver();
+            ensureVariableTextSubstitutionObserver();
             updateChoiceModeMessageVisibility();
         }
     }
@@ -2859,6 +3066,7 @@ import('./sound_effects.js').catch(err => {
 
                         // ★ キャラ変更時にキャッシュをクリア
                         _variableStateCache = {};
+                        _variableSubstitutionCache = {};
                         
                         // ★ 新しいキャラクターの表示設定と値を復元し、孤立変数を掃除
                         loadDisplaySettingsFromStorage();
@@ -2982,6 +3190,7 @@ import('./sound_effects.js').catch(err => {
         setupEventListeners();
         await refreshCommonRuleFlags(true).catch(e => console.warn(LOG, '共通ルール更新エラー:', e));
         ensureChoiceMessageObserver();
+        ensureVariableTextSubstitutionObserver();
         updateChoiceModeMessageVisibility();
         
         // ★ 追加: 起動時に表示設定を復元し、孤立した変数を掃除
@@ -3014,7 +3223,7 @@ import('./sound_effects.js').catch(err => {
         return !!(maxVar && nowVar && maxType === 'number' && nowType === 'number');
     }
     
-    async function getVariablesForConditions(worldName, entry) {
+    async function getVariablesForConditions(worldName, entry, options = {}) {
         const definitions = new Map();
         const collect = data => {
             if (!data || !Array.isArray(data.variables)) return;
@@ -3028,9 +3237,11 @@ import('./sound_effects.js').catch(err => {
         };
 
         let current = null;
-        try {
-            current = await getCurrentVariables();
-        } catch (error) {}
+        if (options?.includeCurrent !== false) {
+            try {
+                current = await getCurrentVariables();
+            } catch (error) {}
+        }
 
         try {
             const entries = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
@@ -3086,6 +3297,7 @@ import('./sound_effects.js').catch(err => {
             }
             values[name] = value;
         }
+        cacheVariableSubstitutionValues(worldName, values);
         return { ok: true, worldName, entry, values, variables: Array.from(definitions.values()) };
     }
 
@@ -3096,6 +3308,11 @@ import('./sound_effects.js').catch(err => {
             getVariableRuntimeState(worldName, name)?.value ?? null,
         applyChangeVariablesForEntry: activateChangeVariablesForEntry,
         getVariablesForConditions,
+        replaceVariablePlaceholders,
+        resolveVariablePlaceholders,
+        replaceVariablePlaceholdersInElement,
+        refreshVariableTextSubstitution,
+        isVariableTextSubstitutionMutation,
         getCommonRuleVariables,
         refreshCommonRuleFlags,
         getCommonRuleFlags: () => ({ ..._commonRuleFlags }),

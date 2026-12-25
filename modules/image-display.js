@@ -1968,7 +1968,12 @@ async function showImageByEntryKey(entryKey, options = {}) {
             if (window.GicLorebook?.getSettings?.()?.enabled === true) return;
             safeUpdateImage();
         }, 150);
-        chatDomObserver = new MutationObserver(() => debouncedUpdate());
+        chatDomObserver = new MutationObserver(mutations => {
+            const onlyVariableText = Array.isArray(mutations) && mutations.length > 0 && mutations.every(mutation =>
+                window.VariableManager?.isVariableTextSubstitutionMutation?.(mutation)
+            );
+            if (!onlyVariableText) debouncedUpdate();
+        });
         chatDomObserver.observe(chatContainer, { childList: true, subtree: true, characterData: true });
     }
 
