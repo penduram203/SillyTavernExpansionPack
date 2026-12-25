@@ -400,6 +400,16 @@
         const targetEntry = target.entry.uid === null || target.entry.uid === undefined
             ? { ...target.entry, uid: target.uid }
             : target.entry;
+        try {
+            window.VariableManager?.applyChangeVariablesForEntry?.(
+                worldName,
+                entries,
+                target.entry,
+                target.data
+            );
+        } catch (error) {
+            console.warn(LOG, '管理エントリの変数更新に失敗しました:', error);
+        }
         const canResolve = typeof lbe.resolveChoicesForDisplay === 'function';
         const autoOptions = {
             allowAutoSelect: !sourceBlock || sourceBlock.dataset.lbeAutoManage !== 'false',
@@ -438,7 +448,6 @@
             const updated = lbe.updateChoicesBlock(block, displayChoices, source);
             if (!updated) return true;
         }
-        _lastClickTime = Date.now();
         unlockChoices();
         await _managementProcessBlock(block, {
             worldName,
@@ -616,12 +625,6 @@
         event.stopPropagation();
         if (await _tryManagementNavigation(num, item)) return;
     
-        // ★ 修正: クリックされた選択肢だけでなく、全ての選択肢をグレーアウト
-        document.querySelectorAll('.lbe-choice-item').forEach(el => {
-            el.classList.add('choice-click-selected');
-            el.setAttribute('aria-disabled', 'true');
-        });
-    
         const textarea = document.getElementById('send_textarea');
         if (!textarea) {
             console.warn(LOG, '#send_textarea が見つかりません');
@@ -645,6 +648,10 @@
             try { window.toastr?.warning?.('応答生成中です。完了してから選択してください'); } catch (e) { /* ignore */ }
             return;
         }
+        document.querySelectorAll('.lbe-choice-item').forEach(el => {
+            el.classList.add('choice-click-selected');
+            el.setAttribute('aria-disabled', 'true');
+        });
         _lastClickTime = now;
         setTextareaValue(textarea, num);
         flashItem(item, 'sending');
