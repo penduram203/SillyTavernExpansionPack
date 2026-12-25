@@ -608,3 +608,41 @@ body.varmgr-hide-chat-window #sheld {
     visibility: hidden !important;
     pointer-events: none !important;
 }
+
+.variable-change-increase {
+    animation: variable-change-blink-blue 1s ease-in-out;
+}
+
+.variable-change-decrease {
+    animation: variable-change-blink-red 1s ease-in-out;
+}
+
+.variable-hp-bar-wrap.variable-change-increase,
+.variable-hp-bar.variable-change-increase {
+    animation: variable-bar-blink-blue 1s ease-in-out;
+}
+
+.variable-hp-bar-wrap.variable-change-decrease,
+.variable-hp-bar.variable-change-decrease {
+    animation: variable-bar-blink-red 1s ease-in-out;
+}
+
+@keyframes variable-change-blink-blue {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; color: #00bfff; text-shadow: 0 0 10px #00bfff; }
+}
+
+@keyframes variable-change-blink-red {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; color: #ff4040; text-shadow: 0 0 10px #ff4040; }
+}
+
+@keyframes variable-bar-blink-blue {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; background-color: #00bfff; border-color: #00bfff; box-shadow: 0 0 12px #00bfff; }
+}
+
+@keyframes variable-bar-blink-red {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; background-color: #ff4040; border-color: #ff4040; box-shadow: 0 0 12px #ff4040; }
+}
