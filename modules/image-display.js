@@ -1579,13 +1579,21 @@
         return null;
     }
 
+    function getUserMessageText(message) {
+        const textElement = message?.classList?.contains('mes_text')
+            ? message
+            : message?.querySelector?.('.mes_text') || message;
+        const parentMessage = message?.closest?.('.mes') || message;
+        return String(textElement?.textContent || textElement?.innerText || parentMessage?.textContent || parentMessage?.innerText || '');
+    }
+
     function findLastKeywordImage() {
         // ★ 常にユーザー発言を監視（合体モード固定）
         const selector = `.mes[is_user="true"] .mes_text`;
         const messages = Array.from(document.querySelectorAll(selector));
         const start = Math.max(0, messages.length - MAX_MESSAGE_SCAN);
         for (let i = messages.length - 1; i >= start; i--) {
-            const mediaUrl = findMatchingImageUrl(messages[i].textContent || messages[i].innerText || "");
+            const mediaUrl = findMatchingImageUrl(getUserMessageText(messages[i]));
             if (mediaUrl) return mediaUrl;
         }
         return null;
@@ -1801,7 +1809,7 @@ async function showImageByEntryKey(entryKey, options = {}) {
 
     async function updateImage() {
         const userMessages = Array.from(document.querySelectorAll('.mes[is_user="true"] .mes_text'));
-        const lastUserText = userMessages.length > 0 ? userMessages[userMessages.length - 1].textContent || '' : '';
+        const lastUserText = userMessages.length > 0 ? getUserMessageText(userMessages[userMessages.length - 1]) : '';
         if (lastUserText && window.ChoiceClick?.isManagementEntryValue?.(lastUserText)) return;
         // ★ 追加: GIC準備中はスキップ
         if (_isGicPreparing) {

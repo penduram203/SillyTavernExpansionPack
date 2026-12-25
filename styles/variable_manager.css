@@ -478,12 +478,21 @@ body.variable-battle-active #half-maximize-button {
  *   この状態の時、ユーザー自身の発言（is_user="true"）を
  *   チャット上に表示しない。
  * ============================================================ */
-body.varmgr-hide-user-messages .mes[is_user="true"] {
-    display: none !important;
-}
-
+body.varmgr-hide-user-messages .mes[is_user="true"],
 #chat .mes.varmgr-choice-user-message-hidden {
-    display: none !important;
+    display: block !important;
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
 }
 
 /* ============================================================
