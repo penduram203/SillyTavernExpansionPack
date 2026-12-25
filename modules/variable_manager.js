@@ -709,11 +709,6 @@ import('./sound_effects.js').catch(err => {
         }
 
         const currentRecord = records.find(record => String(record.uid) === currentUidText);
-        const currentVariableNames = new Set(
-            Array.isArray(currentData.variables)
-                ? currentData.variables.map(v => v?.name).filter(Boolean)
-                : []
-        );
         const definitionVariables = [];
         for (const record of records) {
             if (Array.isArray(record.data.variables)) definitionVariables.push(...record.data.variables);
@@ -747,7 +742,7 @@ import('./sound_effects.js').catch(err => {
         };
 
         for (const record of records) {
-            const isCurrentEntry = String(record.uid) === currentUidText;
+            if (String(record.uid) !== currentUidText) continue;
             for (const changeVariable of record.data.variables) {
                 if (!changeVariable || typeof changeVariable.name !== 'string' ||
                     !changeVariable.name.endsWith(CHANGE_SUFFIX) || !isFormulaValue(changeVariable.value)) {
@@ -758,11 +753,6 @@ import('./sound_effects.js').catch(err => {
                 if (!targetName) continue;
                 const targetRef = findVariable(record, targetName);
                 if (!targetRef || targetRef.variable.type !== 'number') continue;
-
-                const isCurrentTarget = currentRecord
-                    ? targetRef.record === currentRecord
-                    : currentVariableNames.has(targetRef.variable.name);
-                if (!isCurrentEntry && !isCurrentTarget) continue;
 
                 const formula = changeVariable.value;
                 const baseValue = resolveNumericVariable(targetRef.variable.name, definitions) ?? targetRef.variable.value;
