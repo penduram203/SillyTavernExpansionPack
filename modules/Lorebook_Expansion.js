@@ -1658,6 +1658,22 @@ function findEntryForUserText(entries, text) {
 // 応答末尾に choices を差し込む
 // ============================================================
 const CHOICE_BLOCK_CLASS = 'lbe-choices-block';
+let _hiddenChoiceMessages = new WeakSet();
+
+function hideChoicesAfterClick() {
+    const chat = getContext()?.chat;
+    if (Array.isArray(chat)) {
+        for (const message of chat) {
+            if (message && typeof message === 'object') _hiddenChoiceMessages.add(message);
+        }
+    }
+    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(block => block.remove());
+}
+
+function isChoiceMessageHidden(msgIdx) {
+    const message = getContext()?.chat?.[msgIdx];
+    return !!message && typeof message === 'object' && _hiddenChoiceMessages.has(message);
+}
 
 function setChoiceBlockSource(block, source) {
     if (source.worldName) block.dataset.lbeWorldName = source.worldName;
@@ -1681,6 +1697,11 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
 
     const mesTextEl = mesEl.querySelector('.mes_text');
     if (!mesTextEl) return null;
+
+    if (isChoiceMessageHidden(msgIdx)) {
+        mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
+        return null;
+    }
 
     if (!Array.isArray(choices) || choices.length === 0) {
         mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
@@ -4385,6 +4406,7 @@ window.LorebookExpansion = {
 
     appendChoicesToLastAiMessage,
     appendChoicesToAllAiMessages,
+    hideChoicesAfterClick,
     renderChoicesBlock,
     updateChoicesBlock,
     refreshAllChoicesBlocks,
