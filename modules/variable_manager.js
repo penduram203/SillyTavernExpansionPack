@@ -2760,6 +2760,7 @@ import('./sound_effects.js').catch(err => {
     window.VariableManager = {
         refresh: render,
         getCurrentVariables,
+        applyChangeVariablesForEntry: applyChangeVariables,
         getVariablesForConditions,
         getCommonRuleVariables,
         refreshCommonRuleFlags,
