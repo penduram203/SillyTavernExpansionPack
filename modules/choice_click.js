@@ -174,7 +174,8 @@
         const style = document.createElement('style');
         style.id = 'choice-click-hidden-style';
         style.textContent = `
-            .lbe-choices-block.choice-click-hidden,
+            .lbe-choices-block.choice-click-hidden > .lbe-choices-list,
+            .lbe-choices-block.choice-click-hidden > .rb-dummy,
             .lbe-choice-item.choice-click-selected {
                 display: none !important;
                 pointer-events: none !important;
@@ -431,6 +432,7 @@
             autoManage: true,
             managementResolved: canResolve,
             userText: target.data?.userText || target.data?.choiceManager?.userText || '',
+            userTextPosition: target.data?.userTextPosition || target.data?.choiceManager?.userTextPosition || 'before',
         };
 
         const blocks = Array.from(document.querySelectorAll('.lbe-choices-block'));

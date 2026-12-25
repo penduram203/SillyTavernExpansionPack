@@ -397,6 +397,7 @@ function normalizeLexData(raw) {
             choices: [],
             choiceManager: createDefaultChoiceManager(),
             userText: '',
+            userTextPosition: 'before',
             startEntry: false,
             variables: [],
         };
@@ -475,6 +476,7 @@ function normalizeLexData(raw) {
             : (typeof raw.userSpecifiedText === 'string'
                 ? raw.userSpecifiedText
                 : (typeof raw.choiceManager?.userText === 'string' ? raw.choiceManager.userText : '')),
+        userTextPosition: raw.userTextPosition === 'after' ? 'after' : 'before',
         startEntry: raw.startEntry === true || raw.startEntry === 1 || raw.startEntry === '1',
 
         variables: Array.isArray(raw.variables)
@@ -1102,6 +1104,7 @@ function getDataFor(worldName, uid, entry) {
         choices: [],
         choiceManager: createDefaultChoiceManager(),
         userText: '',
+        userTextPosition: 'before',
         startEntry: false,
         variables: [],
     };
@@ -1143,6 +1146,10 @@ function getDataFor(worldName, uid, entry) {
         const choiceManager = mergeAliasDummyVisibility(aliasData.choiceManager, namedData?.choiceManager);
         const startEntry = aliasData.startEntry === true || namedData?.startEntry === true;
         const userText = aliasData.userText || namedData?.userText || '';
+        const aliasHasUserTextPosition = Object.prototype.hasOwnProperty.call(store[uidAliasKey], 'userTextPosition');
+        const userTextPosition = aliasHasUserTextPosition
+            ? aliasData.userTextPosition
+            : (namedData?.userTextPosition || 'before');
 
         // alias側が空でも、名前キー側に選択肢が残っていればそちらを優先する
         if (aliasData.choices.length === 0 && namedData && namedData.choices.length > 0) {
@@ -1150,6 +1157,7 @@ function getDataFor(worldName, uid, entry) {
                 ...namedData,
                 choiceManager: aliasHasChoiceManager ? choiceManager : namedData.choiceManager,
                 userText,
+                userTextPosition,
                 startEntry,
             };
             store[uidAliasKey] = mergedData;
@@ -1158,21 +1166,21 @@ function getDataFor(worldName, uid, entry) {
         }
 
         if (startEntry !== aliasData.startEntry) {
-            const mergedData = { ...aliasData, choiceManager, startEntry, userText };
+            const mergedData = { ...aliasData, choiceManager, startEntry, userText, userTextPosition };
             store[uidAliasKey] = mergedData;
             saveLexStore();
             return mergedData;
         }
 
         if (choiceManager !== aliasData.choiceManager) {
-            const mergedData = { ...aliasData, choiceManager, userText };
+            const mergedData = { ...aliasData, choiceManager, userText, userTextPosition };
             store[uidAliasKey] = mergedData;
             saveLexStore();
             return mergedData;
         }
 
-        if (userText !== aliasData.userText) {
-            const mergedData = { ...aliasData, choiceManager, startEntry, userText };
+        if (userText !== aliasData.userText || userTextPosition !== aliasData.userTextPosition) {
+            const mergedData = { ...aliasData, choiceManager, startEntry, userText, userTextPosition };
             store[uidAliasKey] = mergedData;
             saveLexStore();
             return mergedData;
@@ -1415,6 +1423,7 @@ function getExpansionData(entry) {
         choices: [],
         choiceManager: createDefaultChoiceManager(),
         userText: '',
+        userTextPosition: 'before',
         startEntry: false,
         variables: [],
     };
@@ -1789,7 +1798,7 @@ function hideChoicesAfterClick() {
             if (message && typeof message === 'object') _hiddenChoiceMessages.add(message);
         }
     }
-    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(block => block.remove());
+    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
 }
 
 function isChoiceMessageHidden(msgIdx) {
@@ -1810,11 +1819,34 @@ function getChoiceBlockUserText(source = {}, block = null) {
     return String(block?.dataset?.lbeUserText ?? '');
 }
 
-function getChoiceBlockSignature(choices, userText) {
-    return JSON.stringify(choices) + (userText ? `\x1f${userText}` : '');
+function getChoiceBlockUserTextPosition(source = {}, block = null) {
+    if (source && Object.prototype.hasOwnProperty.call(source, 'userTextPosition')) {
+        return source.userTextPosition === 'after' ? 'after' : 'before';
+    }
+    if (source?.data && Object.prototype.hasOwnProperty.call(source.data, 'userTextPosition')) {
+        return source.data.userTextPosition === 'after' ? 'after' : 'before';
+    }
+    if (typeof source?.data?.choiceManager?.userTextPosition === 'string') {
+        return source.data.choiceManager.userTextPosition === 'after' ? 'after' : 'before';
+    }
+    return block?.dataset?.lbeUserTextPosition === 'after' ? 'after' : 'before';
 }
 
-function updateChoiceBlockUserText(block, userText) {
+function getChoiceBlockSignature(choices, userText, userTextPosition = 'before') {
+    return JSON.stringify(choices) + (userText ? `\x1f${userText}\x1f${userTextPosition}` : '');
+}
+
+function ensureChoiceList(block) {
+    let list = block.querySelector('.lbe-choices-list');
+    if (!list) {
+        list = document.createElement('div');
+        list.className = 'lbe-choices-list';
+        block.appendChild(list);
+    }
+    return list;
+}
+
+function updateChoiceBlockUserText(block, userText, userTextPosition = 'before') {
     let textElement = block.querySelector(':scope > .lbe-management-user-text');
     if (!userText) {
         textElement?.remove();
@@ -1823,15 +1855,35 @@ function updateChoiceBlockUserText(block, userText) {
     if (!textElement) {
         textElement = document.createElement('div');
         textElement.className = 'lbe-management-user-text';
-        block.insertBefore(textElement, block.firstChild);
+    }
+    const list = block.querySelector('.lbe-choices-list');
+    if (userTextPosition === 'after') {
+        block.appendChild(textElement);
+    } else {
+        const reference = list || block.firstChild;
+        if (reference !== textElement) block.insertBefore(textElement, reference);
     }
     textElement.textContent = userText;
+}
+
+function hideChoiceBlock(block) {
+    if (!block) return;
+    block.classList.add('choice-click-hidden');
+    (block.querySelectorAll?.('.lbe-choices-list') || []).forEach(element => element.remove());
+    (block.querySelectorAll?.('.rb-dummy') || []).forEach(element => element.remove());
+    if (!block.querySelector?.('.lbe-management-user-text')) block.remove();
+}
+
+function removeChoiceBlockForRender(block) {
+    if (block.classList.contains('choice-click-hidden')) hideChoiceBlock(block);
+    else block.remove();
 }
 
 function setChoiceBlockSource(block, source) {
     const userText = getChoiceBlockUserText(source, block);
     if (userText) block.dataset.lbeUserText = userText;
     else delete block.dataset.lbeUserText;
+    block.dataset.lbeUserTextPosition = getChoiceBlockUserTextPosition(source, block);
     if (source.worldName) block.dataset.lbeWorldName = source.worldName;
     const entryUid = source.uid ?? source.entry?.uid ?? source.entry?.id;
     if (entryUid !== null && entryUid !== undefined) {
@@ -1855,12 +1907,13 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
     if (!mesTextEl) return null;
 
     if (isChoiceMessageHidden(msgIdx)) {
-        mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
+        mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
         return null;
     }
 
     const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
     const userText = getChoiceBlockUserText(source, existing);
+    const userTextPosition = getChoiceBlockUserTextPosition(source, existing);
     if ((!Array.isArray(choices) || choices.length === 0) && !userText) {
         mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
         return null;
@@ -1871,10 +1924,11 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         : [];
 
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
-    const newSig = getChoiceBlockSignature(displayChoices, userText);
-    if (existing && existing.dataset.choiceSig === newSig) {
+    const newSig = getChoiceBlockSignature(displayChoices, userText, userTextPosition);
+    if (existing && existing.dataset.choiceSig === newSig &&
+        (displayChoices.length === 0 || existing.querySelector('.lbe-choices-list'))) {
         setChoiceBlockSource(existing, source);
-        updateChoiceBlockUserText(existing, userText);
+        updateChoiceBlockUserText(existing, userText, userTextPosition);
         if (source.managementResolved) {
             existing.querySelectorAll('.rb-dummy').forEach(element => element.remove());
             existing.querySelectorAll('.lbe-choice-item').forEach(item => {
@@ -1885,7 +1939,7 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         return existing;
     }
 
-    mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
+    mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(removeChoiceBlockForRender);
 
     const block = document.createElement('div');
     block.className = CHOICE_BLOCK_CLASS;
@@ -1901,18 +1955,19 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         list.appendChild(item);
     }
     block.appendChild(list);
-    updateChoiceBlockUserText(block, userText);
-
     mesTextEl.appendChild(block);
+    updateChoiceBlockUserText(block, userText, userTextPosition);
     debugLog(`選択肢ブロックをメッセージ ${msgIdx} に追加`, choices);
     return block;
 }
 
 function updateChoicesBlock(block, choices, source = {}) {
     if (!block) return false;
-    const list = block.querySelector('.lbe-choices-list');
-    if (!list) return false;
     const userText = getChoiceBlockUserText(source, block);
+    const userTextPosition = getChoiceBlockUserTextPosition(source, block);
+    let list = block.querySelector('.lbe-choices-list');
+    if (!list && !block.classList.contains('choice-click-hidden')) return false;
+    if (!list) list = ensureChoiceList(block);
     const normalized = Array.isArray(choices)
         ? choices
             .map(choice => substituteChoiceForDisplay(choice, source.worldName, source.variableValues))
@@ -1927,9 +1982,10 @@ function updateChoicesBlock(block, choices, source = {}) {
         item.textContent = choice;
         list.appendChild(item);
     }
-    block.dataset.choiceSig = getChoiceBlockSignature(normalized, userText);
+    block.dataset.choiceSig = getChoiceBlockSignature(normalized, userText, userTextPosition);
     setChoiceBlockSource(block, source);
-    updateChoiceBlockUserText(block, userText);
+    updateChoiceBlockUserText(block, userText, userTextPosition);
+    block.classList.remove('choice-click-hidden');
     block.removeAttribute('data-choice-management-processed');
     block.removeAttribute('data-choice-management-auto');
     return true;
@@ -2129,7 +2185,7 @@ function clickAutoChoice(block, choice) {
 }
 
 function removeAllChoicesBlocks() {
-    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
+    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(removeChoiceBlockForRender);
 }
 
 async function appendChoicesToLastAiMessage(options = {}) {
@@ -2214,6 +2270,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
         userText: isManagementEntry(data) ? data.userText || '' : '',
+        userTextPosition: data.userTextPosition || 'before',
     });
     if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
         _autoSelectedMessages.add(autoMessage);
@@ -2306,6 +2363,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
             userText: isManagementEntry(data) ? data.userText || '' : '',
+            userTextPosition: data.userTextPosition || 'before',
         });
         if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
             _autoSelectedMessages.add(autoMessage);
@@ -2524,6 +2582,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             ? data.userSpecifiedText
             : (typeof data.choiceManager?.userText === 'string' ? data.choiceManager.userText : '');
     }
+    if (data.userTextPosition !== 'after') data.userTextPosition = 'before';
 
     const userTextRow = document.createElement('div');
     userTextRow.className = 'lbe-management-user-text-row';
@@ -2534,7 +2593,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
     const userTextInput = document.createElement('textarea');
     userTextInput.className = 'lbe-management-user-text-input text_pole';
     userTextInput.rows = 2;
-    userTextInput.placeholder = '選択肢の前に表示するテキスト';
+    userTextInput.placeholder = '選択肢の前後に表示するテキスト';
     userTextInput.value = data.userText;
     userTextInput.style.cssText = 'margin:0;padding:3px 6px;min-height:0;line-height:1.25;resize:vertical;';
     userTextInput.addEventListener('input', () => {
@@ -2543,6 +2602,27 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
     });
     userTextRow.appendChild(userTextLabel);
     userTextRow.appendChild(userTextInput);
+    const userTextPositionRow = document.createElement('div');
+    userTextPositionRow.style.cssText = 'display:flex;align-items:center;gap:4px;margin:0;padding:0;';
+    const userTextPositionLabel = document.createElement('label');
+    userTextPositionLabel.className = 'lbe-label';
+    userTextPositionLabel.textContent = '表示位置';
+    const userTextPositionSelect = document.createElement('select');
+    userTextPositionSelect.className = 'lbe-management-user-text-position text_pole';
+    for (const [value, label] of [['before', '選択肢の前'], ['after', '選択肢の後']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        userTextPositionSelect.appendChild(option);
+    }
+    userTextPositionSelect.value = data.userTextPosition;
+    userTextPositionSelect.addEventListener('change', () => {
+        data.userTextPosition = userTextPositionSelect.value === 'after' ? 'after' : 'before';
+        onChange(data);
+    });
+    userTextPositionRow.appendChild(userTextPositionLabel);
+    userTextPositionRow.appendChild(userTextPositionSelect);
+    userTextRow.appendChild(userTextPositionRow);
     section.appendChild(userTextRow);
 
     // ── template state ──
