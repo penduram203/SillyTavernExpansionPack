@@ -2876,7 +2876,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
         const addBtn = document.createElement('button');
         addBtn.type = 'button'; addBtn.className = 'lbe-variable-add menu_button';
         addBtn.textContent = '＋ 宣言変数を追加';
-        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
+        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; width: 8vw; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
         addBtn.addEventListener('click', () => addVariable(false));
         buttonContainer.appendChild(addBtn);
 
