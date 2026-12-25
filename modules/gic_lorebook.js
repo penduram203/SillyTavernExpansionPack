@@ -1471,9 +1471,6 @@ async function processChoice(force = false) {
             }
 
             if (hasPreRegistered && entryKey) {
-                try { window.GicApi?.setCombinedPrepActive?.(true); } catch (e) { /* ignore */ }
-                await new Promise(r => setTimeout(r, 5000));
-                try { window.GicApi?.setCombinedPrepActive?.(false); } catch (e) { /* ignore */ }
                 await displayPreRegisteredOrFallback(entryKey, 'プロンプト未設定 → 事前登録画像');
             }
             return;

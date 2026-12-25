@@ -189,7 +189,8 @@ html body #send_form .qr--button {
 /* ============================================================ */
 html body.chat-window-is-hidden #chat,
 html body.chat-window-is-hidden #form_sheld,
-html body.chat-window-is-hidden #sheldheader {
+html body.chat-window-is-hidden #sheldheader,
+html body.chat-window-is-hidden #variable-manager-panel {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
