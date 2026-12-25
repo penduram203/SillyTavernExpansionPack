@@ -319,6 +319,9 @@ function resolveChoiceManager(data, variables) {
     const hasConditionalRules = rules.some(rule => rule.conditions.length > 0 &&
         ['condition', 'auto', 'random'].includes(rule.mode));
     const hasUnconditionalRandom = rules.some(rule => rule.mode === 'random' && rule.conditions.length === 0);
+    const unconditionalConditionIndexes = rules
+        .filter(rule => rule.mode === 'condition' && rule.conditions.length === 0)
+        .map(rule => rule.choiceIndex);
     const matchedRules = rules.filter(rule => rule.conditions.length > 0 &&
         ['condition', 'auto', 'random'].includes(rule.mode) &&
         evaluateChoiceConditions(rule.conditions, variables));
@@ -336,9 +339,13 @@ function resolveChoiceManager(data, variables) {
             result.randomIndexes = randomIndexes;
         } else {
             result.mode = 'condition';
-            result.visibleIndexes = [...new Set(matchedRules
-                .filter(rule => rule.mode === 'condition')
-                .map(rule => rule.choiceIndex))];
+            const visibleConditionIndexes = new Set([
+                ...unconditionalConditionIndexes,
+                ...matchedRules
+                    .filter(rule => rule.mode === 'condition')
+                    .map(rule => rule.choiceIndex),
+            ]);
+            result.visibleIndexes = allIndexes.filter(index => visibleConditionIndexes.has(index));
         }
         return result;
     }
@@ -348,8 +355,9 @@ function resolveChoiceManager(data, variables) {
         result.visibleIndexes = [];
         result.randomIndexes = randomIndexes;
     }
-    if (hasConditionalRules) {
-        result.visibleIndexes = [];
+    if (hasConditionalRules && result.mode !== 'random') {
+        const unconditionalIndexes = new Set(unconditionalConditionIndexes);
+        result.visibleIndexes = allIndexes.filter(index => unconditionalIndexes.has(index));
     }
     return result;
 }
@@ -363,7 +371,10 @@ function shouldPreserveDummyChoice(data, resolution, options = {}) {
     const hasConditionalRules = manager.rules.some(rule =>
         Array.isArray(rule.conditions) && rule.conditions.length > 0 &&
         ['condition', 'auto', 'random'].includes(rule.mode));
-    if (hasConditionalRules && resolution?.matchedRuleIndex === null) return false;
+    const hasVisibleUnconditionalCondition = manager.rules.some(rule =>
+        rule.mode === 'condition' && rule.conditions.length === 0 &&
+        Array.isArray(resolution?.visibleIndexes) && resolution.visibleIndexes.includes(rule.choiceIndex));
+    if (hasConditionalRules && resolution?.matchedRuleIndex === null && !hasVisibleUnconditionalCondition) return false;
     if (resolution?.mode === 'random') {
         return Array.isArray(resolution.randomIndexes) && resolution.randomIndexes.length > 0;
     }
@@ -3145,7 +3156,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
                 modeSelect.value = rule.mode;
                 modeSelect.addEventListener('change', () => {
                     rule.mode = modeSelect.value;
-                    if ((rule.mode === 'condition' || rule.mode === 'auto') && rule.conditions.length === 0) {
+                    if (rule.mode === 'auto' && rule.conditions.length === 0) {
                         rule.conditions.push({ variable: '', operator: '==', value: '', join: 'AND' });
                     }
                     onChange(data);
@@ -3318,7 +3329,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             manager.rules.push({
                 choiceIndex: data.choices.length - 1,
                 mode,
-                conditions: manager.enabled && (mode === 'condition' || mode === 'auto')
+                conditions: manager.enabled && mode === 'auto'
                     ? [{ variable: '', operator: '==', value: '', join: 'AND' }]
                     : [],
             });
@@ -3362,7 +3373,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             selectedDisplayMode = mode;
             manager.rules.forEach(rule => {
                 rule.mode = mode;
-                if ((mode === 'condition' || mode === 'auto') && rule.conditions.length === 0) {
+                if (mode === 'auto' && rule.conditions.length === 0) {
                     rule.conditions.push({ variable: '', operator: '==', value: '', join: 'AND' });
                 }
             });
