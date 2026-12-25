@@ -585,6 +585,73 @@ import('./sound_effects.js').catch(err => {
         return String(result);
     }
 
+    function isNumericLiteralValue(value) {
+        const text = String(value ?? '').trim();
+        return text !== '' && Number.isFinite(Number(text));
+    }
+
+    function isVariableReferenceValue(value) {
+        const text = String(value ?? '').trim();
+        return text !== '' && !isNumericLiteralValue(text) && !isFormulaValue(text);
+    }
+
+    function getVariableDefinitionMap(variables) {
+        const definitions = new Map();
+        const add = variable => {
+            if (!variable || typeof variable.name !== 'string' || !variable.name) return;
+            definitions.set(variable.name, {
+                ...variable,
+                value: typeof variable.value === 'string' ? variable.value : String(variable.value ?? ''),
+            });
+        };
+        if (Array.isArray(variables)) variables.forEach(add);
+        for (const [name, state] of Object.entries(_variableStateCache)) {
+            if (!definitions.has(name)) add({ ...state, name });
+        }
+        return definitions;
+    }
+
+    function resolveNumericVariable(name, definitions, seen = new Set()) {
+        const key = String(name ?? '').trim();
+        if (!key || seen.has(key)) return null;
+        const variable = definitions.get(key);
+        if (!variable) return null;
+        const raw = String(variable.value ?? '').trim();
+        if (isNumericLiteralValue(raw)) return String(Number(raw));
+        if (isFormulaValue(raw)) {
+            const targetName = key.endsWith(CHANGE_SUFFIX) ? key.slice(0, -CHANGE_SUFFIX.length) : key;
+            let base = _variableStateCache[targetName]?.value ?? _variableStateCache[key]?.value;
+            const baseVariable = definitions.get(targetName);
+            if (baseVariable && baseVariable !== variable) {
+                const nextSeen = new Set(seen);
+                nextSeen.add(key);
+                const resolvedBase = resolveNumericVariable(targetName, definitions, nextSeen);
+                if (resolvedBase !== null) base = resolvedBase;
+            }
+            return calculateFormula(base, raw);
+        }
+        if (!definitions.has(raw)) return null;
+        const nextSeen = new Set(seen);
+        nextSeen.add(key);
+        return resolveNumericVariable(raw, definitions, nextSeen);
+    }
+
+    function resolveNumericVariableReferences(variables) {
+        const definitions = getVariableDefinitionMap(variables);
+        const resolved = new Map();
+        for (const [name, variable] of definitions) {
+            if (variable.type !== 'number' || name.endsWith(CHANGE_SUFFIX) || !isVariableReferenceValue(variable.value)) continue;
+            const value = resolveNumericVariable(name, definitions);
+            if (value === null) continue;
+            const maxName = name.endsWith('_now') ? `${name.slice(0, -4)}_max` : null;
+            const maxValue = maxName && definitions.has(maxName) ? resolveNumericVariable(maxName, definitions) : null;
+            const adjusted = clampNowValue(name, value, maxValue);
+            resolved.set(name, adjusted);
+            definitions.set(name, { ...variable, value: adjusted });
+        }
+        return resolved;
+    }
+
     function getNumericValue(value, fallbackValue) {
         const parsed = parseFloat(value);
         if (!isNaN(parsed)) return parsed;
@@ -647,6 +714,18 @@ import('./sound_effects.js').catch(err => {
                 ? currentData.variables.map(v => v?.name).filter(Boolean)
                 : []
         );
+        const definitionVariables = [];
+        for (const record of records) {
+            if (Array.isArray(record.data.variables)) definitionVariables.push(...record.data.variables);
+        }
+        if (Array.isArray(currentData.variables)) definitionVariables.push(...currentData.variables);
+        const definitions = getVariableDefinitionMap(definitionVariables);
+        const getMaxValue = maxRef => {
+            if (!maxRef) return null;
+            const resolved = resolveNumericVariable(maxRef.variable.name, definitions);
+            if (resolved !== null) return parseFloat(resolved);
+            return getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value);
+        };
         const changedRecords = new Set();
         const changedNowTargets = new Map();
         let applied = false;
@@ -686,7 +765,8 @@ import('./sound_effects.js').catch(err => {
                 if (!isCurrentEntry && !isCurrentTarget) continue;
 
                 const formula = changeVariable.value;
-                const calculated = calculateFormula(targetRef.variable.value, formula);
+                const baseValue = resolveNumericVariable(targetRef.variable.name, definitions) ?? targetRef.variable.value;
+                const calculated = calculateFormula(baseValue, formula);
                 if (calculated === null) {
                     console.warn(LOG, `⚠️ _change の計算式を評価できません: ${changeVariable.name}="${formula}", base=${targetRef.variable.value}`);
                     continue;
@@ -695,12 +775,11 @@ import('./sound_effects.js').catch(err => {
                 const maxRef = targetName.endsWith('_now')
                     ? findVariable(targetRef.record, `${targetName.slice(0, -4)}_max`)
                     : null;
-                const maxValue = maxRef
-                    ? getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value)
-                    : null;
+                const maxValue = getMaxValue(maxRef);
                 const adjusted = clampNowValue(targetName, calculated, maxValue);
                 const previousValue = targetRef.variable.value;
                 targetRef.variable.value = adjusted;
+                definitions.set(targetRef.variable.name, { ...targetRef.variable, value: adjusted });
                 _variableStateCache[targetRef.variable.name] = {
                     ..._variableStateCache[targetRef.variable.name],
                     value: adjusted,
@@ -729,12 +808,11 @@ import('./sound_effects.js').catch(err => {
         for (const target of changedNowTargets.values()) {
             if (target.variable.value !== target.appliedValue) continue;
             const maxRef = findVariable(target.record, `${target.targetName.slice(0, -4)}_max`);
-            const maxValue = maxRef
-                ? getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value)
-                : null;
+            const maxValue = getMaxValue(maxRef);
             const adjusted = clampNowValue(target.targetName, target.calculated, maxValue);
             if (adjusted !== target.variable.value) {
                 target.variable.value = adjusted;
+                definitions.set(target.variable.name, { ...target.variable, value: adjusted });
                 _variableStateCache[target.variable.name] = {
                     ..._variableStateCache[target.variable.name],
                     value: adjusted,
@@ -749,6 +827,43 @@ import('./sound_effects.js').catch(err => {
         return applied;
     }
    
+    function resolveCurrentVariableReferences(worldName, entries, entry, uid, data) {
+        if (!data || !Array.isArray(data.variables)) return false;
+        const hasReference = data.variables.some(variable =>
+            variable?.type === 'number' && variable.name &&
+            !variable.name.endsWith(CHANGE_SUFFIX) && isVariableReferenceValue(variable.value)
+        );
+        if (!hasReference) return false;
+        const variables = [];
+        for (const item of Object.values(entries || {})) {
+            if (!item) continue;
+            const itemUid = getEntryUid(item, entries);
+            if (itemUid === null || itemUid === undefined) continue;
+            try {
+                const itemData = window.LorebookExpansion.getDataFor(worldName, itemUid, item);
+                if (Array.isArray(itemData?.variables)) variables.push(...itemData.variables);
+            } catch (e) {}
+        }
+        variables.push(...data.variables);
+        const resolved = resolveNumericVariableReferences(variables);
+        let changed = false;
+        for (const variable of data.variables) {
+            const value = resolved.get(variable?.name);
+            if (value === undefined || value === variable.value) continue;
+            variable.value = value;
+            changed = true;
+        }
+        for (const [name, value] of resolved) {
+            _variableStateCache[name] = {
+                ..._variableStateCache[name],
+                value,
+                type: 'number',
+            };
+        }
+        if (changed) window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
+        return changed;
+    }
+
     async function getCurrentVariables() {
         const worldName = getWorldName();
         if (!worldName) return { ok: false, reason: 'no-world' };
@@ -793,6 +908,7 @@ import('./sound_effects.js').catch(err => {
                 data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
             }
         }
+        resolveCurrentVariableReferences(worldName, entries, entry, uid, data);
         
         return {
             ok: true,
@@ -2100,6 +2216,14 @@ import('./sound_effects.js').catch(err => {
                  }
              }, 0);
          };
+         const resolvedReferences = resolveNumericVariableReferences(result.variables);
+         for (const [name, value] of resolvedReferences) {
+             _variableStateCache[name] = {
+                 ..._variableStateCache[name],
+                 value,
+                 type: 'number',
+             };
+         }
     
          // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価して値を確定）
          if (Array.isArray(result.variables)) {
@@ -2114,11 +2238,18 @@ import('./sound_effects.js').catch(err => {
                      if (v.type === 'number' && value && !v.name.endsWith(CHANGE_SUFFIX)) {
                          const cachedValue = _variableStateCache[v.name]?.value;
                          const isFormula = isFormulaValue(value);
+                         const resolvedReference = resolvedReferences.get(v.name);
+                         const isReference = isVariableReferenceValue(value);
                          
                          // ★ 追加: 条件分岐の状況を出力
                          console.log(LOG, `  -> isFormula=${isFormula}, cachedValue="${cachedValue}"`);
                          
-                         if (isFormula) {
+                         if (isReference && resolvedReference !== undefined) {
+                             value = resolvedReference;
+                             if (result.worldName && result.uid != null && result.entry) {
+                                 persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                             }
+                         } else if (isFormula) {
                              // 計算式が入力されている場合
                              if (cachedValue !== undefined && cachedValue !== null && !isNaN(parseFloat(cachedValue))) {
                                  // ベース値がある場合：計算を実行
@@ -2740,10 +2871,20 @@ import('./sound_effects.js').catch(err => {
             });
         }
 
+        const resolvedReferences = resolveNumericVariableReferences(Array.from(definitions.values()));
         const values = {};
         for (const [name, variable] of definitions.entries()) {
             let value = variable.value;
-            if (variable.type === 'number' && isFormulaValue(value)) {
+            const resolvedReference = resolvedReferences.get(name);
+            if (resolvedReference !== undefined) {
+                value = resolvedReference;
+                variable.value = resolvedReference;
+                _variableStateCache[name] = {
+                    ..._variableStateCache[name],
+                    value: resolvedReference,
+                    type: 'number',
+                };
+            } else if (variable.type === 'number' && isFormulaValue(value)) {
                 const targetName = name.endsWith(CHANGE_SUFFIX)
                     ? name.slice(0, -CHANGE_SUFFIX.length)
                     : name;

@@ -440,7 +440,7 @@ function normalizeLexData(raw) {
                               value = rawValue;
                           } else {
                               const numVal = Number(rawValue);
-                              value = isNaN(numVal) ? '0' : String(numVal);
+                              value = rawValue && isNaN(numVal) ? rawValue : (isNaN(numVal) ? '0' : String(numVal));
                           }
                       } else {
                           value = typeof v.value === 'string' ? v.value : String(v.value ?? '');
@@ -2559,8 +2559,8 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
     const updateValuePlaceholder = (input, type) => {
         if (!input) return;
         if (type === 'number') {
-            input.placeholder = _t('lbe.var.value_ph_num', '例: 594, +=25, -=20');
-            input.title = _t('lbe.var.value_title_num', '絶対値、または +=25 / -=20 の計算式');
+            input.placeholder = _t('lbe.var.value_ph_num', '例: 594, +=25, -=20, 変数A_max');
+            input.title = _t('lbe.var.value_title_num', '絶対値、計算式、または参照先変数名');
         } else {
             input.placeholder = _t('lbe.var.value_ph_str', '例: テキスト');
             input.title = _t('lbe.var.value_title_str', '任意の文字列');
