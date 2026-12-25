@@ -425,7 +425,13 @@
         const displayChoices = canResolve
             ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data, new Map(), autoOptions)
             : target.data.choices;
-        const source = { worldName, entry: targetEntry, autoManage: true, managementResolved: canResolve };
+        const source = {
+            worldName,
+            entry: targetEntry,
+            autoManage: true,
+            managementResolved: canResolve,
+            userText: target.data?.userText || target.data?.choiceManager?.userText || '',
+        };
 
         const blocks = Array.from(document.querySelectorAll('.lbe-choices-block'));
         const currentBlock = blocks.reverse().find(block => block.dataset.lbeAutoManage === 'true');
