@@ -9,6 +9,7 @@ import('./sound_effects.js').catch(err => {
     const PANEL_ID = 'variable-manager-panel';
     const STYLE_ID = 'variable-manager-style';
     const POLL_INTERVAL_MS = 1500;
+    const VARIABLE_CHANGE_DURATION_MS = 1000;
     const CHOICE_USER_MESSAGE_HIDE_CLASS = 'varmgr-choice-user-message-hidden';
 
     const EXT_SETTINGS_KEY = 'variable_manager';
@@ -90,6 +91,8 @@ import('./sound_effects.js').catch(err => {
     let _variableRuntimeValues = {};
     let _variableRuntimeExtraNames = {};
     let _explicitVariableActivations = new Map();
+    let _variableChangeStates = new Map();
+    let _variableChangeSequence = 0;
     // ★ 追加: 変数の表示設定を永続化するためのヘルパー群
     let _saveDisplaySettingsTimer = null;
     
@@ -402,11 +405,111 @@ import('./sound_effects.js').catch(err => {
         return getVariableRuntimeStore(worldName)[name];
     }
 
-    function setVariableRuntimeValue(worldName, name, value, type = 'number', extra = false) {
+    function getVariableChangeKey(worldName, name) {
+        return `${getVariableRuntimeScope(worldName)}\x1f${name}`;
+    }
+
+    function getNumericVariableValue(value) {
+        if (value === null || value === undefined || String(value).trim() === '') return null;
+        const number = Number(value);
+        return Number.isFinite(number) ? number : null;
+    }
+
+    function getVariableValueChangeDirection(previousValue, nextValue) {
+        const previous = getNumericVariableValue(previousValue);
+        const next = getNumericVariableValue(nextValue);
+        if (previous === null || next === null || previous === next) return null;
+        return next > previous ? 'increase' : 'decrease';
+    }
+
+    function clearVariableChangeClasses(key = null) {
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll('.variable-change-increase, .variable-change-decrease').forEach(element => {
+            if (key !== null && element.dataset.variableChangeKey !== key) return;
+            element.classList.remove('variable-change-increase', 'variable-change-decrease');
+            delete element.dataset.variableChangeKey;
+        });
+    }
+
+    function clearVariableChangeStates() {
+        for (const state of _variableChangeStates.values()) {
+            if (state.timer) clearTimeout(state.timer);
+        }
+        _variableChangeStates.clear();
+        clearVariableChangeClasses();
+    }
+
+    function scheduleVariableChangeCleanup(key, state) {
+        if (state.timer) clearTimeout(state.timer);
+        state.timer = setTimeout(() => {
+            if (_variableChangeStates.get(key) !== state) return;
+            _variableChangeStates.delete(key);
+            clearVariableChangeClasses(key);
+        }, VARIABLE_CHANGE_DURATION_MS);
+    }
+
+    function recordVariableValueChange(worldName, name, direction) {
+        const key = getVariableChangeKey(worldName, name);
+        const previous = _variableChangeStates.get(key);
+        if (previous?.timer) clearTimeout(previous.timer);
+        const state = {
+            direction,
+            sequence: ++_variableChangeSequence,
+            expiresAt: Date.now() + VARIABLE_CHANGE_DURATION_MS,
+            startedAt: null,
+            timer: null,
+        };
+        _variableChangeStates.set(key, state);
+        scheduleVariableChangeCleanup(key, state);
+        _lastRenderKey = '';
+        if (typeof scheduleRender === 'function') scheduleRender();
+    }
+
+    function getVariableChangeState(worldName, names) {
+        const now = Date.now();
+        let selected = null;
+        for (const name of names) {
+            if (!name) continue;
+            const key = getVariableChangeKey(worldName, name);
+            const state = _variableChangeStates.get(key);
+            if (!state) continue;
+            if (state.expiresAt <= now) {
+                if (state.timer) clearTimeout(state.timer);
+                _variableChangeStates.delete(key);
+                clearVariableChangeClasses(key);
+                continue;
+            }
+            if (!selected || state.sequence > selected.state.sequence) {
+                selected = { key, state };
+            }
+        }
+        if (selected && selected.state.startedAt === null) {
+            selected.state.startedAt = now;
+            selected.state.expiresAt = now + VARIABLE_CHANGE_DURATION_MS;
+            scheduleVariableChangeCleanup(selected.key, selected.state);
+        }
+        return selected ? { key: selected.key, direction: selected.state.direction } : null;
+    }
+
+    function applyVariableChangeClasses(element, worldName, names) {
+        if (!element) return;
+        element.classList.remove('variable-change-increase', 'variable-change-decrease');
+        delete element.dataset.variableChangeKey;
+        const change = getVariableChangeState(worldName, names);
+        if (!change) return;
+        element.classList.add(`variable-change-${change.direction}`);
+        element.dataset.variableChangeKey = change.key;
+    }
+
+    function setVariableRuntimeValue(worldName, name, value, type = 'number', extra = false, trackChange = true) {
         if (!name) return;
         const scope = getVariableRuntimeScope(worldName);
+        const previous = getVariableRuntimeState(worldName, name);
         if (!_variableRuntimeValues[scope]) _variableRuntimeValues[scope] = {};
         const text = String(value ?? '');
+        const direction = trackChange && previous
+            ? getVariableValueChangeDirection(previous.value, text)
+            : null;
         const runtimeType = type || 'string';
         _variableRuntimeValues[scope][name] = { value: text, type: runtimeType };
         if (extra) {
@@ -418,6 +521,7 @@ import('./sound_effects.js').catch(err => {
             value: text,
             type: runtimeType,
         };
+        if (direction) recordVariableValueChange(worldName, name, direction);
     }
 
     function getEffectiveVariables(worldName, variables) {
@@ -456,6 +560,7 @@ import('./sound_effects.js').catch(err => {
 
     function clearAllVariableRuntime() {
         const resetSnapshot = getVariableContextSnapshot();
+        clearVariableChangeStates();
         _variableRuntimeGeneration += 1;
         _variableRuntimeValues = {};
         _variableRuntimeExtraNames = {};
@@ -469,6 +574,7 @@ import('./sound_effects.js').catch(err => {
     }
 
     function invalidateVariableRuntime(worldName) {
+        clearVariableChangeStates();
         _variableRuntimeGeneration += 1;
         const scope = getVariableRuntimeScope(worldName);
         delete _variableRuntimeValues[scope];
@@ -831,7 +937,7 @@ import('./sound_effects.js').catch(err => {
                 if (!resetCurrent && getVariableRuntimeState(worldName, variable.name)) continue;
                 const value = resolveDeclarationVariable(variable, definitions);
                 if (value !== null) {
-                    setVariableRuntimeValue(worldName, variable.name, value, variable.type || 'string');
+                    setVariableRuntimeValue(worldName, variable.name, value, variable.type || 'string', false, false);
                 }
             }
         };
@@ -2483,6 +2589,7 @@ import('./sound_effects.js').catch(err => {
              if (!v || !v.name) continue;
     
              const dt = v.displayType;
+             const changeVariableNames = v._isPaired ? [v._nowName, v.name] : [v.name];
              if (dt === 'none') continue;
     
              const coordX = parseFloat(v.displayCoordX) || 0;
@@ -2526,6 +2633,7 @@ import('./sound_effects.js').catch(err => {
                      background: rgba(0,0,0,0.5);
                      border-radius: 4px;
                  `;
+                 applyVariableChangeClasses(el, result.worldName, changeVariableNames);
                  panel.appendChild(el);
                  renderedCount++;
     
@@ -2569,6 +2677,7 @@ import('./sound_effects.js').catch(err => {
                              font-weight: bold;
                          `;
                      }
+                     applyVariableChangeClasses(nameEl, result.worldName, changeVariableNames);
                      panel.appendChild(nameEl);
                  }
              }
@@ -2617,6 +2726,8 @@ import('./sound_effects.js').catch(err => {
                  bar.style.height = '100%';
                  bar.style.background = '#4caf50';
                  wrap.appendChild(bar);
+                 applyVariableChangeClasses(wrap, result.worldName, changeVariableNames);
+                 applyVariableChangeClasses(bar, result.worldName, changeVariableNames);
                  panel.appendChild(wrap);
     
                  const valText = document.createElement('div');
@@ -2630,6 +2741,7 @@ import('./sound_effects.js').catch(err => {
                      color: #fff;
                      pointer-events: auto;
                  `;
+                 applyVariableChangeClasses(valText, result.worldName, changeVariableNames);
                  panel.appendChild(valText);
                  renderedCount++;
     
@@ -2673,6 +2785,7 @@ import('./sound_effects.js').catch(err => {
                              font-weight: bold;
                          `;
                      }
+                     applyVariableChangeClasses(nameEl, result.worldName, changeVariableNames);
                      panel.appendChild(nameEl);
                  }
              }
