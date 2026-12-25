@@ -167,16 +167,14 @@
     }
 
     (function injectSelectedStyle() {
-        if (document.getElementById('choice-click-selected-style')) return;
+        if (document.getElementById('choice-click-hidden-style')) return;
         const style = document.createElement('style');
-        style.id = 'choice-click-selected-style';
+        style.id = 'choice-click-hidden-style';
         style.textContent = `
+            .lbe-choices-block.choice-click-hidden,
             .lbe-choice-item.choice-click-selected {
-                opacity: 0.5 !important;
+                display: none !important;
                 pointer-events: none !important;
-                cursor: not-allowed !important;
-                text-decoration: line-through !important;
-                filter: grayscale(80%) !important;
             }
         `;
         document.head.appendChild(style);
@@ -507,6 +505,7 @@
             return;
         }
         _lastClickTime = now;
+        hideChoicesAfterClick();
         setTextareaValue(textarea, pick);
         flashItem(element, 'sending');
         sendMessage(textarea);
@@ -655,10 +654,7 @@
             try { window.toastr?.warning?.('応答生成中です。完了してから選択してください'); } catch (e) { /* ignore */ }
             return;
         }
-        document.querySelectorAll('.lbe-choice-item').forEach(el => {
-            el.classList.add('choice-click-selected');
-            el.setAttribute('aria-disabled', 'true');
-        });
+        hideChoicesAfterClick();
         _lastClickTime = now;
         setTextareaValue(textarea, num);
         flashItem(item, 'sending');
@@ -1205,8 +1201,24 @@
         console.log(LOG, 'MutationObserver を設置');
     }
 
+function hideChoicesAfterClick() {
+    document.querySelectorAll('.lbe-choices-block').forEach(block => {
+        block.classList.add('choice-click-hidden');
+    });
+    document.querySelectorAll('.lbe-choice-item').forEach(el => {
+        el.classList.add('choice-click-selected');
+        el.setAttribute('aria-disabled', 'true');
+    });
+    try {
+        window.LorebookExpansion?.hideChoicesAfterClick?.();
+    } catch (error) {
+        console.warn(LOG, '選択肢の非表示に失敗しました:', error);
+    }
+}
+
 function unlockChoices() {
     document.querySelectorAll('.lbe-choice-item').forEach(el => {
+        if (el.closest('.choice-click-hidden')) return;
         el.classList.remove('choice-click-selected');
         el.removeAttribute('aria-disabled');
     });
