@@ -129,6 +129,38 @@ function normalizeChoiceItem(item) {
     return '';
 }
 
+function replaceVariableText(text, worldName = null, values = null) {
+    const source = String(text ?? '');
+    const variableManager = typeof window !== 'undefined' ? window.VariableManager : null;
+    if (!variableManager?.replaceVariablePlaceholders) return source;
+    const resolvedWorldName = worldName ||
+        (typeof getChoicesWorldName === 'function' ? getChoicesWorldName() : null);
+    return variableManager.replaceVariablePlaceholders(source, resolvedWorldName || undefined, values);
+}
+
+async function resolveVariableText(text, worldName = null, values = null) {
+    const source = String(text ?? '');
+    const variableManager = typeof window !== 'undefined' ? window.VariableManager : null;
+    if (values || !variableManager?.resolveVariablePlaceholders) {
+        return replaceVariableText(source, worldName, values);
+    }
+    const resolvedWorldName = worldName ||
+        (typeof getChoicesWorldName === 'function' ? getChoicesWorldName() : null);
+    return await variableManager.resolveVariablePlaceholders(source, resolvedWorldName || undefined);
+}
+
+function substituteChoiceForDisplay(choice, worldName = null, values = null) {
+    if (typeof choice === 'string') return replaceVariableText(choice, worldName, values);
+    if (!choice || typeof choice !== 'object') return choice;
+    const result = { ...choice };
+    for (const key of ['text', 'content', 'label']) {
+        if (typeof result[key] === 'string') {
+            result[key] = replaceVariableText(result[key], worldName, values);
+        }
+    }
+    return result;
+}
+
 function extractChoiceTriggerText(choiceStr) {
     const str = String(choiceStr || '').trim();
     if (!str) return '';
@@ -1248,7 +1280,7 @@ function setDataFor(worldName, uid, entry, data) {
     } catch (e) { /* ignore */ }
 }
 
-function getStartEntryName(entry, uid) {
+function getRawStartEntryName(entry, uid) {
     const comment = typeof entry?.comment === 'string' ? entry.comment.trim() : '';
     if (comment) return comment;
     const key = getEntryKeys(entry)
@@ -1256,6 +1288,10 @@ function getStartEntryName(entry, uid) {
         .find(Boolean);
     if (key) return key;
     return uid === null || uid === undefined ? '' : String(uid);
+}
+
+function getStartEntryName(entry, uid, worldName = null) {
+    return replaceVariableText(getRawStartEntryName(entry, uid), worldName);
 }
 
 function findStartEntry(worldName, entries) {
@@ -1270,7 +1306,7 @@ function findStartEntry(worldName, entries) {
             uid: String(uid),
             entry,
             data,
-            name: getStartEntryName(entry, uid),
+            name: getStartEntryName(entry, uid, worldName),
         };
     }
     return null;
@@ -1279,7 +1315,13 @@ function findStartEntry(worldName, entries) {
 async function getStartEntry(worldName = getChoicesWorldName()) {
     if (!worldName) return null;
     const entries = await loadWorldInfoEntriesByName(worldName);
-    return findStartEntry(worldName, entries);
+    const result = findStartEntry(worldName, entries);
+    if (!result) return null;
+    const name = await resolveVariableText(
+        getRawStartEntryName(result.entry, result.uid),
+        worldName
+    );
+    return { ...result, name };
 }
 
 function syncStartEntryCheckboxes(worldName, activeUid) {
@@ -1323,7 +1365,7 @@ async function setStartEntry(worldName, uid, entry, data, enabled) {
             uid: String(uid),
             entry,
             data: getDataFor(worldName, uid, entry),
-            name: getStartEntryName(entry, uid),
+            name: await resolveVariableText(getRawStartEntryName(entry, uid), worldName),
         };
     });
     _startEntryUpdateQueues.set(worldName, operation);
@@ -1635,22 +1677,74 @@ function normalizeChoiceText(s) {
     return String(s ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 }
 
-function findEntryForUserText(entries, text) {
+function createVariablePlaceholderRegex(text) {
+    const source = String(text ?? '');
+    if (!source.includes('<')) return null;
+    const placeholder = /<([^<>\r\n]+)>/g;
+    const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    let pattern = '^';
+    let lastIndex = 0;
+    let match;
+    let count = 0;
+    while ((match = placeholder.exec(source))) {
+        pattern += escape(source.slice(lastIndex, match.index)) + '.*?';
+        lastIndex = placeholder.lastIndex;
+        count++;
+    }
+    if (!count) return null;
+    pattern += escape(source.slice(lastIndex)) + '$';
+    return new RegExp(pattern, 'u');
+}
+
+function findEntryForUserText(entries, text, worldName = null) {
     if (!entries || !text) return null;
     const list = Array.isArray(entries) ? entries : Object.values(entries);
-    const t = normalizeChoiceText(text);
+    const rawText = String(text);
+    const t = normalizeChoiceText(rawText);
     if (!t) return null;
+    const textVariants = new Set([t]);
+    const substitutedText = normalizeChoiceText(replaceVariableText(rawText, worldName));
+    if (substitutedText) textVariants.add(substitutedText);
+    const inputPattern = createVariablePlaceholderRegex(t);
+    let wildcardMatch = null;
 
     for (const entry of list) {
         if (!entry) continue;
-        const cands = [...getEntryKeys(entry), normalizeEntryComment(entry.comment || '')];
-        if (cands.some(k => k && normalizeChoiceText(k) === t)) return entry;
+        const rawCandidates = [
+            ...getEntryKeys(entry),
+            entry.comment || '',
+            normalizeEntryComment(entry.comment || ''),
+        ];
+        const candidates = [];
+        for (const candidate of rawCandidates) {
+            if (candidate === null || candidate === undefined || candidate === '') continue;
+            candidates.push(candidate, replaceVariableText(candidate, worldName));
+        }
+        let exactMatch = false;
+        let entryWildcardMatch = false;
+        for (const candidate of candidates) {
+            if (!candidate) continue;
+            const normalizedCandidate = normalizeChoiceText(replaceVariableText(candidate, worldName));
+            if (textVariants.has(normalizedCandidate)) {
+                exactMatch = true;
+                break;
+            }
+            const candidatePattern = createVariablePlaceholderRegex(normalizedCandidate);
+            if (candidatePattern && (candidatePattern.test(t) || (substitutedText && candidatePattern.test(substitutedText)))) {
+                entryWildcardMatch = true;
+            } else if (inputPattern && inputPattern.test(normalizedCandidate)) {
+                entryWildcardMatch = true;
+            }
+        }
+        if (exactMatch) return entry;
+        if (entryWildcardMatch && !wildcardMatch) wildcardMatch = entry;
     }
 
     if (/^(?:選択肢|choice)?\s*[「『"'【\[]?\d{1,4}(?:$|[\s.:、。」』】\]])/i.test(t)) {
         const n = extractChoiceNumber(t);
         if (n) return findEntryByChoice(list, n);
     }
+    if (wildcardMatch) return wildcardMatch;
     return null;
 }
 
@@ -1708,8 +1802,12 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         return null;
     }
 
+    const displayChoices = Array.isArray(choices)
+        ? choices.map(choice => substituteChoiceForDisplay(choice, source.worldName, source.variableValues))
+        : [];
+
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
-    const newSig = JSON.stringify(choices);
+    const newSig = JSON.stringify(displayChoices);
     const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
     if (existing && existing.dataset.choiceSig === newSig) {
         setChoiceBlockSource(existing, source);
@@ -1732,7 +1830,7 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
 
     const list = document.createElement('div');
     list.className = 'lbe-choices-list';
-    for (const c of choices) {
+    for (const c of displayChoices) {
         const item = document.createElement('div');
         item.className = 'lbe-choice-item';
         item.textContent = normalizeChoiceItem(c);
@@ -1750,7 +1848,10 @@ function updateChoicesBlock(block, choices, source = {}) {
     const list = block.querySelector('.lbe-choices-list');
     if (!list) return false;
     const normalized = Array.isArray(choices)
-        ? choices.map(normalizeChoiceItem).filter(Boolean)
+        ? choices
+            .map(choice => substituteChoiceForDisplay(choice, source.worldName, source.variableValues))
+            .map(normalizeChoiceItem)
+            .filter(Boolean)
         : [];
     block.querySelectorAll('.rb-dummy').forEach(element => element.remove());
     list.innerHTML = '';
@@ -1812,7 +1913,7 @@ function findEntryForChoiceItem(entries, choice, worldName = null) {
         .filter(Boolean);
     const targets = [];
     for (const candidate of candidates) {
-        const entry = findEntryForUserText(entries, candidate);
+        const entry = findEntryForUserText(entries, candidate, worldName);
         if (entry && !targets.includes(entry)) targets.push(entry);
     }
     const numbers = [
@@ -1848,20 +1949,23 @@ function getRawChoiceVariables(worldName, entries) {
     return values;
 }
 
-async function getChoiceVariables(worldName, entries, entry, cache) {
-    if (cache.has(entry)) return cache.get(entry);
+async function getChoiceVariables(worldName, entries, entry, cache, forDisplay = false) {
+    const cacheKey = forDisplay ? `display:${String(getChoiceEntryUid(entries, entry))}` : entry;
+    if (cache.has(cacheKey)) return cache.get(cacheKey);
     const promise = (async () => {
         let values = null;
         if (window.VariableManager?.getVariablesForConditions) {
             try {
-                const result = await window.VariableManager.getVariablesForConditions(worldName, entry);
+                const result = forDisplay
+                    ? await window.VariableManager.getVariablesForConditions(worldName, entry, { includeCurrent: false })
+                    : await window.VariableManager.getVariablesForConditions(worldName, entry);
                 if (result?.ok) values = result.values || {};
             } catch (error) {}
         }
         if (!values) values = getRawChoiceVariables(worldName, entries);
         return values;
     })();
-    cache.set(entry, promise);
+    cache.set(cacheKey, promise);
     return promise;
 }
 
@@ -1914,29 +2018,41 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
 async function resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache = new Map(), options = {}) {
     const uid = getChoiceEntryUid(entries, entry);
     const visited = new Set();
+    let result = [];
+    let rootManagementHandled = false;
     if (options.resolveRootManagement) {
         const rootData = isManagementEntry(data) ? data : getChoiceEntryData(worldName, entry, uid);
         if (isManagementEntry(rootData)) {
-            return resolveManagementChoicesForDisplay(worldName, entries, entry, rootData, visited, variablesCache, options);
+            rootManagementHandled = true;
+            result = await resolveManagementChoicesForDisplay(worldName, entries, entry, rootData, visited, variablesCache, options);
         }
     }
-    const choices = Array.isArray(data?.choices) ? data.choices : [];
-    if (entry) visited.add(uid === null ? entry : String(uid));
-    const result = [];
-    for (const choice of choices) {
-        result.push(...await expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache, options));
+    if (!rootManagementHandled) {
+        const choices = Array.isArray(data?.choices) ? data.choices : [];
+        if (entry) visited.add(uid === null ? entry : String(uid));
+        for (const choice of choices) {
+            result.push(...await expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache, options));
+        }
     }
-    return result;
+    const variables = await getChoiceVariables(worldName, entries, entry, variablesCache, true);
+    if (options.autoSelect?.choice !== undefined) {
+        options.autoSelect.choice = substituteChoiceForDisplay(options.autoSelect.choice, worldName, variables);
+    }
+    return result.map(choice => substituteChoiceForDisplay(choice, worldName, variables));
 }
 
 const _autoSelectedMessages = new WeakSet();
 
 function clickAutoChoice(block, choice) {
     if (!block || choice === undefined || choice === null) return false;
-    const targetText = normalizeChoiceText(normalizeChoiceItem(choice));
+    const rawTargetText = normalizeChoiceItem(choice);
+    const targetTexts = new Set([
+        normalizeChoiceText(rawTargetText),
+        normalizeChoiceText(replaceVariableText(rawTargetText, block.dataset.lbeWorldName)),
+    ]);
     const item = Array.from(block.querySelectorAll('.lbe-choice-item')).find(element =>
         !element.classList.contains('rb-dummy') &&
-        normalizeChoiceText(element.textContent) === targetText
+        targetTexts.has(normalizeChoiceText(element.textContent))
     );
     if (!item || typeof item.click !== 'function') return false;
     if (item.dataset) item.dataset.lbeAutoSelect = 'true';
@@ -1997,7 +2113,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         return;
     }
 
-    const entry = findEntryForUserText(entries, userText);
+    const entry = findEntryForUserText(entries, userText, worldName);
     if (!entry) return;
 
     // ★ エントリが実際に期待するワールドのものか防御的チェック
@@ -2093,7 +2209,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
         pendingUserText = null;
         if (!userText.trim()) continue;
 
-        const entry = findEntryForUserText(entries, userText);
+        const entry = findEntryForUserText(entries, userText, worldName);
         if (!entry) continue;
 
         // ★ エントリのワールド不一致チェック（別キャラのロアブック混入防止）
@@ -3919,6 +4035,7 @@ function registerEventListeners() {
     }
     window.addEventListener('lbe-lex-data-updated', scheduleChoicesRefresh);
     window.addEventListener('variable-manager-start-changed', scheduleChoicesRefresh);
+    window.addEventListener('variable-manager-value-changed', scheduleChoicesRefresh);
 }
 
 async function init() {
@@ -4361,7 +4478,11 @@ window.LorebookExpansion = {
     setDataFor,
     getStartEntry,
     setStartEntry,
+    getRawStartEntryName,
     getStartEntryName,
+    replaceVariableText,
+    resolveVariableText,
+    substituteChoiceForDisplay,
     findStartEntry,
     removeEntryData: (worldName, charKey) => removeLexDataEverywhere(worldName, charKey),
     getData: getExpansionData,

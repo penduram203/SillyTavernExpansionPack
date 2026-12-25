@@ -1369,7 +1369,7 @@ async function processChoice(force = false) {
         if (settings.verbose) console.log(`[GIC-Lore] エントリ数: ${entries.length}`);
 
         let entry = null;
-        try { entry = window.LorebookExpansion?.findEntryForUserText?.(entries, userText) || null; } catch (e) { /* ignore */ }
+        try { entry = window.LorebookExpansion?.findEntryForUserText?.(entries, userText, worldName) || null; } catch (e) { /* ignore */ }
         if (!entry && choiceNum) entry = findEntryByChoice(entries, choiceNum);
         if (!entry) {
             console.warn(`[GIC-Lore] 発言 ${JSON.stringify(userText)} に対応するエントリが見つかりません`);
