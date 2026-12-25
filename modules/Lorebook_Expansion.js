@@ -2109,9 +2109,13 @@ async function appendChoicesToAllAiMessages(options = {}) {
 
 let _choicesRefreshTimer = null;
 function scheduleChoicesRefresh() {
+    const navigationGeneration = window.__lbeManagementNavigationGeneration || 0;
+    if (window.__lbeManagementNavigationInFlight) return;
     if (_choicesRefreshTimer) clearTimeout(_choicesRefreshTimer);
     _choicesRefreshTimer = setTimeout(() => {
         _choicesRefreshTimer = null;
+        if (window.__lbeManagementNavigationInFlight ||
+            (window.__lbeManagementNavigationGeneration || 0) !== navigationGeneration) return;
         refreshAllChoicesBlocks();
     }, 100);
 }

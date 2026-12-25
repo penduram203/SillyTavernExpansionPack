@@ -467,7 +467,9 @@
 
     async function _tryManagementNavigation(value, sourceElement) {
         if (_managementNavigationInFlight) return true;
+        window.__lbeManagementNavigationGeneration = (window.__lbeManagementNavigationGeneration || 0) + 1;
         _managementNavigationInFlight = true;
+        window.__lbeManagementNavigationInFlight = true;
         try {
             return await _managementNavigateToEntry(value, sourceElement);
         } catch (error) {
@@ -475,6 +477,7 @@
             return _isManagementEntryValue(value);
         } finally {
             _managementNavigationInFlight = false;
+            window.__lbeManagementNavigationInFlight = false;
         }
     }
 
@@ -579,9 +582,13 @@
     let _managementRefreshTimer = null;
 
     function _managementScheduleRefresh() {
+        const navigationGeneration = window.__lbeManagementNavigationGeneration || 0;
+        if (_managementNavigationInFlight) return;
         if (_managementRefreshTimer) clearTimeout(_managementRefreshTimer);
         _managementRefreshTimer = setTimeout(() => {
             _managementRefreshTimer = null;
+            if (_managementNavigationInFlight ||
+                (window.__lbeManagementNavigationGeneration || 0) !== navigationGeneration) return;
             _managementRefreshBlocks();
         }, 100);
     }
