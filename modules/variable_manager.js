@@ -82,6 +82,8 @@ import('./sound_effects.js').catch(err => {
     let _lastRenderKey = '';
     let _renderInFlight = false;
     let _lastChangeDisplayKey = null;
+    let _variableRuntimeGeneration = 0;
+    let _variableRuntimeResetSnapshot = null;
     let _initialized = false;
     // ★ 追加: 変数名ごとの表示設定と最新の値を保持するグローバルキャッシュ
     let _variableStateCache = {}; 
@@ -453,14 +455,21 @@ import('./sound_effects.js').catch(err => {
     }
 
     function clearAllVariableRuntime() {
+        const resetSnapshot = getVariableContextSnapshot();
+        _variableRuntimeGeneration += 1;
         _variableRuntimeValues = {};
         _variableRuntimeExtraNames = {};
         _explicitVariableActivations.clear();
         resetVariableCacheValues();
         _lastChangeDisplayKey = null;
+        _variableRuntimeResetSnapshot = {
+            ...resetSnapshot,
+            generation: _variableRuntimeGeneration,
+        };
     }
 
     function invalidateVariableRuntime(worldName) {
+        _variableRuntimeGeneration += 1;
         const scope = getVariableRuntimeScope(worldName);
         delete _variableRuntimeValues[scope];
         delete _variableRuntimeExtraNames[scope];
@@ -489,6 +498,39 @@ import('./sound_effects.js').catch(err => {
 
     function clearVariableActivations() {
         _explicitVariableActivations.clear();
+    }
+
+    function getVariableContextSnapshot() {
+        let chat = null;
+        try {
+            chat = typeof getSTContext === 'function' ? getSTContext()?.chat || null : null;
+        } catch (e) { chat = null; }
+        return {
+            generation: _variableRuntimeGeneration,
+            charName: getCurrentCharName(),
+            worldName: getWorldName(),
+            lastUserText: getLastUserText(),
+            lastUserMessageIndex: getLastUserMessageIndex(),
+            choiceNum: getLastChoiceNumber(),
+            chat,
+            firstMessage: chat?.[0] || null,
+        };
+    }
+
+    function isSameVariableContext(left, right, includeChat = false) {
+        const same = left.charName === right.charName &&
+            left.worldName === right.worldName &&
+            left.lastUserText === right.lastUserText &&
+            left.lastUserMessageIndex === right.lastUserMessageIndex &&
+            left.choiceNum === right.choiceNum;
+        if (!same || !includeChat) return same;
+        return left.chat === right.chat &&
+            left.firstMessage === right.firstMessage;
+    }
+
+    function isVariableContextSnapshotCurrent(snapshot) {
+        return snapshot.generation === _variableRuntimeGeneration &&
+            isSameVariableContext(snapshot, getVariableContextSnapshot());
     }
 
     function buildVarMapFromEntry(worldName, entry) {
@@ -828,7 +870,7 @@ import('./sound_effects.js').catch(err => {
         return getNumericValue(maxVariable?.value ?? cachedValue, cachedValue);
     }
 
-    function applyChangeVariables(worldName, entries, currentEntry, currentData) {
+    function applyChangeVariables(worldName, entries, currentEntry, currentData, applyChanges = true) {
         if (!worldName || !entries || !currentEntry || !currentData) return false;
 
         const entryList = Array.isArray(entries) ? entries : Object.values(entries);
@@ -887,6 +929,7 @@ import('./sound_effects.js').catch(err => {
         };
 
         initializeVariableDeclarations(worldName, records, currentRecord, definitions);
+        if (!applyChanges) return false;
 
         for (const record of records) {
             if (String(record.uid) !== currentUidText) continue;
@@ -940,11 +983,12 @@ import('./sound_effects.js').catch(err => {
     }
 
     async function getCurrentVariables() {
-        const worldName = getWorldName();
+        const snapshot = getVariableContextSnapshot();
+        const worldName = snapshot.worldName;
         if (!worldName) return { ok: false, reason: 'no-world' };
 
-        const lastUserText = getLastUserText();
-        const choiceNum = getLastChoiceNumber();
+        const lastUserText = snapshot.lastUserText;
+        const choiceNum = snapshot.choiceNum;
         if (!choiceNum && !lastUserText) return { ok: false, reason: 'no-choice' };
 
         let entries = null;
@@ -952,6 +996,9 @@ import('./sound_effects.js').catch(err => {
             entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
         } catch (e) { return { ok: false, reason: 'load-error' }; }
         if (!entries) return { ok: false, reason: 'no-entries' };
+        if (!isVariableContextSnapshotCurrent(snapshot)) {
+            return { ok: false, reason: 'stale', worldName };
+        }
 
         let entry = null;
         try {
@@ -963,24 +1010,36 @@ import('./sound_effects.js').catch(err => {
 
         const uid = getEntryUid(entry, entries);
         if (uid === null) return { ok: false, reason: 'no-uid' };
-        const lastUserMessageIndex = getLastUserMessageIndex();
+        const lastUserMessageIndex = snapshot.lastUserMessageIndex;
 
         let data = null;
         try {
             data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
         } catch (e) { return { ok: false, reason: 'data-error' }; }
+        if (!isVariableContextSnapshotCurrent(snapshot)) {
+            return { ok: false, reason: 'stale', worldName };
+        }
 
         const displayKey = JSON.stringify([
-            getCurrentCharName(),
+            snapshot.charName,
             worldName,
             uid,
             lastUserMessageIndex,
             lastUserText,
         ]);
-        if (_lastChangeDisplayKey !== displayKey) {
+        const resetSnapshot = _variableRuntimeResetSnapshot;
+        const resetContextMatches = resetSnapshot &&
+            isSameVariableContext(snapshot, resetSnapshot, true);
+        _variableRuntimeResetSnapshot = null;
+        if (resetContextMatches) {
+            _lastChangeDisplayKey = displayKey;
+            applyChangeVariables(worldName, entries, entry, data, false);
+            markVariableEntryActivated(worldName, uid);
+        } else if (_lastChangeDisplayKey !== displayKey) {
             _lastChangeDisplayKey = displayKey;
             if (!isVariableEntryActivated(worldName, uid)) {
                 applyChangeVariables(worldName, entries, entry, data);
+                markVariableEntryActivated(worldName, uid);
             }
         }
         
@@ -2748,8 +2807,6 @@ import('./sound_effects.js').catch(err => {
 
                 if (et['MESSAGE_SENT'] && typeof es.on === 'function') {
                     es.on(et['MESSAGE_SENT'], () => {
-                        _lastChangeDisplayKey = null;
-                        clearVariableActivations();
                         setTimeout(render, 100);
                     });
                 }
