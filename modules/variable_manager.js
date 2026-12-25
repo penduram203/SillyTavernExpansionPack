@@ -85,6 +85,9 @@ import('./sound_effects.js').catch(err => {
     let _initialized = false;
     // ★ 追加: 変数名ごとの表示設定と最新の値を保持するグローバルキャッシュ
     let _variableStateCache = {}; 
+    let _variableRuntimeValues = {};
+    let _variableRuntimeExtraNames = {};
+    let _explicitVariableActivations = new Map();
     // ★ 追加: 変数の表示設定を永続化するためのヘルパー群
     let _saveDisplaySettingsTimer = null;
     
@@ -385,6 +388,109 @@ import('./sound_effects.js').catch(err => {
         return key ?? null;
     }
 
+    function getVariableRuntimeScope(worldName = getWorldName()) {
+        return JSON.stringify([getCurrentCharName() || '', worldName || '']);
+    }
+
+    function getVariableRuntimeStore(worldName) {
+        return _variableRuntimeValues[getVariableRuntimeScope(worldName)] || {};
+    }
+
+    function getVariableRuntimeState(worldName, name) {
+        return getVariableRuntimeStore(worldName)[name];
+    }
+
+    function setVariableRuntimeValue(worldName, name, value, type = 'number', extra = false) {
+        if (!name) return;
+        const scope = getVariableRuntimeScope(worldName);
+        if (!_variableRuntimeValues[scope]) _variableRuntimeValues[scope] = {};
+        const text = String(value ?? '');
+        const runtimeType = type || 'string';
+        _variableRuntimeValues[scope][name] = { value: text, type: runtimeType };
+        if (extra) {
+            if (!_variableRuntimeExtraNames[scope]) _variableRuntimeExtraNames[scope] = new Set();
+            _variableRuntimeExtraNames[scope].add(name);
+        }
+        _variableStateCache[name] = {
+            ..._variableStateCache[name],
+            value: text,
+            type: runtimeType,
+        };
+    }
+
+    function getEffectiveVariables(worldName, variables) {
+        const result = Array.isArray(variables) ? variables.map(variable => ({ ...variable })) : [];
+        const indexes = new Map();
+        result.forEach((variable, index) => {
+            if (variable?.name) indexes.set(variable.name, index);
+        });
+        const scope = getVariableRuntimeScope(worldName);
+        const store = _variableRuntimeValues[scope] || {};
+        for (const [name, state] of Object.entries(store)) {
+            if (indexes.has(name)) {
+                const index = indexes.get(name);
+                result[index] = {
+                    ...result[index],
+                    value: state.value,
+                    type: state.type || result[index].type,
+                };
+            } else if (_variableRuntimeExtraNames[scope]?.has(name)) {
+                result.push({
+                    name,
+                    value: state.value,
+                    type: state.type || 'number',
+                    displayType: 'none',
+                });
+            }
+        }
+        return result;
+    }
+
+    function resetVariableCacheValues() {
+        for (const [name, state] of Object.entries(_variableStateCache)) {
+            _variableStateCache[name] = { ...state, value: null };
+        }
+    }
+
+    function clearAllVariableRuntime() {
+        _variableRuntimeValues = {};
+        _variableRuntimeExtraNames = {};
+        _explicitVariableActivations.clear();
+        resetVariableCacheValues();
+        _lastChangeDisplayKey = null;
+    }
+
+    function invalidateVariableRuntime(worldName) {
+        const scope = getVariableRuntimeScope(worldName);
+        delete _variableRuntimeValues[scope];
+        delete _variableRuntimeExtraNames[scope];
+        _explicitVariableActivations.clear();
+        resetVariableCacheValues();
+        _lastChangeDisplayKey = null;
+    }
+
+    function getVariableActivationKey(worldName, uid) {
+        return `${getVariableRuntimeScope(worldName)}\x1f${String(uid)}`;
+    }
+
+    function markVariableEntryActivated(worldName, uid) {
+        _explicitVariableActivations.set(getVariableActivationKey(worldName, uid), {
+            messageIndex: getLastUserMessageIndex(),
+            lastUserText: getLastUserText(),
+        });
+    }
+
+    function isVariableEntryActivated(worldName, uid) {
+        const activation = _explicitVariableActivations.get(getVariableActivationKey(worldName, uid));
+        if (!activation) return false;
+        return activation.messageIndex === getLastUserMessageIndex() &&
+            activation.lastUserText === getLastUserText();
+    }
+
+    function clearVariableActivations() {
+        _explicitVariableActivations.clear();
+    }
+
     function buildVarMapFromEntry(worldName, entry) {
         if (!worldName || !entry) return {};
         const uid = getEntryUid(entry, null);
@@ -394,7 +500,18 @@ import('./sound_effects.js').catch(err => {
             const vars = Array.isArray(data?.variables) ? data.variables : [];
             const varMap = {};
             for (const v of vars) {
-                if (v && typeof v.name === 'string' && v.name) varMap[v.name] = v;
+                if (v && typeof v.name === 'string' && v.name) {
+                    const runtime = getVariableRuntimeState(worldName, v.name);
+                    varMap[v.name] = runtime
+                        ? { ...v, value: runtime.value, type: runtime.type || v.type }
+                        : { ...v };
+                }
+            }
+            const scope = getVariableRuntimeScope(worldName);
+            for (const [name, state] of Object.entries(getVariableRuntimeStore(worldName))) {
+                if (_variableRuntimeExtraNames[scope]?.has(name) && !varMap[name]) {
+                    varMap[name] = { name, value: state.value, type: state.type || 'number' };
+                }
             }
             return varMap;
         } catch (e) { return {}; }
@@ -595,7 +712,7 @@ import('./sound_effects.js').catch(err => {
         return text !== '' && !isNumericLiteralValue(text) && !isFormulaValue(text);
     }
 
-    function getVariableDefinitionMap(variables) {
+    function getVariableDefinitionMap(variables, includeCache = true) {
         const definitions = new Map();
         const add = variable => {
             if (!variable || typeof variable.name !== 'string' || !variable.name) return;
@@ -605,8 +722,10 @@ import('./sound_effects.js').catch(err => {
             });
         };
         if (Array.isArray(variables)) variables.forEach(add);
-        for (const [name, state] of Object.entries(_variableStateCache)) {
-            if (!definitions.has(name)) add({ ...state, name });
+        if (includeCache) {
+            for (const [name, state] of Object.entries(_variableStateCache)) {
+                if (!definitions.has(name)) add({ ...state, name });
+            }
         }
         return definitions;
     }
@@ -650,6 +769,32 @@ import('./sound_effects.js').catch(err => {
             definitions.set(name, { ...variable, value: adjusted });
         }
         return resolved;
+    }
+
+    function resolveDeclarationVariable(variable, definitions) {
+        if (!variable) return null;
+        if (variable.type !== 'number') return String(variable.value ?? '');
+        const resolved = resolveNumericVariable(variable.name, definitions);
+        if (resolved !== null) return resolved;
+        const raw = String(variable.value ?? '').trim();
+        if (isNumericLiteralValue(raw)) return String(Number(raw));
+        return raw || '0';
+    }
+
+    function initializeVariableDeclarations(worldName, records, currentRecord, definitions) {
+        const initialize = (record, resetCurrent) => {
+            for (const variable of record.data.variables) {
+                if (!variable || typeof variable.name !== 'string' || !variable.name ||
+                    variable.name.endsWith(CHANGE_SUFFIX)) continue;
+                if (!resetCurrent && getVariableRuntimeState(worldName, variable.name)) continue;
+                const value = resolveDeclarationVariable(variable, definitions);
+                if (value !== null) {
+                    setVariableRuntimeValue(worldName, variable.name, value, variable.type || 'string');
+                }
+            }
+        };
+        for (const record of records) initialize(record, false);
+        if (currentRecord) initialize(currentRecord, true);
     }
 
     function getNumericValue(value, fallbackValue) {
@@ -714,15 +859,15 @@ import('./sound_effects.js').catch(err => {
             if (Array.isArray(record.data.variables)) definitionVariables.push(...record.data.variables);
         }
         if (Array.isArray(currentData.variables)) definitionVariables.push(...currentData.variables);
-        const definitions = getVariableDefinitionMap(definitionVariables);
+        const definitions = getVariableDefinitionMap(definitionVariables, false);
         const getMaxValue = maxRef => {
             if (!maxRef) return null;
+            const runtimeMax = getVariableRuntimeState(worldName, maxRef.variable.name);
+            if (runtimeMax) return parseFloat(runtimeMax.value);
             const resolved = resolveNumericVariable(maxRef.variable.name, definitions);
             if (resolved !== null) return parseFloat(resolved);
             return getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value);
         };
-        const changedRecords = new Set();
-        const changedNowTargets = new Map();
         let applied = false;
 
         const findVariable = (record, name) => {
@@ -741,6 +886,8 @@ import('./sound_effects.js').catch(err => {
             return null;
         };
 
+        initializeVariableDeclarations(worldName, records, currentRecord, definitions);
+
         for (const record of records) {
             if (String(record.uid) !== currentUidText) continue;
             for (const changeVariable of record.data.variables) {
@@ -755,7 +902,9 @@ import('./sound_effects.js').catch(err => {
                 if (!targetRef || targetRef.variable.type !== 'number') continue;
 
                 const formula = changeVariable.value;
-                const baseValue = resolveNumericVariable(targetRef.variable.name, definitions) ?? targetRef.variable.value;
+                const runtimeTarget = getVariableRuntimeState(worldName, targetRef.variable.name);
+                const baseValue = runtimeTarget?.value ??
+                    resolveNumericVariable(targetRef.variable.name, definitions) ?? targetRef.variable.value;
                 const calculated = calculateFormula(baseValue, formula);
                 if (calculated === null) {
                     console.warn(LOG, `⚠️ _change の計算式を評価できません: ${changeVariable.name}="${formula}", base=${targetRef.variable.value}`);
@@ -767,91 +916,27 @@ import('./sound_effects.js').catch(err => {
                     : null;
                 const maxValue = getMaxValue(maxRef);
                 const adjusted = clampNowValue(targetName, calculated, maxValue);
-                const previousValue = targetRef.variable.value;
-                targetRef.variable.value = adjusted;
+                const previousValue = runtimeTarget?.value ?? targetRef.variable.value;
+                setVariableRuntimeValue(worldName, targetRef.variable.name, adjusted, 'number');
                 definitions.set(targetRef.variable.name, { ...targetRef.variable, value: adjusted });
-                _variableStateCache[targetRef.variable.name] = {
-                    ..._variableStateCache[targetRef.variable.name],
-                    value: adjusted,
-                    type: 'number',
-                };
                 _variableStateCache[changeVariable.name] = {
                     ..._variableStateCache[changeVariable.name],
                     value: formula,
                     type: changeVariable.type || 'number',
                 };
-                if (targetName.endsWith('_now')) {
-                    changedNowTargets.set(targetRef.variable, {
-                        record: targetRef.record,
-                        variable: targetRef.variable,
-                        targetName,
-                        calculated,
-                        appliedValue: adjusted,
-                    });
-                }
-                changedRecords.add(targetRef.record);
                 applied = true;
-                console.log(LOG, `🧮 _change 適用: ${targetRef.variable.name} ${previousValue} ${formula} → ${adjusted} (${changeVariable.name}=${formula} を保持)`);
+                console.log(LOG, `🧮 _change 適用(実行時値): ${targetRef.variable.name} ${previousValue} ${formula} → ${adjusted} (${changeVariable.name}=${formula} を保持)`);
             }
         }
 
-        for (const target of changedNowTargets.values()) {
-            if (target.variable.value !== target.appliedValue) continue;
-            const maxRef = findVariable(target.record, `${target.targetName.slice(0, -4)}_max`);
-            const maxValue = getMaxValue(maxRef);
-            const adjusted = clampNowValue(target.targetName, target.calculated, maxValue);
-            if (adjusted !== target.variable.value) {
-                target.variable.value = adjusted;
-                definitions.set(target.variable.name, { ...target.variable, value: adjusted });
-                _variableStateCache[target.variable.name] = {
-                    ..._variableStateCache[target.variable.name],
-                    value: adjusted,
-                    type: 'number',
-                };
-            }
-        }
-
-        for (const record of changedRecords) {
-            window.LorebookExpansion.setDataFor(worldName, record.uid, record.entry, record.data);
-        }
         return applied;
     }
-   
-    function resolveCurrentVariableReferences(worldName, entries, entry, uid, data) {
-        if (!data || !Array.isArray(data.variables)) return false;
-        const hasReference = data.variables.some(variable =>
-            variable?.type === 'number' && variable.name &&
-            !variable.name.endsWith(CHANGE_SUFFIX) && isVariableReferenceValue(variable.value)
-        );
-        if (!hasReference) return false;
-        const variables = [];
-        for (const item of Object.values(entries || {})) {
-            if (!item) continue;
-            const itemUid = getEntryUid(item, entries);
-            if (itemUid === null || itemUid === undefined) continue;
-            try {
-                const itemData = window.LorebookExpansion.getDataFor(worldName, itemUid, item);
-                if (Array.isArray(itemData?.variables)) variables.push(...itemData.variables);
-            } catch (e) {}
-        }
-        variables.push(...data.variables);
-        const resolved = resolveNumericVariableReferences(variables);
-        let changed = false;
-        for (const variable of data.variables) {
-            const value = resolved.get(variable?.name);
-            if (value === undefined || value === variable.value) continue;
-            variable.value = value;
-            changed = true;
-        }
-        for (const [name, value] of resolved) {
-            _variableStateCache[name] = {
-                ..._variableStateCache[name],
-                value,
-                type: 'number',
-            };
-        }
-        if (changed) window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
-        return changed;
+
+    function activateChangeVariablesForEntry(worldName, entries, currentEntry, currentData) {
+        const applied = applyChangeVariables(worldName, entries, currentEntry, currentData);
+        const uid = getEntryUid(currentEntry, entries);
+        if (uid !== null && uid !== undefined) markVariableEntryActivated(worldName, uid);
+        return applied;
     }
 
     async function getCurrentVariables() {
@@ -894,15 +979,14 @@ import('./sound_effects.js').catch(err => {
         ]);
         if (_lastChangeDisplayKey !== displayKey) {
             _lastChangeDisplayKey = displayKey;
-            if (applyChangeVariables(worldName, entries, entry, data)) {
-                data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
+            if (!isVariableEntryActivated(worldName, uid)) {
+                applyChangeVariables(worldName, entries, entry, data);
             }
         }
-        resolveCurrentVariableReferences(worldName, entries, entry, uid, data);
         
         return {
             ok: true,
-            variables: Array.isArray(data?.variables) ? data.variables : [],
+            variables: getEffectiveVariables(worldName, data?.variables),
             worldName,
             entry,
             uid,
@@ -935,21 +1019,8 @@ import('./sound_effects.js').catch(err => {
                 console.warn(LOG, `setBattleModeVar: 変数取得失敗 (${result.reason})`);
                 return false;
             }
-            const vars = result.variables.map(v => ({ ...v }));
-            const varMap = {};
-            for (const v of vars) if (v && v.name) varMap[v.name] = v;
-
-            const bmVar = varMap['バトルモード'];
-            if (bmVar) {
-                bmVar.value = String(value);
-            } else {
-                vars.push({ type: 'number', name: 'バトルモード', value: String(value) });
-            }
-
-            const data = window.LorebookExpansion.getDataFor(result.worldName, result.uid, result.entry);
-            data.variables = vars;
-            window.LorebookExpansion.setDataFor(result.worldName, result.uid, result.entry, data);
-            console.log(LOG, `バトルモード変数を ${value} に更新`);
+            setVariableRuntimeValue(result.worldName, 'バトルモード', String(value), 'number', true);
+            console.log(LOG, `バトルモード変数を ${value} に更新（実行時値）`);
             return true;
         } catch (e) {
             console.warn(LOG, 'setBattleModeVar error:', e);
@@ -996,12 +1067,8 @@ import('./sound_effects.js').catch(err => {
                 return false;
             }
 
-            curHPVar.value = String(maxHP);
-
-            const data = window.LorebookExpansion.getDataFor(result.worldName, result.uid, result.entry);
-            data.variables = vars;
-            window.LorebookExpansion.setDataFor(result.worldName, result.uid, result.entry, data);
-            console.log(LOG, `💚 敵HPを最大値(${maxHP})に全回復`);
+            setVariableRuntimeValue(result.worldName, '敵キャラの現在HP', String(maxHP), 'number');
+            console.log(LOG, `💚 敵HPを最大値(${maxHP})に全回復（実行時値）`);
             return true;
         } catch (e) {
             console.warn(LOG, 'restoreEnemyHPFull error:', e);
@@ -1064,36 +1131,19 @@ import('./sound_effects.js').catch(err => {
                     continue;
                 }
 
-                const uid = targetEntry.uid;
+                const uid = getEntryUid(targetEntry, entries);
                 if (uid === null || uid === undefined) {
                     console.log(LOG, `  候補 "${worldName}": uid なし`);
                     continue;
                 }
 
-                const data = window.LorebookExpansion.getDataFor(worldName, uid, targetEntry);
-                const vars = Array.isArray(data.variables) ? data.variables.map(v => ({ ...v })) : [];
-                const varMap = {};
-                for (const v of vars) if (v && v.name) varMap[v.name] = v;
-
-                if (varMap[varName]) {
-                    const prev = varMap[varName].value;
-                    varMap[varName].value = String(value);
-                    console.log(
-                        LOG,
-                        `  候補 "${worldName}": 既存変数 "${varName}" を更新 ` +
-                        `(${prev} → ${value})`
-                    );
-                } else {
-                    vars.push({ type: 'number', name: varName, value: String(value) });
-                    console.log(
-                        LOG,
-                        `  候補 "${worldName}": 新規変数 "${varName}" を追加 (value=${value})`
-                    );
-                }
-
-                data.variables = vars;
-                window.LorebookExpansion.setDataFor(worldName, uid, targetEntry, data);
-                console.log(LOG, `共通ルール変数を更新: ${varName}=${value} (world="${worldName}")`);
+                setVariableRuntimeValue(worldName, varName, String(value), 'number', true);
+                const varMap = buildVarMapFromEntry(worldName, targetEntry);
+                const flags = extractCommonRuleFlags(varMap);
+                _commonRuleFlags = { ok: true, ...flags, worldName };
+                _commonRuleFlagsCharName = getCurrentCharName();
+                _commonRuleFlagsLastRefresh = Date.now();
+                console.log(LOG, `共通ルール変数を更新(実行時値): ${varName}=${value} (world="${worldName}")`);
                 return true;
             }
             console.warn(LOG, `setCommonRuleVariable: ${COMMON_RULE_ENTRY_NAME} エントリが見つかりません`);
@@ -1750,7 +1800,6 @@ import('./sound_effects.js').catch(err => {
         const playerName = getPlayerName();
 
         let result = null;
-        let vars = null;
         let isEnemyDefeated = false;
         let curHP = 0;
         let newHP = 0;
@@ -1761,25 +1810,20 @@ import('./sound_effects.js').catch(err => {
             try {
                 result = await getCurrentVariables();
                 if (result.ok && result.uid) {
-                    vars = result.variables.map(v => ({ ...v }));
                     const varMap = {};
-                    for (const v of vars) if (v && v.name) varMap[v.name] = v;
+                    for (const v of result.variables) if (v && v.name) varMap[v.name] = v;
 
                     const curHPVar = varMap['敵キャラの現在HP'];
                     if (curHPVar) {
                         curHP = parseFloat(curHPVar.value) || 0;
                         newHP = Math.max(0, curHP - damage);
-                        curHPVar.value = String(newHP);
+                        setVariableRuntimeValue(result.worldName, '敵キャラの現在HP', String(newHP), 'number');
                         isEnemyDefeated = newHP <= 0;
 
                         const nameVal = varMap['敵キャラの名前']?.value;
                         if (nameVal !== undefined && nameVal !== null && String(nameVal).trim()) {
                             _cachedEnemyName = String(nameVal).trim();
                         }
-
-                        const data = window.LorebookExpansion.getDataFor(result.worldName, result.uid, result.entry);
-                        data.variables = vars;
-                        window.LorebookExpansion.setDataFor(result.worldName, result.uid, result.entry, data);
 
                         console.log(
                             LOG,
@@ -1804,19 +1848,9 @@ import('./sound_effects.js').catch(err => {
                 try {
                     await showBattleEndFloatAsync(`${enemyNameForFloat}を倒した！`);
 
-                    if (vars && result && result.ok && result.uid) {
-                        const varMap = {};
-                        for (const v of vars) if (v && v.name) varMap[v.name] = v;
-                        const bmVar = varMap['バトルモード'];
-                        if (bmVar) {
-                            bmVar.value = '0';
-                        } else {
-                            vars.push({ type: 'number', name: 'バトルモード', value: '0' });
-                        }
-                        const data = window.LorebookExpansion.getDataFor(result.worldName, result.uid, result.entry);
-                        data.variables = vars;
-                        window.LorebookExpansion.setDataFor(result.worldName, result.uid, result.entry, data);
-                        console.log(LOG, 'バトルモード変数を 0 に更新');
+                    if (result?.ok && result.uid) {
+                        setVariableRuntimeValue(result.worldName, 'バトルモード', '0', 'number', true);
+                        console.log(LOG, 'バトルモード変数を 0 に更新（実行時値）');
                     }
 
                     try { await window.UserStatus?.refresh?.(); } catch (e) { /* ignore */ }
@@ -1987,10 +2021,11 @@ import('./sound_effects.js').catch(err => {
                     for (const v of data.variables) {
                         if (v && typeof v.name === 'string' && v.name) {
                             const dt = v.displayType || 'none';
+                            const runtimeValue = getVariableRuntimeState(worldName, v.name)?.value;
                             // ★ 修正: キャッシュに既にエントリがある場合は値を更新、なければ新規登録
                             if (!_variableStateCache[v.name]) {
                                 _variableStateCache[v.name] = {
-                                    value: v.value,
+                                    value: runtimeValue ?? v.value,
                                     type: v.type || 'string',  // ★ 追加
                                     displayType: dt,
                                     displayLength: v.displayLength || '',
@@ -2003,7 +2038,7 @@ import('./sound_effects.js').catch(err => {
                                 };
                             } else {
                                 // 既存キャッシュの値と型を最新のエントリの値で上書き
-                                _variableStateCache[v.name].value = v.value;
+                                _variableStateCache[v.name].value = runtimeValue ?? v.value;
                                 _variableStateCache[v.name].type = v.type || 'string';  // ★ 追加
                             }
                         }
@@ -2088,6 +2123,7 @@ import('./sound_effects.js').catch(err => {
         
         const totalRemoved = removedFromCache + removedFromStorage;
         if (totalRemoved > 0) {
+            invalidateVariableRuntime(worldName);
             console.log(
                 LOG,
                 `🧹 孤立した変数を削除: キャッシュ=${removedFromCache}件, ` +
@@ -2103,8 +2139,10 @@ import('./sound_effects.js').catch(err => {
     
     // ★ 追加: キャッシュから特定の変数を削除する関数
     function _removeFromCache(varName) {
-        if (!varName || !_variableStateCache[varName]) return;
+        if (!varName) return;
         delete _variableStateCache[varName];
+        const worldName = getWorldName();
+        if (worldName) invalidateVariableRuntime(worldName);
         console.log(LOG, `🗑️ 変数をキャッシュから削除: "${varName}"`);
         _lastRenderKey = '';
         scheduleRender();
@@ -2114,6 +2152,7 @@ import('./sound_effects.js').catch(err => {
     async function refreshAllVariableStates() {
         const worldName = getWorldName();
         if (!worldName) return;
+        invalidateVariableRuntime(worldName);
         
         try {
             const entries = await window.LorebookExpansion.loadWorldInfoEntriesByName(worldName);
@@ -2188,45 +2227,27 @@ import('./sound_effects.js').catch(err => {
          const evaluateFormula = calculateFormula;
          const personaUserName = getPersonaUserName();
     
-         // ★ 計算式をロアブックに永続化するヘルパー（非同期）
-         const persistValue = (worldName, uid, entry, varName, newValue) => {
-             setTimeout(async () => {
-                 try {
-                     const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
-                     if (data && Array.isArray(data.variables)) {
-                         const target = data.variables.find(v => v.name === varName);
-                         if (target && target.value !== newValue) {
-                             target.value = newValue;
-                             window.LorebookExpansion.setDataFor(worldName, uid, entry, data);
-                             console.log(LOG, `🧮 計算式を適用し、ロアブックを更新: ${varName} → ${newValue}`);
-                         }
-                     }
-                 } catch (e) {
-                     console.warn(LOG, '計算式の永続化に失敗:', e);
-                 }
-             }, 0);
+         const updateRuntimeValue = (worldName, varName, newValue) => {
+             setVariableRuntimeValue(worldName, varName, newValue, 'number');
          };
          const resolvedReferences = resolveNumericVariableReferences(result.variables);
          for (const [name, value] of resolvedReferences) {
-             _variableStateCache[name] = {
-                 ..._variableStateCache[name],
-                 value,
-                 type: 'number',
-             };
+             setVariableRuntimeValue(result.worldName, name, value, 'number');
          }
     
          // 1. 現在表示中のエントリの変数でキャッシュを更新（計算式も評価して値を確定）
          if (Array.isArray(result.variables)) {
              for (const v of result.variables) {
                  if (v && typeof v.name === 'string' && v.name) {
-                     let value = v.value;
+                     let value = getVariableRuntimeState(result.worldName, v.name)?.value ?? v.value;
                      
                      // ★ 追加: 変数の状態をコンソールに出力して原因を特定する
                      //console.log(LOG, `🔍 変数チェック: name="${v.name}", type="${v.type}", value="${value}"`);
                      
                      // ★ 数値変数で計算式形式の場合は評価して値を確定
                      if (v.type === 'number' && value && !v.name.endsWith(CHANGE_SUFFIX)) {
-                         const cachedValue = _variableStateCache[v.name]?.value;
+                         const cachedValue = getVariableRuntimeState(result.worldName, v.name)?.value ??
+                             _variableStateCache[v.name]?.value;
                          const isFormula = isFormulaValue(value);
                          const resolvedReference = resolvedReferences.get(v.name);
                          const isReference = isVariableReferenceValue(value);
@@ -2237,7 +2258,7 @@ import('./sound_effects.js').catch(err => {
                          if (isReference && resolvedReference !== undefined) {
                              value = resolvedReference;
                              if (result.worldName && result.uid != null && result.entry) {
-                                 persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                                 updateRuntimeValue(result.worldName, v.name, value);
                              }
                          } else if (isFormula) {
                              // 計算式が入力されている場合
@@ -2246,9 +2267,9 @@ import('./sound_effects.js').catch(err => {
                                  const calculated = evaluateFormula(cachedValue, value);
                                  if (calculated !== null) {
                                      value = clampNowValue(v.name, calculated, getPairedMaxValue(v.name, result.variables));
-                                     // ロアブックに書き戻し
+                                     // 実行時値に書き戻し
                                      if (result.worldName && result.uid != null && result.entry) {
-                                         persistValue(result.worldName, result.uid, result.entry, v.name, value);
+                                         updateRuntimeValue(result.worldName, v.name, value);
                                      }
                                      console.log(LOG, `🧮 計算式適用成功: ${v.name} = ${cachedValue} ${v.value} → ${value}`);
                                  } else {
@@ -2644,6 +2665,7 @@ import('./sound_effects.js').catch(err => {
 
                 const resetOnChange = () => {
                     _lastChangeDisplayKey = null;
+                    clearAllVariableRuntime();
                     const currentCharName = getCurrentCharName();
                     const charChanged = (_lastResetCharName !== currentCharName);
                     const prevCharName = _lastResetCharName;
@@ -2727,6 +2749,7 @@ import('./sound_effects.js').catch(err => {
                 if (et['MESSAGE_SENT'] && typeof es.on === 'function') {
                     es.on(et['MESSAGE_SENT'], () => {
                         _lastChangeDisplayKey = null;
+                        clearVariableActivations();
                         setTimeout(render, 100);
                     });
                 }
@@ -2739,7 +2762,10 @@ import('./sound_effects.js').catch(err => {
         } catch (e) { /* ignore */ }
 
         window.addEventListener('lbe-lex-data-updated', (e) => {
-            const { data } = e.detail || {};
+            const { data, worldName } = e.detail || {};
+            if (worldName && data && Array.isArray(data.variables) && data.variables.length > 0) {
+                invalidateVariableRuntime(worldName);
+            }
             if (data && Array.isArray(data.variables)) {
                 for (const v of data.variables) {
                     if (v && typeof v.name === 'string' && v.name) {
@@ -2861,6 +2887,14 @@ import('./sound_effects.js').catch(err => {
             });
         }
 
+        for (const [name, variable] of definitions.entries()) {
+            const runtime = getVariableRuntimeState(worldName, name);
+            if (runtime) {
+                variable.value = runtime.value;
+                variable.type = runtime.type || variable.type;
+            }
+        }
+
         const resolvedReferences = resolveNumericVariableReferences(Array.from(definitions.values()));
         const values = {};
         for (const [name, variable] of definitions.entries()) {
@@ -2869,16 +2903,13 @@ import('./sound_effects.js').catch(err => {
             if (resolvedReference !== undefined) {
                 value = resolvedReference;
                 variable.value = resolvedReference;
-                _variableStateCache[name] = {
-                    ..._variableStateCache[name],
-                    value: resolvedReference,
-                    type: 'number',
-                };
+                setVariableRuntimeValue(worldName, name, resolvedReference, 'number');
             } else if (variable.type === 'number' && isFormulaValue(value)) {
                 const targetName = name.endsWith(CHANGE_SUFFIX)
                     ? name.slice(0, -CHANGE_SUFFIX.length)
                     : name;
-                const cached = _variableStateCache[name]?.value ??
+                const cached = getVariableRuntimeState(worldName, targetName)?.value ??
+                    _variableStateCache[name]?.value ??
                     _variableStateCache[targetName]?.value ?? definitions.get(targetName)?.value;
                 const calculated = calculateFormula(cached ?? value, value);
                 if (calculated !== null) value = calculated;
@@ -2891,7 +2922,9 @@ import('./sound_effects.js').catch(err => {
     window.VariableManager = {
         refresh: render,
         getCurrentVariables,
-        applyChangeVariablesForEntry: applyChangeVariables,
+        getVariableRuntimeValue: (name, worldName = getWorldName()) =>
+            getVariableRuntimeState(worldName, name)?.value ?? null,
+        applyChangeVariablesForEntry: activateChangeVariablesForEntry,
         getVariablesForConditions,
         getCommonRuleVariables,
         refreshCommonRuleFlags,

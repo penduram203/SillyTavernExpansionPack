@@ -2556,11 +2556,15 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
     varsContainer.className = 'lbe-variables-editor';
     varsContainer.style.cssText = 'margin:0;padding:0;display:flex;flex-direction:column;gap:2px;';
 
-    const updateValuePlaceholder = (input, type) => {
+    const updateValuePlaceholder = (input, type, isChange = false) => {
         if (!input) return;
         if (type === 'number') {
-            input.placeholder = _t('lbe.var.value_ph_num', '例: 594, +=25, -=20, 変数A_max');
-            input.title = _t('lbe.var.value_title_num', '絶対値、計算式、または参照先変数名');
+            input.placeholder = isChange
+                ? _t('lbe.var.value_ph_change', '例: -=30, +=100')
+                : _t('lbe.var.value_ph_num', '例: 100, 変数A_max');
+            input.title = isChange
+                ? _t('lbe.var.value_title_change', '実行時値に適用する変化量。宣言値は変更されません')
+                : _t('lbe.var.value_title_num', 'エントリ表示時に反映する宣言値、計算式、または参照先変数名');
         } else {
             input.placeholder = _t('lbe.var.value_ph_str', '例: テキスト');
             input.title = _t('lbe.var.value_title_str', '任意の文字列');
@@ -2614,6 +2618,15 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             }
         }
         
+        const variableModeNote = document.createElement('div');
+        variableModeNote.className = 'lbe-variable-mode-note';
+        variableModeNote.style.cssText = 'font-size:11px;line-height:1.4;opacity:0.75;margin:0 0 4px;';
+        variableModeNote.textContent = _t(
+            'lbe.var.mode_note',
+            '宣言値はエントリ表示時に実行時値へ反映されます。_change は宣言を変更せず、実行時値だけを更新します。'
+        );
+        varsContainer.appendChild(variableModeNote);
+
         variables.forEach((v, idx) => {
             const row = document.createElement('div');
             row.className = 'lbe-variable-row';
@@ -2638,13 +2651,14 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             nameInput.type = 'text'; nameInput.className = 'lbe-variable-name text_pole';
             nameInput.placeholder = '変数名'; nameInput.value = v.name || '';
             nameInput.addEventListener('input', () => { v.name = nameInput.value; onChange(data); });
+            nameInput.addEventListener('change', () => renderVariables());
             row.appendChild(nameInput);
             
             // 3. value
             const valueInput = document.createElement('input');
             valueInput.type = 'text'; valueInput.className = 'lbe-variable-value text_pole';
             valueInput.value = v.value || '';
-            updateValuePlaceholder(valueInput, v.type);
+            updateValuePlaceholder(valueInput, v.type, String(v.name || '').endsWith('_change'));
             
             // 入力中はそのままの文字列を保持
             valueInput.addEventListener('input', () => { v.value = valueInput.value; onChange(data); });
@@ -2657,11 +2671,22 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             });
              
             row.appendChild(valueInput);
+
+            const isChangeVariable = String(v.name || '').endsWith('_change');
+            const runtimeValue = window.VariableManager?.getVariableRuntimeValue?.(v.name, worldName);
+            const valueKind = document.createElement('span');
+            valueKind.className = 'lbe-variable-value-kind';
+            valueKind.style.cssText = 'font-size:11px;line-height:1.2;opacity:0.7;white-space:nowrap;';
+            valueKind.textContent = `${isChangeVariable ? '一時変化' : '宣言'}${runtimeValue !== null && runtimeValue !== undefined ? ` / 実行時 ${runtimeValue}` : ''}`;
+            valueKind.title = isChangeVariable
+                ? '実行時値だけを変化させます。宣言値は保存されません'
+                : 'エントリ表示時に実行時値へ反映される宣言値です';
+            row.appendChild(valueKind);
             
             // ★ 修正: type変更時に renderVariables() を再呼び出ししてUIを更新
             typeSelect.addEventListener('change', () => {
                 v.type = typeSelect.value === 'number' ? 'number' : 'string';
-                updateValuePlaceholder(valueInput, v.type);
+                updateValuePlaceholder(valueInput, v.type, String(v.name || '').endsWith('_change'));
                 onChange(data);
                 renderVariables();  // ★ 追加: UIを再描画してdispTypeSelectの選択肢を更新
             });
@@ -2834,25 +2859,34 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             });
         });
         
-        // 「＋ 変数を追加」と「🔄 更新」ボタン
+        // 「＋ 宣言変数を追加」「＋ 一時変化を追加」と「🔄 更新」ボタン
         const buttonContainer = document.createElement('div');
-        buttonContainer.style.cssText = 'display:flex;gap:4px;align-items:center;';
+        buttonContainer.style.cssText = 'display:flex;gap:4px;align-items:center;flex-wrap:wrap;';
         
-        const addBtn = document.createElement('button');
-        addBtn.type = 'button'; addBtn.className = 'lbe-variable-add menu_button';
-        addBtn.textContent = '＋ 変数を追加';
-        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
-        addBtn.addEventListener('click', () => {
+        const addVariable = isChange => {
             if (!Array.isArray(data.variables)) data.variables = [];
-            data.variables.push({ 
-                type: 'number', name: '', value: '', // ★ 'number' に変更
+            data.variables.push({
+                type: 'number', name: isChange ? '変数_change' : '', value: isChange ? '-=1' : '',
                 displayType: 'none', displayLength: '', displayCoordX: '', displayCoordY: '',
                 displayFont: '14', displayName: false, nameCoordX: '', nameCoordY: ''
             });
             renderVariables();
             onChange(data);
-        });
+        };
+        const addBtn = document.createElement('button');
+        addBtn.type = 'button'; addBtn.className = 'lbe-variable-add menu_button';
+        addBtn.textContent = '＋ 宣言変数を追加';
+        addBtn.style.cssText = 'margin: 0px; padding: 2px 6px; height: auto; line-height: 1.5; font-size: calc(var(--exp-scale, 1) * 13px);';
+        addBtn.addEventListener('click', () => addVariable(false));
         buttonContainer.appendChild(addBtn);
+
+        const addChangeBtn = document.createElement('button');
+        addChangeBtn.type = 'button'; addChangeBtn.className = 'lbe-variable-change-add menu_button';
+        addChangeBtn.textContent = '＋ 一時変化を追加';
+        addChangeBtn.title = '実行時値だけを変化させる _change 変数を追加します';
+        addChangeBtn.style.cssText = addBtn.style.cssText;
+        addChangeBtn.addEventListener('click', () => addVariable(true));
+        buttonContainer.appendChild(addChangeBtn);
         
         const refreshBtn = document.createElement('button');
         refreshBtn.type = 'button'; refreshBtn.className = 'lbe-variable-refresh menu_button';
