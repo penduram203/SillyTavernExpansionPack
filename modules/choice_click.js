@@ -192,16 +192,33 @@
         return String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
     }
 
+    function _getManagementEntryUid(lbe, entries, entry) {
+        if (!entry) return null;
+        try {
+            const uid = lbe?.getChoiceEntryUid?.(entries, entry);
+            if (uid !== null && uid !== undefined) return uid;
+        } catch (error) {}
+        if (entry.uid !== null && entry.uid !== undefined) return entry.uid;
+        if (entry.id !== null && entry.id !== undefined) return entry.id;
+        if (Array.isArray(entries)) {
+            const index = entries.indexOf(entry);
+            if (index >= 0) return index;
+        }
+        const key = Object.keys(entries || {}).find(key => entries[key] === entry);
+        return key ?? null;
+    }
+
     function _setManagementEntryIndex(entries, worldName, force = false) {
         if (!worldName) return;
         if (!force && _managementEntrySources.get(worldName) === entries && _managementEntryIndexes.has(worldName)) return;
         const lbe = window.LorebookExpansion;
         const values = new Set();
-        for (const [uid, entry] of Object.entries(entries || {})) {
+        for (const entry of Object.values(entries || {})) {
             if (!entry) continue;
+            const uid = _getManagementEntryUid(lbe, entries, entry);
             let data = null;
             let fallback = null;
-            try { data = lbe?.getDataFor?.(worldName, entry.uid ?? uid, entry); } catch (error) {}
+            try { data = lbe?.getDataFor?.(worldName, uid, entry); } catch (error) {}
             try { fallback = lbe?.getData?.(entry); } catch (error) {}
             const managed = lbe?.isManagementEntry?.(data) || data?.choiceManager?.enabled === true ||
                 lbe?.isManagementEntry?.(fallback) || fallback?.choiceManager?.enabled === true;
@@ -215,7 +232,7 @@
                 values.add(normalized.replace(/\s*[（(].*?[）)]\s*$/, '').trim());
             };
             addName(entry.comment);
-            addName(entry.uid ?? uid);
+            addName(uid);
             for (const key of keys) addName(key);
         }
         _managementEntryIndexes.set(worldName, values);
@@ -287,9 +304,9 @@
         const uid = blockEl.dataset.lbeUid;
         let entry = null;
         if (uid !== undefined && uid !== '') {
-            entry = Object.entries(entries).find(([key, item]) =>
-                String(item?.uid ?? key) === String(uid)
-            )?.[1] || null;
+            entry = Object.values(entries).find(item =>
+                String(_getManagementEntryUid(lbe, entries, item)) === String(uid)
+            ) || null;
         }
         if (!entry) {
             const mesEl = blockEl.closest('.mes');
@@ -305,8 +322,9 @@
             if (userText) entry = lbe.findEntryForUserText?.(list, userText) || null;
         }
         if (!entry) return null;
-        const data = lbe.getDataFor?.(worldName, entry.uid, entry);
-        return { worldName, entry, data, entries: list };
+        const entryUid = _getManagementEntryUid(lbe, entries, entry);
+        const data = lbe.getDataFor?.(worldName, entryUid, entry);
+        return { worldName, entry, uid: entryUid, data, entries: list };
     }
 
     async function _managementGetVariables(context) {
@@ -319,9 +337,11 @@
         }
         const values = {};
         for (const entry of context.entries) {
-            if (!entry || entry.uid === null || entry.uid === undefined) continue;
+            if (!entry) continue;
+            const uid = _getManagementEntryUid(window.LorebookExpansion, context.entries, entry);
+            if (uid === null || uid === undefined) continue;
             try {
-                const data = window.LorebookExpansion.getDataFor(context.worldName, entry.uid, entry);
+                const data = window.LorebookExpansion.getDataFor(context.worldName, uid, entry);
                 for (const variable of data?.variables || []) {
                     if (variable?.name) values[variable.name] = variable.value;
                 }
@@ -350,7 +370,7 @@
             if (entry && !targets.includes(entry)) targets.push(entry);
         }
         for (const entry of targets) {
-            const uid = entry.uid ?? Object.keys(entries).find(key => entries[key] === entry);
+            const uid = _getManagementEntryUid(lbe, entries, entry);
             let data = null;
             let fallback = null;
             try { data = lbe.getDataFor?.(worldName, uid, entry); } catch (error) {}
@@ -499,7 +519,7 @@
             const variables = await _managementGetVariables(context);
             const resolution = window.LorebookExpansion.resolveChoiceManager?.(context.data, variables);
             if (!resolution) return;
-            const signature = JSON.stringify({ uid: context.entry.uid, resolution });
+            const signature = JSON.stringify({ uid: context.uid ?? context.entry.uid ?? context.entry.id, resolution });
             if (blockEl.getAttribute(MANAGEMENT_PROCESSED_ATTR) === signature) return;
             blockEl.setAttribute(MANAGEMENT_PROCESSED_ATTR, signature);
             _managementClearBlock(blockEl);

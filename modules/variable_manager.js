@@ -369,9 +369,25 @@ import('./sound_effects.js').catch(err => {
         return [];
     }
 
+    function getEntryUid(entry, entries) {
+        if (!entry) return null;
+        try {
+            const uid = window.LorebookExpansion?.getChoiceEntryUid?.(entries, entry);
+            if (uid !== null && uid !== undefined) return uid;
+        } catch (error) {}
+        if (entry.uid !== null && entry.uid !== undefined) return entry.uid;
+        if (entry.id !== null && entry.id !== undefined) return entry.id;
+        if (Array.isArray(entries)) {
+            const index = entries.indexOf(entry);
+            if (index >= 0) return index;
+        }
+        const key = Object.keys(entries || {}).find(key => entries[key] === entry);
+        return key ?? null;
+    }
+
     function buildVarMapFromEntry(worldName, entry) {
         if (!worldName || !entry) return {};
-        const uid = entry.uid;
+        const uid = getEntryUid(entry, null);
         if (uid === null || uid === undefined) return {};
         try {
             const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
@@ -604,24 +620,28 @@ import('./sound_effects.js').catch(err => {
         if (!worldName || !entries || !currentEntry || !currentData) return false;
 
         const entryList = Array.isArray(entries) ? entries : Object.values(entries);
-        const currentUid = String(currentEntry.uid);
+        const currentUid = getEntryUid(currentEntry, entries);
+        if (currentUid === null || currentUid === undefined) return false;
+        const currentUidText = String(currentUid);
         const records = [];
 
         for (const entry of entryList) {
-            if (!entry || entry.uid === null || entry.uid === undefined) continue;
+            if (!entry) continue;
+            const uid = getEntryUid(entry, entries);
+            if (uid === null || uid === undefined) continue;
             let data;
             try {
-                data = String(entry.uid) === currentUid
+                data = String(uid) === currentUidText
                     ? currentData
-                    : window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                    : window.LorebookExpansion.getDataFor(worldName, uid, entry);
             } catch (e) {
                 continue;
             }
             if (!data || !Array.isArray(data.variables)) continue;
-            records.push({ entry, data });
+            records.push({ entry, uid, data });
         }
 
-        const currentRecord = records.find(record => String(record.entry.uid) === currentUid);
+        const currentRecord = records.find(record => String(record.uid) === currentUidText);
         const currentVariableNames = new Set(
             Array.isArray(currentData.variables)
                 ? currentData.variables.map(v => v?.name).filter(Boolean)
@@ -648,7 +668,7 @@ import('./sound_effects.js').catch(err => {
         };
 
         for (const record of records) {
-            const isCurrentEntry = String(record.entry.uid) === currentUid;
+            const isCurrentEntry = String(record.uid) === currentUidText;
             for (const changeVariable of record.data.variables) {
                 if (!changeVariable || typeof changeVariable.name !== 'string' ||
                     !changeVariable.name.endsWith(CHANGE_SUFFIX) || !isFormulaValue(changeVariable.value)) {
@@ -724,7 +744,7 @@ import('./sound_effects.js').catch(err => {
         }
 
         for (const record of changedRecords) {
-            window.LorebookExpansion.setDataFor(worldName, record.entry.uid, record.entry, record.data);
+            window.LorebookExpansion.setDataFor(worldName, record.uid, record.entry, record.data);
         }
         return applied;
     }
@@ -751,7 +771,7 @@ import('./sound_effects.js').catch(err => {
         } catch (e) { /* ignore */ }
         if (!entry) return { ok: false, reason: 'no-entry', choiceNum, worldName };
 
-        const uid = entry.uid ?? null;
+        const uid = getEntryUid(entry, entries);
         if (uid === null) return { ok: false, reason: 'no-uid' };
         const lastUserMessageIndex = getLastUserMessageIndex();
 
@@ -1852,9 +1872,11 @@ import('./sound_effects.js').catch(err => {
     
             const entryList = Array.isArray(entries) ? entries : Object.values(entries);
             for (const entry of entryList) {
-                if (!entry || entry.uid === null || entry.uid === undefined) continue;
+                if (!entry) continue;
+                const uid = getEntryUid(entry, entries);
+                if (uid === null || uid === undefined) continue;
                 
-                const data = window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
                 if (data && Array.isArray(data.variables)) {
                     for (const v of data.variables) {
                         if (v && typeof v.name === 'string' && v.name) {
@@ -1904,9 +1926,11 @@ import('./sound_effects.js').catch(err => {
             if (entries) {
                 const entryList = Array.isArray(entries) ? entries : Object.values(entries);
                 for (const entry of entryList) {
-                    if (!entry || entry.uid === null || entry.uid === undefined) continue;
+                    if (!entry) continue;
+                    const uid = getEntryUid(entry, entries);
+                    if (uid === null || uid === undefined) continue;
                     try {
-                        const data = window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                        const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
                         if (data && Array.isArray(data.variables)) {
                             for (const v of data.variables) {
                                 if (v && typeof v.name === 'string' && v.name) {
@@ -1993,9 +2017,11 @@ import('./sound_effects.js').catch(err => {
             let updatedCount = 0;
             
             for (const entry of entryList) {
-                if (!entry || entry.uid === null || entry.uid === undefined) continue;
+                if (!entry) continue;
+                const uid = getEntryUid(entry, entries);
+                if (uid === null || uid === undefined) continue;
                 
-                const data = window.LorebookExpansion.getDataFor(worldName, entry.uid, entry);
+                const data = window.LorebookExpansion.getDataFor(worldName, uid, entry);
                 if (data && Array.isArray(data.variables)) {
                     for (const v of data.variables) {
                         if (v && typeof v.name === 'string' && v.name) {
@@ -2693,9 +2719,11 @@ import('./sound_effects.js').catch(err => {
             const entries = await window.LorebookExpansion?.loadWorldInfoEntriesByName?.(worldName);
             if (entries) {
                 for (const item of Object.values(entries)) {
-                    if (!item || item.uid === null || item.uid === undefined) continue;
+                    if (!item) continue;
+                    const uid = getEntryUid(item, entries);
+                    if (uid === null || uid === undefined) continue;
                     try {
-                        collect(window.LorebookExpansion.getDataFor(worldName, item.uid, item));
+                        collect(window.LorebookExpansion.getDataFor(worldName, uid, item));
                     } catch (error) {}
                 }
             }
