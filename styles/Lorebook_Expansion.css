@@ -520,6 +520,12 @@ label[for="sd_resolution"] {
     font-size: 12px;
 }
 
+.lbe-management-user-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0 0 4px;
+}
+
 .lbe-management-entry [name="keywordsAndLogicBlock"],
 .lbe-management-entry textarea[name="content"],
 .lbe-management-entry input[name="content"],

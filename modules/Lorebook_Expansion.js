@@ -396,6 +396,7 @@ function normalizeLexData(raw) {
             selectedTemplate: '0',
             choices: [],
             choiceManager: createDefaultChoiceManager(),
+            userText: '',
             startEntry: false,
             variables: [],
         };
@@ -469,6 +470,11 @@ function normalizeLexData(raw) {
         selectedTemplate,
         choices,
         choiceManager,
+        userText: typeof raw.userText === 'string'
+            ? raw.userText
+            : (typeof raw.userSpecifiedText === 'string'
+                ? raw.userSpecifiedText
+                : (typeof raw.choiceManager?.userText === 'string' ? raw.choiceManager.userText : '')),
         startEntry: raw.startEntry === true || raw.startEntry === 1 || raw.startEntry === '1',
 
         variables: Array.isArray(raw.variables)
@@ -1095,6 +1101,7 @@ function getDataFor(worldName, uid, entry) {
         selectedTemplate: '0',
         choices: [],
         choiceManager: createDefaultChoiceManager(),
+        userText: '',
         startEntry: false,
         variables: [],
     };
@@ -1135,12 +1142,14 @@ function getDataFor(worldName, uid, entry) {
             (Array.isArray(aliasData.choiceManager?.rules) && aliasData.choiceManager.rules.length > 0);
         const choiceManager = mergeAliasDummyVisibility(aliasData.choiceManager, namedData?.choiceManager);
         const startEntry = aliasData.startEntry === true || namedData?.startEntry === true;
+        const userText = aliasData.userText || namedData?.userText || '';
 
         // alias側が空でも、名前キー側に選択肢が残っていればそちらを優先する
         if (aliasData.choices.length === 0 && namedData && namedData.choices.length > 0) {
             const mergedData = {
                 ...namedData,
                 choiceManager: aliasHasChoiceManager ? choiceManager : namedData.choiceManager,
+                userText,
                 startEntry,
             };
             store[uidAliasKey] = mergedData;
@@ -1149,14 +1158,21 @@ function getDataFor(worldName, uid, entry) {
         }
 
         if (startEntry !== aliasData.startEntry) {
-            const mergedData = { ...aliasData, choiceManager, startEntry };
+            const mergedData = { ...aliasData, choiceManager, startEntry, userText };
             store[uidAliasKey] = mergedData;
             saveLexStore();
             return mergedData;
         }
 
         if (choiceManager !== aliasData.choiceManager) {
-            const mergedData = { ...aliasData, choiceManager };
+            const mergedData = { ...aliasData, choiceManager, userText };
+            store[uidAliasKey] = mergedData;
+            saveLexStore();
+            return mergedData;
+        }
+
+        if (userText !== aliasData.userText) {
+            const mergedData = { ...aliasData, choiceManager, startEntry, userText };
             store[uidAliasKey] = mergedData;
             saveLexStore();
             return mergedData;
@@ -1398,6 +1414,7 @@ function getExpansionData(entry) {
         selectedTemplate: '0',
         choices: [],
         choiceManager: createDefaultChoiceManager(),
+        userText: '',
         startEntry: false,
         variables: [],
     };
@@ -1780,7 +1797,41 @@ function isChoiceMessageHidden(msgIdx) {
     return !!message && typeof message === 'object' && _hiddenChoiceMessages.has(message);
 }
 
+function getChoiceBlockUserText(source = {}, block = null) {
+    if (source && Object.prototype.hasOwnProperty.call(source, 'userText')) {
+        return String(source.userText ?? '');
+    }
+    if (source?.data && Object.prototype.hasOwnProperty.call(source.data, 'userText')) {
+        return String(source.data.userText ?? '');
+    }
+    if (typeof source?.data?.choiceManager?.userText === 'string') {
+        return source.data.choiceManager.userText;
+    }
+    return String(block?.dataset?.lbeUserText ?? '');
+}
+
+function getChoiceBlockSignature(choices, userText) {
+    return JSON.stringify(choices) + (userText ? `\x1f${userText}` : '');
+}
+
+function updateChoiceBlockUserText(block, userText) {
+    let textElement = block.querySelector(':scope > .lbe-management-user-text');
+    if (!userText) {
+        textElement?.remove();
+        return;
+    }
+    if (!textElement) {
+        textElement = document.createElement('div');
+        textElement.className = 'lbe-management-user-text';
+        block.insertBefore(textElement, block.firstChild);
+    }
+    textElement.textContent = userText;
+}
+
 function setChoiceBlockSource(block, source) {
+    const userText = getChoiceBlockUserText(source, block);
+    if (userText) block.dataset.lbeUserText = userText;
+    else delete block.dataset.lbeUserText;
     if (source.worldName) block.dataset.lbeWorldName = source.worldName;
     const entryUid = source.uid ?? source.entry?.uid ?? source.entry?.id;
     if (entryUid !== null && entryUid !== undefined) {
@@ -1808,7 +1859,9 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         return null;
     }
 
-    if (!Array.isArray(choices) || choices.length === 0) {
+    const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
+    const userText = getChoiceBlockUserText(source, existing);
+    if ((!Array.isArray(choices) || choices.length === 0) && !userText) {
         mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
         return null;
     }
@@ -1818,10 +1871,10 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         : [];
 
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
-    const newSig = JSON.stringify(displayChoices);
-    const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
+    const newSig = getChoiceBlockSignature(displayChoices, userText);
     if (existing && existing.dataset.choiceSig === newSig) {
         setChoiceBlockSource(existing, source);
+        updateChoiceBlockUserText(existing, userText);
         if (source.managementResolved) {
             existing.querySelectorAll('.rb-dummy').forEach(element => element.remove());
             existing.querySelectorAll('.lbe-choice-item').forEach(item => {
@@ -1848,6 +1901,7 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         list.appendChild(item);
     }
     block.appendChild(list);
+    updateChoiceBlockUserText(block, userText);
 
     mesTextEl.appendChild(block);
     debugLog(`選択肢ブロックをメッセージ ${msgIdx} に追加`, choices);
@@ -1858,6 +1912,7 @@ function updateChoicesBlock(block, choices, source = {}) {
     if (!block) return false;
     const list = block.querySelector('.lbe-choices-list');
     if (!list) return false;
+    const userText = getChoiceBlockUserText(source, block);
     const normalized = Array.isArray(choices)
         ? choices
             .map(choice => substituteChoiceForDisplay(choice, source.worldName, source.variableValues))
@@ -1872,8 +1927,9 @@ function updateChoicesBlock(block, choices, source = {}) {
         item.textContent = choice;
         list.appendChild(item);
     }
-    block.dataset.choiceSig = JSON.stringify(normalized);
+    block.dataset.choiceSig = getChoiceBlockSignature(normalized, userText);
     setChoiceBlockSource(block, source);
+    updateChoiceBlockUserText(block, userText);
     block.removeAttribute('data-choice-management-processed');
     block.removeAttribute('data-choice-management-auto');
     return true;
@@ -2157,6 +2213,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         entry,
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
+        userText: isManagementEntry(data) ? data.userText || '' : '',
     });
     if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
         _autoSelectedMessages.add(autoMessage);
@@ -2248,6 +2305,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             entry,
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
+            userText: isManagementEntry(data) ? data.userText || '' : '',
         });
         if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
             _autoSelectedMessages.add(autoMessage);
@@ -2461,6 +2519,31 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
     if (typeof data.selectedTemplate !== 'string' || !data.selectedTemplate) {
         data.selectedTemplate = '0';
     }
+    if (typeof data.userText !== 'string') {
+        data.userText = typeof data.userSpecifiedText === 'string'
+            ? data.userSpecifiedText
+            : (typeof data.choiceManager?.userText === 'string' ? data.choiceManager.userText : '');
+    }
+
+    const userTextRow = document.createElement('div');
+    userTextRow.className = 'lbe-management-user-text-row';
+    userTextRow.style.cssText = 'display:flex;flex-direction:column;gap:2px;margin:0 0 3px;padding:0;';
+    const userTextLabel = document.createElement('label');
+    userTextLabel.className = 'lbe-label';
+    userTextLabel.textContent = 'ユーザー指定テキスト';
+    const userTextInput = document.createElement('textarea');
+    userTextInput.className = 'lbe-management-user-text-input text_pole';
+    userTextInput.rows = 2;
+    userTextInput.placeholder = '選択肢の前に表示するテキスト';
+    userTextInput.value = data.userText;
+    userTextInput.style.cssText = 'margin:0;padding:3px 6px;min-height:0;line-height:1.25;resize:vertical;';
+    userTextInput.addEventListener('input', () => {
+        data.userText = userTextInput.value;
+        onChange(data);
+    });
+    userTextRow.appendChild(userTextLabel);
+    userTextRow.appendChild(userTextInput);
+    section.appendChild(userTextRow);
 
     // ── template state ──
     let _activeRandomIndex = null;
