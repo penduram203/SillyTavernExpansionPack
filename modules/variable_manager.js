@@ -394,6 +394,11 @@ import('./sound_effects.js').catch(err => {
         return key ?? null;
     }
 
+    function normalizeLegacyVariableName(name) {
+        const source = String(name ?? '').trim();
+        return source.startsWith('UserName_') ? `<UserName>${source.slice('UserName'.length)}` : source;
+    }
+
     function getOrderedEntryList(entries) {
         try {
             const ordered = window.LorebookExpansion?.getOrderedWorldInfoEntries?.(entries);
@@ -467,6 +472,10 @@ import('./sound_effects.js').catch(err => {
         } else {
             value = values[key];
             if (value === undefined) value = values[name];
+        }
+        if (value === undefined) {
+            const normalizedKey = normalizeLegacyVariableName(key);
+            if (normalizedKey !== key) return getVariableMapValue(values, normalizedKey);
         }
         if (value && typeof value === 'object' && 'value' in value) return value.value;
         return value;
@@ -580,7 +589,7 @@ import('./sound_effects.js').catch(err => {
     }
 
     function resolveDeclarationNameExpression(text, worldName, values, seen = new Set(), strict = false, errors = null) {
-        const source = String(text ?? '').trim();
+        const source = normalizeLegacyVariableName(text);
         if (!source) return null;
         const addError = message => {
             if (strict && errors) errors.push({ expression: source, message });
@@ -669,11 +678,14 @@ import('./sound_effects.js').catch(err => {
         const values = {};
         const names = new Set();
         for (const variable of list) {
+            const normalizedName = normalizeLegacyVariableName(variable.name);
             values[variable.name] = variable.value;
+            values[normalizedName] = variable.value;
             names.add(variable.name);
+            names.add(normalizedName);
         }
         for (const variable of list) {
-            const name = resolveDeclarationNameExpression(variable.name, worldName, values, new Set(), true, []);
+            const name = resolveDeclarationNameExpression(normalizeLegacyVariableName(variable.name), worldName, values, new Set(), true, []);
             if (name) names.add(name);
         }
         return names;

@@ -292,6 +292,16 @@ function compareChoiceConditionValues(left, right, operator) {
     }
 }
 
+function resolveChoiceConditionName(name, variables) {
+    const variableManager = typeof window !== 'undefined' ? window.VariableManager : null;
+    if (!variableManager?.resolveDeclarationNameExpression) return name;
+    try {
+        return variableManager.resolveDeclarationNameExpression(name, null, variables, new Set(), true, []) || name;
+    } catch (error) {
+        return name;
+    }
+}
+
 function evaluateChoiceConditions(conditions, variables) {
     if (!Array.isArray(conditions) || conditions.length === 0) return false;
     const map = getChoiceVariableMap(variables);
@@ -299,8 +309,14 @@ function evaluateChoiceConditions(conditions, variables) {
     let andResult = null;
     for (const raw of conditions) {
         const condition = normalizeChoiceCondition(raw);
-        const variableName = condition.variable.trim();
-        const valueName = String(condition.value ?? '').trim();
+        const rawVariableName = condition.variable.trim();
+        const rawValueName = String(condition.value ?? '').trim();
+        const variableName = map.has(rawVariableName)
+            ? rawVariableName
+            : resolveChoiceConditionName(rawVariableName, map);
+        const valueName = map.has(rawValueName)
+            ? rawValueName
+            : resolveChoiceConditionName(rawValueName, map);
         const matched = map.has(variableName)
             ? compareChoiceConditionValues(
                 map.get(variableName),
@@ -2270,6 +2286,11 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
     const selected = [...new Set(indexes)]
         .filter(index => Number.isInteger(index) && index >= 0 && index < choices.length)
         .map(index => choices[index]);
+    if (options.allowAutoSelect && resolution.mode === 'auto' && selected.length === 1) {
+        if (!options.autoSelect) options.autoSelect = {};
+        if (options.autoSelect.choice === undefined) options.autoSelect.choice = selected[0];
+        return selected;
+    }
     const result = [];
     for (const choice of selected) {
         result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache, { ...options, allowAutoSelect: false }));
@@ -2290,7 +2311,7 @@ async function resolveChoicesForDisplay(worldName, entries, entry, data, variabl
     const visited = new Set();
     let result = [];
     let rootManagementHandled = false;
-    if (options.resolveRootManagement) {
+    if (options.resolveRootManagement || isManagementEntry(data)) {
         const rootData = isManagementEntry(data) ? data : getChoiceEntryData(worldName, entry, uid);
         if (isManagementEntry(rootData)) {
             rootManagementHandled = true;
