@@ -439,31 +439,48 @@ import('./sound_effects.js').catch(err => {
         return matchingKey === undefined ? undefined : cache[matchingKey];
     }
 
+    function replaceUserNameTokens(text, userName = getChatUserName()) {
+        const source = String(text ?? '');
+        const replacement = String(userName ?? '').trim();
+        if (!replacement || !source.includes('UserName')) return source;
+        return source
+            .replace(/<\s*UserName\s*>/g, () => replacement)
+            .replace(/(^|[^A-Za-z0-9_])UserName(?![A-Za-z0-9_])/g, (match, prefix) => prefix + replacement);
+    }
+
+    function substituteUserNameInVariableValue(value) {
+        return typeof value === 'string' ? replaceUserNameTokens(value) : value;
+    }
+
     function getVariableSubstitutionValue(worldName, name, values) {
+        if (String(name ?? '').trim() === 'UserName') return getChatUserName();
         const supplied = getVariableMapValue(values, name);
-        if (supplied !== undefined) return supplied;
+        if (supplied !== undefined) return substituteUserNameInVariableValue(supplied);
         const runtime = getVariableRuntimeState(worldName, name);
-        if (runtime) return runtime.value;
+        if (runtime) return substituteUserNameInVariableValue(runtime.value);
         const scope = getVariableSubstitutionScope(worldName);
         const cached = findVariableCacheValue(_variableSubstitutionCache[scope], name);
-        if (cached !== undefined) return cached;
+        if (cached !== undefined) return substituteUserNameInVariableValue(cached);
         if (!worldName && !getCurrentCharName()) {
             const state = findVariableCacheValue(_variableStateCache, name);
-            return state && typeof state === 'object' && 'value' in state ? state.value : state;
+            const value = state && typeof state === 'object' && 'value' in state ? state.value : state;
+            return substituteUserNameInVariableValue(value);
         }
         return undefined;
     }
 
     function replaceVariablePlaceholders(text, worldName = getWorldName(), values = null) {
         const source = String(text ?? '');
-        if (!source.includes('<')) return source;
-        return source.replace(/<([^<>\r\n]+)>/g, (placeholder, rawName) => {
-            const name = rawName.trim();
-            if (!name) return placeholder;
-            const value = getVariableSubstitutionValue(worldName, name, values);
-            if (value === undefined || value === null) return placeholder;
-            return String(value);
-        });
+        const replaced = source.includes('<')
+            ? source.replace(/<([^<>\r\n]+)>/g, (placeholder, rawName) => {
+                const name = rawName.trim();
+                if (!name) return placeholder;
+                const value = getVariableSubstitutionValue(worldName, name, values);
+                if (value === undefined || value === null) return placeholder;
+                return String(value);
+            })
+            : source;
+        return replaceUserNameTokens(replaced);
     }
 
     function cacheVariableSubstitutionValues(worldName, values) {
@@ -624,7 +641,10 @@ import('./sound_effects.js').catch(err => {
     }
 
     function getEffectiveVariables(worldName, variables) {
-        const result = Array.isArray(variables) ? variables.map(variable => ({ ...variable })) : [];
+        const result = Array.isArray(variables) ? variables.map(variable => ({
+            ...variable,
+            value: substituteUserNameInVariableValue(variable.value),
+        })) : [];
         const indexes = new Map();
         result.forEach((variable, index) => {
             if (variable?.name) indexes.set(variable.name, index);
@@ -636,13 +656,13 @@ import('./sound_effects.js').catch(err => {
                 const index = indexes.get(name);
                 result[index] = {
                     ...result[index],
-                    value: state.value,
+                    value: substituteUserNameInVariableValue(state.value),
                     type: state.type || result[index].type,
                 };
             } else if (_variableRuntimeExtraNames[scope]?.has(name)) {
                 result.push({
                     name,
-                    value: state.value,
+                    value: substituteUserNameInVariableValue(state.value),
                     type: state.type || 'number',
                     displayType: 'none',
                 });
@@ -1594,7 +1614,8 @@ import('./sound_effects.js').catch(err => {
     function getPersonaUserName() {
         try {
             const el = document.querySelector('#persona_controls #your_name');
-            return (el?.textContent || '').trim();
+            const value = typeof el?.value === 'string' ? el.value : el?.textContent;
+            return String(value || '').trim();
         } catch (e) {
             return '';
         }
@@ -1669,7 +1690,8 @@ import('./sound_effects.js').catch(err => {
         let node;
         while ((node = walker.nextNode())) {
             const storedOriginal = _variableTextOriginalValues.get(node);
-            const hasPlaceholder = node.nodeValue?.includes('<') || storedOriginal?.includes('<');
+            const hasPlaceholder = node.nodeValue?.includes('<') || storedOriginal?.includes('<') ||
+                node.nodeValue?.includes('UserName') || storedOriginal?.includes('UserName');
             if (!hasPlaceholder || isVariableTextSubstitutionExcluded(node)) continue;
             targets.push(node);
         }
@@ -2627,7 +2649,9 @@ import('./sound_effects.js').catch(err => {
          if (Array.isArray(result.variables)) {
              for (const v of result.variables) {
                  if (v && typeof v.name === 'string' && v.name) {
-                     let value = getVariableRuntimeState(result.worldName, v.name)?.value ?? v.value;
+                     let value = substituteUserNameInVariableValue(
+                        getVariableRuntimeState(result.worldName, v.name)?.value ?? v.value
+                    );
                      
                      // ★ 追加: 変数の状態をコンソールに出力して原因を特定する
                      //console.log(LOG, `🔍 変数チェック: name="${v.name}", type="${v.type}", value="${value}"`);
@@ -3293,6 +3317,10 @@ import('./sound_effects.js').catch(err => {
             }
         }
 
+        for (const variable of definitions.values()) {
+            variable.value = substituteUserNameInVariableValue(variable.value);
+        }
+
         const resolvedReferences = resolveNumericVariableReferences(Array.from(definitions.values()));
         const values = {};
         for (const [name, variable] of definitions.entries()) {
@@ -3322,10 +3350,11 @@ import('./sound_effects.js').catch(err => {
         refresh: render,
         getCurrentVariables,
         getVariableRuntimeValue: (name, worldName = getWorldName()) =>
-            getVariableRuntimeState(worldName, name)?.value ?? null,
+            substituteUserNameInVariableValue(getVariableRuntimeState(worldName, name)?.value ?? null),
         applyChangeVariablesForEntry: activateChangeVariablesForEntry,
         getVariablesForConditions,
         replaceVariablePlaceholders,
+        replaceUserNameTokens,
         resolveVariablePlaceholders,
         replaceVariablePlaceholdersInElement,
         refreshVariableTextSubstitution,
