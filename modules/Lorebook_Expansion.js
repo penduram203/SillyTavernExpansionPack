@@ -1768,7 +1768,7 @@ function getEntryKeys(entry) {
 
 function findEntryByChoice(entries, choiceNum) {
     if (!entries || !choiceNum) return null;
-    const list = Array.isArray(entries) ? entries : Object.values(entries);
+    const list = getOrderedWorldInfoEntries(entries);
     let partial = null;
     for (const entry of list) {
         if (!entry) continue;
@@ -1814,7 +1814,7 @@ function createVariablePlaceholderRegex(text) {
 
 function findEntryForUserText(entries, text, worldName = null) {
     if (!entries || !text) return null;
-    const list = Array.isArray(entries) ? entries : Object.values(entries);
+    const list = getOrderedWorldInfoEntries(entries);
     const rawText = String(text);
     const t = normalizeChoiceText(rawText);
     if (!t) return null;
@@ -2088,6 +2088,24 @@ function updateChoicesBlock(block, choices, source = {}) {
     return true;
 }
 
+function getOrderedWorldInfoEntries(entries) {
+    if (!entries) return [];
+    const list = Array.isArray(entries) ? entries : Object.values(entries);
+    return list
+        .map((entry, index) => {
+            const rawOrder = entry?.order ?? entry?.insertion_order;
+            const order = rawOrder === null || rawOrder === undefined || rawOrder === '' ? null : Number(rawOrder);
+            return { entry, index, order: Number.isFinite(order) ? order : null };
+        })
+        .sort((left, right) => {
+            if (left.order !== null && right.order !== null && left.order !== right.order) {
+                return right.order - left.order;
+            }
+            return left.index - right.index;
+        })
+        .map(item => item.entry);
+}
+
 function getChoiceEntryUid(entries, entry) {
     if (!entry) return null;
     if (entry.uid !== null && entry.uid !== undefined) return entry.uid;
@@ -2156,15 +2174,27 @@ function findEntryForChoiceItem(entries, choice, worldName = null) {
 }
 
 function getRawChoiceVariables(worldName, entries) {
-    const values = {};
-    for (const entry of Object.values(entries || {})) {
+    const variables = [];
+    for (const entry of getOrderedWorldInfoEntries(entries)) {
         if (!entry) continue;
         try {
             const data = getChoiceEntryData(worldName, entry, getChoiceEntryUid(entries, entry));
-            for (const variable of data?.variables || []) {
-                if (variable?.name) values[variable.name] = variable.value;
-            }
+            variables.push(...(data?.variables || []));
         } catch (error) {}
+    }
+    if (window.VariableManager?.resolveVariableDeclarationsInOrder) {
+        try {
+            const resolved = window.VariableManager.resolveVariableDeclarationsInOrder(variables, worldName);
+            const values = {};
+            for (const name of resolved.definitions.keys()) {
+                values[name] = resolved.values[name] ?? resolved.definitions.get(name)?.value;
+            }
+            return values;
+        } catch (error) {}
+    }
+    const values = {};
+    for (const variable of variables) {
+        if (variable?.name) values[variable.name] = variable.value;
     }
     return values;
 }
@@ -2199,7 +2229,7 @@ async function getChoiceUserTextVariables(worldName, entries, entry, data, cache
             }
         }
     };
-    for (const item of Object.values(entries || {})) {
+    for (const item of getOrderedWorldInfoEntries(entries)) {
         if (!item) continue;
         try {
             collectChangeVariables(getChoiceEntryData(worldName, item, getChoiceEntryUid(entries, item)));
@@ -3229,6 +3259,41 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             nameCoordYInput.addEventListener('input', () => { v.nameCoordY = nameCoordYInput.value; onChange(data); });
             row.appendChild(nameCoordYInput);
             
+            const moveVariable = (targetIndex) => {
+                if (!Array.isArray(data.variables)) return;
+                if (targetIndex < 0 || targetIndex >= data.variables.length || targetIndex === idx) return;
+                const [moved] = data.variables.splice(idx, 1);
+                data.variables.splice(targetIndex, 0, moved);
+                renderVariables();
+                onChange(data);
+                try {
+                    const flushing = window.CharStore?.flushCharacterExtension?.('lorebook_expansion');
+                    if (flushing?.catch) flushing.catch(error => console.warn(LOG, '変数宣言順の保存に失敗:', error));
+                } catch (error) {
+                    console.warn(LOG, '変数宣言順の保存に失敗:', error);
+                }
+            };
+            const reorderControls = document.createElement('div');
+            reorderControls.className = 'lbe-variable-reorder';
+            reorderControls.style.cssText = 'display:flex;gap:2px;align-items:center;flex-shrink:0;';
+            const upBtn = document.createElement('button');
+            upBtn.type = 'button';
+            upBtn.className = 'lbe-variable-up menu_button';
+            upBtn.textContent = '△';
+            upBtn.title = '上へ移動（先に宣言）';
+            upBtn.disabled = idx === 0;
+            upBtn.addEventListener('click', () => moveVariable(idx - 1));
+            reorderControls.appendChild(upBtn);
+            const downBtn = document.createElement('button');
+            downBtn.type = 'button';
+            downBtn.className = 'lbe-variable-down menu_button';
+            downBtn.textContent = '▽';
+            downBtn.title = '下へ移動（後に宣言）';
+            downBtn.disabled = idx === data.variables.length - 1;
+            downBtn.addEventListener('click', () => moveVariable(idx + 1));
+            reorderControls.appendChild(downBtn);
+            row.appendChild(reorderControls);
+
             // 12. delete button
             const delBtn = document.createElement('button');
             delBtn.type = 'button'; delBtn.className = 'lbe-variable-del menu_button';
@@ -4834,6 +4899,7 @@ window.LorebookExpansion = {
     isManagementEntry,
     getEntryKeys,
     getChoiceEntryUid,
+    getOrderedWorldInfoEntries,
 
     appendChoicesToLastAiMessage,
     appendChoicesToAllAiMessages,
