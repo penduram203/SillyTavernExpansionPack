@@ -431,6 +431,7 @@
             entry: targetEntry,
             autoManage: true,
             managementResolved: canResolve,
+            preserveUserTextOnEntryChange: true,
             userText: target.data?.userText || target.data?.choiceManager?.userText || '',
             userTextPosition: target.data?.userTextPosition || target.data?.choiceManager?.userTextPosition || 'before',
         };
