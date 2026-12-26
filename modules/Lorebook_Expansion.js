@@ -1807,16 +1807,21 @@ function isChoiceMessageHidden(msgIdx) {
 }
 
 function getChoiceBlockUserText(source = {}, block = null) {
+    let userText;
     if (source && Object.prototype.hasOwnProperty.call(source, 'userText')) {
-        return String(source.userText ?? '');
+        userText = String(source.userText ?? '');
+    } else if (source?.data && Object.prototype.hasOwnProperty.call(source.data, 'userText')) {
+        userText = String(source.data.userText ?? '');
+    } else if (typeof source?.data?.choiceManager?.userText === 'string') {
+        userText = source.data.choiceManager.userText;
+    } else {
+        return String(block?.dataset?.lbeUserText ?? '');
     }
-    if (source?.data && Object.prototype.hasOwnProperty.call(source.data, 'userText')) {
-        return String(source.data.userText ?? '');
-    }
-    if (typeof source?.data?.choiceManager?.userText === 'string') {
-        return source.data.choiceManager.userText;
-    }
-    return String(block?.dataset?.lbeUserText ?? '');
+    return replaceVariableText(
+        userText,
+        source.worldName,
+        source.userTextVariableValues ?? source.variableValues ?? null
+    );
 }
 
 function getChoiceBlockUserTextPosition(source = {}, block = null) {
@@ -2105,6 +2110,26 @@ async function getChoiceVariables(worldName, entries, entry, cache, forDisplay =
     return promise;
 }
 
+async function getChoiceUserTextVariables(worldName, entries, entry, data, cache = new Map()) {
+    const values = await getChoiceVariables(worldName, entries, entry, cache, true);
+    const displayValues = { ...values };
+    const collectChangeVariables = rawData => {
+        for (const variable of rawData?.variables || []) {
+            if (String(variable?.name ?? '').endsWith('_change')) {
+                displayValues[variable.name] = variable.value;
+            }
+        }
+    };
+    for (const item of Object.values(entries || {})) {
+        if (!item) continue;
+        try {
+            collectChangeVariables(getChoiceEntryData(worldName, item, getChoiceEntryUid(entries, item)));
+        } catch (error) {}
+    }
+    collectChangeVariables(data);
+    return displayValues;
+}
+
 async function expandChoiceForDisplay(choice, worldName, entries, visited, variablesCache, options = {}) {
     const target = findEntryForChoiceItem(entries, choice, worldName);
     if (!target) return [choice];
@@ -2274,7 +2299,9 @@ async function appendChoicesToLastAiMessage(options = {}) {
         preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
     };
-    const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, new Map(), autoOptions);
+    const variablesCache = new Map();
+    const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
+    const userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
     if (getContext()?.characterId !== startCharId) return;
 
     const block = renderChoicesBlock(lastAiIdx, choices, {
@@ -2283,6 +2310,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
         userText: data.userText || data.choiceManager?.userText || '',
+        userTextVariableValues,
         userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
     });
     if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
@@ -2368,6 +2396,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             autoSelect: {},
         };
         const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
+        const userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
         if (getContext()?.characterId !== startCharId) return;
 
         const block = renderChoicesBlock(i, choices, {
@@ -2376,6 +2405,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
             userText: data.userText || data.choiceManager?.userText || '',
+            userTextVariableValues,
             userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
         });
         if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
@@ -4707,6 +4737,7 @@ window.LorebookExpansion = {
     evaluateChoiceConditions,
     resolveChoiceManager,
     resolveChoicesForDisplay,
+    getChoiceUserTextVariables,
     clickAutoChoice,
     isManagementEntry,
     getEntryKeys,

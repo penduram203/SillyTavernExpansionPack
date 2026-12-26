@@ -423,9 +423,18 @@
             resolveRootManagement: true,
             autoSelect: {},
         };
+        const variablesCache = new Map();
         const displayChoices = canResolve
-            ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data, new Map(), autoOptions)
+            ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data, variablesCache, autoOptions)
             : target.data.choices;
+        let userTextVariableValues = null;
+        if (typeof lbe.getChoiceUserTextVariables === 'function') {
+            try {
+                userTextVariableValues = await lbe.getChoiceUserTextVariables(
+                    worldName, entries, target.entry, target.data, variablesCache
+                );
+            } catch (error) {}
+        }
         const source = {
             worldName,
             entry: targetEntry,
@@ -433,6 +442,7 @@
             managementResolved: canResolve,
             preserveUserTextOnEntryChange: true,
             userText: target.data?.userText || target.data?.choiceManager?.userText || '',
+            userTextVariableValues,
             userTextPosition: target.data?.userTextPosition || target.data?.choiceManager?.userTextPosition || 'before',
         };
 
