@@ -1925,6 +1925,11 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
 
     // ★ 同じ内容のブロックが既にあれば再描画をスキップ
     const newSig = getChoiceBlockSignature(displayChoices, userText, userTextPosition);
+    if (existing && userText &&
+        (existing.dataset.choiceSig !== newSig || !existing.querySelector('.lbe-choices-list')) &&
+        updateChoicesBlock(existing, choices, source)) {
+        return existing;
+    }
     if (existing && existing.dataset.choiceSig === newSig &&
         (displayChoices.length === 0 || existing.querySelector('.lbe-choices-list'))) {
         setChoiceBlockSource(existing, source);
@@ -2185,7 +2190,7 @@ function clickAutoChoice(block, choice) {
 }
 
 function removeAllChoicesBlocks() {
-    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(removeChoiceBlockForRender);
+    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
 }
 
 async function appendChoicesToLastAiMessage(options = {}) {
