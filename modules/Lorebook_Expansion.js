@@ -2269,8 +2269,8 @@ async function appendChoicesToLastAiMessage(options = {}) {
         entry,
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
-        userText: isManagementEntry(data) ? data.userText || '' : '',
-        userTextPosition: data.userTextPosition || 'before',
+        userText: data.userText || data.choiceManager?.userText || '',
+        userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
     });
     if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
         _autoSelectedMessages.add(autoMessage);
@@ -2362,8 +2362,8 @@ async function appendChoicesToAllAiMessages(options = {}) {
             entry,
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
-            userText: isManagementEntry(data) ? data.userText || '' : '',
-            userTextPosition: data.userTextPosition || 'before',
+            userText: data.userText || data.choiceManager?.userText || '',
+            userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
         });
         if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
             _autoSelectedMessages.add(autoMessage);
