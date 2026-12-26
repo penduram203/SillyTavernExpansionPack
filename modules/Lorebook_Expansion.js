@@ -129,6 +129,15 @@ function normalizeChoiceItem(item) {
     return '';
 }
 
+function moveVariableItem(variables, index, offset) {
+    if (!Array.isArray(variables) || !Number.isInteger(index) || !Number.isInteger(offset)) return false;
+    const targetIndex = index + offset;
+    if (index < 0 || index >= variables.length || targetIndex < 0 || targetIndex >= variables.length) return false;
+    const [moved] = variables.splice(index, 1);
+    variables.splice(targetIndex, 0, moved);
+    return true;
+}
+
 function parseChangeVariableValue(value) {
     const source = String(value ?? '').trim();
     const match = source.match(/^([+\-*/])\s*=\s*(.*)$/);
@@ -3194,6 +3203,24 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
                 onChange(data);
             });
             row.appendChild(delBtn);
+
+            const moveVariable = offset => {
+                if (!moveVariableItem(variables, idx, offset)) return;
+                renderVariables();
+                onChange(data);
+            };
+            const moveUpBtn = document.createElement('button');
+            moveUpBtn.type = 'button'; moveUpBtn.className = 'lbe-variable-move-up menu_button';
+            moveUpBtn.textContent = '↑'; moveUpBtn.title = '上に移動';
+            moveUpBtn.disabled = idx === 0;
+            moveUpBtn.addEventListener('click', () => moveVariable(-1));
+            row.appendChild(moveUpBtn);
+            const moveDownBtn = document.createElement('button');
+            moveDownBtn.type = 'button'; moveDownBtn.className = 'lbe-variable-move-down menu_button';
+            moveDownBtn.textContent = '↓'; moveDownBtn.title = '下に移動';
+            moveDownBtn.disabled = idx === variables.length - 1;
+            moveDownBtn.addEventListener('click', () => moveVariable(1));
+            row.appendChild(moveDownBtn);
 
             varsContainer.appendChild(row);
             
