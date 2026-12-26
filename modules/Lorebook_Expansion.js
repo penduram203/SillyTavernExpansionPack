@@ -3056,9 +3056,44 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
         variableModeNote.style.cssText = 'font-size:11px;line-height:1.4;opacity:0.75;margin:0 0 4px;';
         variableModeNote.textContent = _t(
             'lbe.var.mode_note',
-            '宣言値はエントリ表示時に実行時値へ反映されます。_change は宣言を変更せず、実行時値だけを更新します。'
+            '宣言値はエントリ表示時に実行時値へ反映されます。_change は宣言を変更せず、実行時値だけを更新します。置換は <変数名> のみです。'
         );
         varsContainer.appendChild(variableModeNote);
+
+        const declarationInput = document.createElement('textarea');
+        declarationInput.className = 'lbe-variable-declaration-input text_pole';
+        declarationInput.rows = 3;
+        declarationInput.placeholder = '文字列変数：Enemy = 公園の女児\n数値変数：<Enemy>_now = 100';
+        declarationInput.style.cssText = 'width:100%;box-sizing:border-box;margin:0 0 4px;padding:4px;resize:vertical;';
+        varsContainer.appendChild(declarationInput);
+
+        const applyDeclarationsButton = document.createElement('button');
+        applyDeclarationsButton.type = 'button';
+        applyDeclarationsButton.className = 'lbe-variable-declaration-apply menu_button';
+        applyDeclarationsButton.textContent = '宣言を適用';
+        applyDeclarationsButton.style.cssText = 'align-self:flex-start;margin:0 0 4px;padding:2px 6px;height:auto;';
+        applyDeclarationsButton.addEventListener('click', () => {
+            const parser = window.VariableManager?.parseVariableDeclarations;
+            if (typeof parser !== 'function') return;
+            const parsed = parser(declarationInput.value, worldName, data.variables);
+            if (parsed.errors.length > 0) {
+                const message = parsed.errors.map(error => error.message).join('、');
+                window.toastr?.warning?.(message);
+                console.warn('[LBE] 変数宣言エラー:', parsed.errors);
+                return;
+            }
+            const byName = new Map((Array.isArray(data.variables) ? data.variables : []).map(variable => [variable.name, variable]));
+            for (const variable of parsed.variables) {
+                const previous = byName.get(variable.name);
+                byName.set(variable.name, previous
+                    ? { ...previous, type: variable.type, value: variable.value }
+                    : variable);
+            }
+            data.variables = Array.from(byName.values());
+            onChange(data);
+            renderVariables();
+        });
+        varsContainer.appendChild(applyDeclarationsButton);
 
         variables.forEach((v, idx) => {
             const row = document.createElement('div');
