@@ -1973,6 +1973,14 @@ function updateChoicesBlock(block, choices, source = {}) {
     let list = block.querySelector('.lbe-choices-list');
     if (!list && !block.classList.contains('choice-click-hidden')) return false;
     if (!list) list = ensureChoiceList(block);
+    const previousUid = block.dataset.lbeUid;
+    const nextUid = source.uid ?? source.entry?.uid ?? source.entry?.id;
+    const previousText = block.querySelector(':scope > .lbe-management-user-text');
+    if (source.preserveUserTextOnEntryChange && previousText && block.parentNode &&
+        previousUid !== null && previousUid !== undefined &&
+        nextUid !== null && nextUid !== undefined && String(previousUid) !== String(nextUid)) {
+        block.parentNode.insertBefore(previousText, block);
+    }
     const normalized = Array.isArray(choices)
         ? choices
             .map(choice => substituteChoiceForDisplay(choice, source.worldName, source.variableValues))
