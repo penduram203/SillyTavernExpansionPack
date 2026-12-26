@@ -442,10 +442,8 @@ import('./sound_effects.js').catch(err => {
     function replaceUserNameTokens(text, userName = getChatUserName()) {
         const source = String(text ?? '');
         const replacement = String(userName ?? '').trim();
-        if (!replacement || !source.includes('UserName')) return source;
-        return source
-            .replace(/<\s*UserName\s*>/g, () => replacement)
-            .replace(/(^|[^A-Za-z0-9_])UserName(?![A-Za-z0-9_])/g, (match, prefix) => prefix + replacement);
+        if (!replacement) return source;
+        return source.replace(/<\s*UserName\s*>/g, () => replacement);
     }
 
     function substituteUserNameInVariableValue(value) {
@@ -469,18 +467,165 @@ import('./sound_effects.js').catch(err => {
         return undefined;
     }
 
-    function replaceVariablePlaceholders(text, worldName = getWorldName(), values = null) {
+    function findAngleExpressionEnd(text, start) {
+        let depth = 0;
+        for (let i = start; i < text.length; i++) {
+            if (text[i] === '<') depth++;
+            if (text[i] === '>') {
+                depth--;
+                if (depth === 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    function evaluateVariableExpressions(text, worldName, values, seen = new Set()) {
         const source = String(text ?? '');
-        const replaced = source.includes('<')
-            ? source.replace(/<([^<>\r\n]+)>/g, (placeholder, rawName) => {
-                const name = rawName.trim();
-                if (!name) return placeholder;
-                const value = getVariableSubstitutionValue(worldName, name, values);
-                if (value === undefined || value === null) return placeholder;
-                return String(value);
-            })
-            : source;
-        return replaceUserNameTokens(replaced);
+        let result = '';
+        let cursor = 0;
+        while (cursor < source.length) {
+            const start = source.indexOf('<', cursor);
+            if (start < 0) {
+                result += source.slice(cursor);
+                break;
+            }
+            result += source.slice(cursor, start);
+            const end = findAngleExpressionEnd(source, start);
+            if (end < 0) {
+                result += source.slice(start);
+                break;
+            }
+            const original = source.slice(start, end + 1);
+            const inner = source.slice(start + 1, end);
+            if (!inner.trim()) {
+                result += original;
+                cursor = end + 1;
+                continue;
+            }
+            const resolvedInner = evaluateVariableExpressions(inner, worldName, values, seen);
+            const key = resolvedInner.trim();
+            if (!key || seen.has(key)) {
+                result += original;
+                cursor = end + 1;
+                continue;
+            }
+            const value = getVariableSubstitutionValue(worldName, key, values);
+            if (value === undefined || value === null) {
+                result += original;
+                cursor = end + 1;
+                continue;
+            }
+            const nextSeen = new Set(seen);
+            nextSeen.add(key);
+            result += evaluateVariableExpressions(String(value), worldName, values, nextSeen);
+            cursor = end + 1;
+        }
+        return result;
+    }
+
+    function replaceVariablePlaceholders(text, worldName = getWorldName(), values = null) {
+        return evaluateVariableExpressions(text, worldName, values);
+    }
+
+    function resolveDeclarationNameExpression(text, worldName, values, seen = new Set()) {
+        const source = String(text ?? '').trim();
+        if (!source) return null;
+        const firstEnd = source.startsWith('<') ? findAngleExpressionEnd(source, 0) : -1;
+        if (firstEnd === source.length - 1) {
+            const inner = source.slice(1, -1);
+            if (inner.includes('<')) {
+                return resolveDeclarationNameExpression(inner, worldName, values, seen);
+            }
+            const key = inner.trim();
+            if (!key || seen.has(key)) return null;
+            const value = getVariableSubstitutionValue(worldName, key, values);
+            if (value === undefined || value === null) return null;
+            const nextSeen = new Set(seen);
+            nextSeen.add(key);
+            return evaluateVariableExpressions(String(value), worldName, values, nextSeen);
+        }
+        let result = '';
+        let cursor = 0;
+        while (cursor < source.length) {
+            const start = source.indexOf('<', cursor);
+            if (start < 0) {
+                result += source.slice(cursor);
+                break;
+            }
+            result += source.slice(cursor, start);
+            const end = findAngleExpressionEnd(source, start);
+            if (end < 0) return null;
+            const inner = source.slice(start + 1, end);
+            const resolvedInner = evaluateVariableExpressions(inner, worldName, values, seen);
+            const key = resolvedInner.trim();
+            if (!key || seen.has(key)) return null;
+            const value = getVariableSubstitutionValue(worldName, key, values);
+            if (value === undefined || value === null) return null;
+            const nextSeen = new Set(seen);
+            nextSeen.add(key);
+            result += evaluateVariableExpressions(String(value), worldName, values, nextSeen);
+            cursor = end + 1;
+        }
+        return result.trim() || null;
+    }
+
+    function resolveVariableReferenceName(text, worldName, values, seen = new Set()) {
+        const source = String(text ?? '').trim();
+        if (!source) return null;
+        if (source.startsWith('<') && findAngleExpressionEnd(source, 0) === source.length - 1) {
+            return resolveDeclarationNameExpression(source.slice(1, -1), worldName, values, seen);
+        }
+        return resolveDeclarationNameExpression(source, worldName, values, seen);
+    }
+
+    function parseVariableDeclarations(text, worldName = getWorldName(), initialVariables = []) {
+        const values = {};
+        for (const variable of Array.isArray(initialVariables) ? initialVariables : []) {
+            if (variable && typeof variable.name === 'string' && variable.name) {
+                values[variable.name] = variable.value;
+            }
+        }
+        const result = { variables: [], errors: [] };
+        const lines = String(text ?? '').split(/\r?\n/);
+        for (const rawLine of lines) {
+            let line = rawLine.trim();
+            if (!line || line.startsWith('#')) continue;
+            let type = null;
+            const typeMatch = line.match(/^(文字列変数|数値変数)\s*[：:]\s*(.+)$/);
+            if (typeMatch) {
+                type = typeMatch[1] === '数値変数' ? 'number' : 'string';
+                line = typeMatch[2].trim();
+            }
+            const separator = line.indexOf('=');
+            if (separator < 0) {
+                result.errors.push({ line: rawLine, message: '宣言に = がありません' });
+                continue;
+            }
+            const rawName = line.slice(0, separator).trim();
+            const rawValue = line.slice(separator + 1).trim();
+            const name = resolveDeclarationNameExpression(rawName, worldName, values);
+            if (!name) {
+                result.errors.push({ line: rawLine, message: '変数名を解決できません' });
+                continue;
+            }
+            const inferredType = type || (isNumericLiteralValue(rawValue) || isFormulaValue(rawValue) ? 'number' : 'string');
+            result.variables.push({
+                type: inferredType,
+                name,
+                value: rawValue,
+                displayType: 'none',
+                displayLength: '',
+                displayCoordX: '',
+                displayCoordY: '',
+                displayFont: '14',
+                displayName: false,
+                nameCoordX: '',
+                nameCoordY: '',
+            });
+            values[name] = rawValue;
+            values[rawName] = rawValue;
+        }
+        return result;
     }
 
     function cacheVariableSubstitutionValues(worldName, values) {
@@ -961,7 +1106,7 @@ import('./sound_effects.js').catch(err => {
         if (isNumericLiteralValue(operandText)) {
             operand = parseFloat(operandText);
         } else {
-            const referenceName = operandText.replace(/^<([^<>]+)>$/, '$1').trim();
+            const referenceName = resolveVariableReferenceName(operandText, getWorldName(), definitions);
             const resolved = referenceName && definitions
                 ? resolveNumericVariable(referenceName, definitions, seen)
                 : null;
@@ -996,18 +1141,29 @@ import('./sound_effects.js').catch(err => {
 
     function getVariableDefinitionMap(variables, includeCache = true) {
         const definitions = new Map();
+        const pending = [];
+        const rawNames = new Set();
         const add = variable => {
             if (!variable || typeof variable.name !== 'string' || !variable.name) return;
-            definitions.set(variable.name, {
+            pending.push({
                 ...variable,
                 value: typeof variable.value === 'string' ? variable.value : String(variable.value ?? ''),
             });
+            rawNames.add(variable.name);
         };
         if (Array.isArray(variables)) variables.forEach(add);
         if (includeCache) {
             for (const [name, state] of Object.entries(_variableStateCache)) {
-                if (!definitions.has(name)) add({ ...state, name });
+                if (!rawNames.has(name)) add({ ...state, name });
             }
+        }
+        const values = {};
+        for (const variable of pending) values[variable.name] = variable.value;
+        for (const variable of pending) {
+            const name = resolveDeclarationNameExpression(variable.name, getWorldName(), values) || variable.name;
+            const normalized = { ...variable, name };
+            definitions.set(name, normalized);
+            values[name] = normalized.value;
         }
         return definitions;
     }
@@ -1033,10 +1189,11 @@ import('./sound_effects.js').catch(err => {
             nextSeen.add(key);
             return calculateFormula(base, raw, definitions, nextSeen);
         }
-        if (!definitions.has(raw)) return null;
+        const referenceName = resolveVariableReferenceName(raw, getWorldName(), definitions) || raw;
+        if (!definitions.has(referenceName) || referenceName === key) return null;
         const nextSeen = new Set(seen);
         nextSeen.add(key);
-        return resolveNumericVariable(raw, definitions, nextSeen);
+        return resolveNumericVariable(referenceName, definitions, nextSeen);
     }
 
     function resolveNumericVariableReferences(variables) {
@@ -3355,6 +3512,10 @@ import('./sound_effects.js').catch(err => {
         getVariablesForConditions,
         replaceVariablePlaceholders,
         replaceUserNameTokens,
+        evaluateVariableExpressions,
+        resolveDeclarationNameExpression,
+        resolveVariableReferenceName,
+        parseVariableDeclarations,
         resolveVariablePlaceholders,
         replaceVariablePlaceholdersInElement,
         refreshVariableTextSubstitution,
