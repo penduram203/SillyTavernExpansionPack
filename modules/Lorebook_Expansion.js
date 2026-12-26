@@ -129,6 +129,35 @@ function normalizeChoiceItem(item) {
     return '';
 }
 
+function parseChangeVariableValue(value) {
+    const source = String(value ?? '').trim();
+    const match = source.match(/^([+\-*/])\s*=\s*(.*)$/);
+    if (!match) return { operator: '+=', operand: source };
+    return { operator: `${match[1]}=`, operand: match[2].trim() };
+}
+
+function formatChangeVariableValue(operator, operand) {
+    const normalizedOperator = ['+=', '-=', '*=', '/='].includes(operator)
+        ? operator
+        : `${operator}=`;
+    return `${normalizedOperator}${String(operand ?? '').trim()}`;
+}
+
+function resolveChangeVariableDisplayValue(value, values) {
+    const source = String(value ?? '').trim();
+    const match = source.match(/^([+\-*/])\s*=\s*(.*)$/);
+    if (!match) return value;
+    const operand = match[2].trim();
+    if (operand && Number.isFinite(Number(operand))) return value;
+    const referenceName = operand.replace(/^<([^<>]+)>$/, '$1').trim();
+    const resolved = values && typeof values.get === 'function'
+        ? values.get(referenceName)
+        : values?.[referenceName];
+    if (resolved === undefined || resolved === null || String(resolved).trim() === '' ||
+        !Number.isFinite(Number(resolved))) return value;
+    return `${match[1]}=${String(resolved).trim()}`;
+}
+
 function replaceVariableText(text, worldName = null, values = null) {
     const source = String(text ?? '');
     const variableManager = typeof window !== 'undefined' ? window.VariableManager : null;
@@ -2116,7 +2145,7 @@ async function getChoiceUserTextVariables(worldName, entries, entry, data, cache
     const collectChangeVariables = rawData => {
         for (const variable of rawData?.variables || []) {
             if (String(variable?.name ?? '').endsWith('_change')) {
-                displayValues[variable.name] = variable.value;
+                displayValues[variable.name] = resolveChangeVariableDisplayValue(variable.value, displayValues);
             }
         }
     };
@@ -2914,10 +2943,10 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
         if (!input) return;
         if (type === 'number') {
             input.placeholder = isChange
-                ? _t('lbe.var.value_ph_change', '例: -=30, +=100')
+                ? _t('lbe.var.value_ph_change', '値 / 変数名')
                 : _t('lbe.var.value_ph_num', '例: 100, 変数A_max');
             input.title = isChange
-                ? _t('lbe.var.value_title_change', '実行時値に適用する変化量。宣言値は変更されません')
+                ? _t('lbe.var.value_title_change', '演算子を選択し、値または参照先変数名を入力します')
                 : _t('lbe.var.value_title_num', 'エントリ表示時に反映する宣言値、計算式、または参照先変数名');
         } else {
             input.placeholder = _t('lbe.var.value_ph_str', '例: テキスト');
@@ -3009,24 +3038,37 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             row.appendChild(nameInput);
             
             // 3. value
+            const isChangeVariable = String(v.name || '').endsWith('_change');
+            const changeValue = isChangeVariable ? parseChangeVariableValue(v.value) : null;
+            let changeOperatorSelect = null;
+            if (isChangeVariable) {
+                changeOperatorSelect = document.createElement('select');
+                changeOperatorSelect.className = 'lbe-variable-change-operator text_pole';
+                changeOperatorSelect.title = '四則演算';
+                for (const operator of ['+=', '-=', '*=', '/=']) {
+                    const option = document.createElement('option');
+                    option.value = operator;
+                    option.textContent = operator;
+                    changeOperatorSelect.appendChild(option);
+                }
+                changeOperatorSelect.value = changeValue.operator;
+                row.appendChild(changeOperatorSelect);
+            }
             const valueInput = document.createElement('input');
             valueInput.type = 'text'; valueInput.className = 'lbe-variable-value text_pole';
-            valueInput.value = v.value || '';
-            updateValuePlaceholder(valueInput, v.type, String(v.name || '').endsWith('_change'));
-            
-            // 入力中はそのままの文字列を保持
-            valueInput.addEventListener('input', () => { v.value = valueInput.value; onChange(data); });
-            
-            // ★ 修正: change イベントでの自動計算を削除し、入力値（計算式文字列）をそのまま保存する
-            // 計算式の評価は variable_manager.js 側で、エントリ表示時に行われる
-            valueInput.addEventListener('change', () => {
-                v.value = valueInput.value;
+            valueInput.value = isChangeVariable ? changeValue.operand : v.value || '';
+            updateValuePlaceholder(valueInput, v.type, isChangeVariable);
+            const updateValue = () => {
+                v.value = isChangeVariable
+                    ? formatChangeVariableValue(changeOperatorSelect.value, valueInput.value)
+                    : valueInput.value;
                 onChange(data);
-            });
-             
+            };
+            valueInput.addEventListener('input', updateValue);
+            valueInput.addEventListener('change', updateValue);
+            changeOperatorSelect?.addEventListener('change', updateValue);
             row.appendChild(valueInput);
 
-            const isChangeVariable = String(v.name || '').endsWith('_change');
             const runtimeValue = window.VariableManager?.getVariableRuntimeValue?.(v.name, worldName);
             const valueKind = document.createElement('span');
             valueKind.className = 'lbe-variable-value-kind';
@@ -3040,7 +3082,7 @@ function buildExpansionSection(uid, worldName, data, onChange, entryEl = null, e
             // ★ 修正: type変更時に renderVariables() を再呼び出ししてUIを更新
             typeSelect.addEventListener('change', () => {
                 v.type = typeSelect.value === 'number' ? 'number' : 'string';
-                updateValuePlaceholder(valueInput, v.type, String(v.name || '').endsWith('_change'));
+                updateValuePlaceholder(valueInput, v.type, isChangeVariable);
                 onChange(data);
                 renderVariables();  // ★ 追加: UIを再描画してdispTypeSelectの選択肢を更新
             });

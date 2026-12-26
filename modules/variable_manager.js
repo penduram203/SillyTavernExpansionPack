@@ -924,19 +924,32 @@ import('./sound_effects.js').catch(err => {
         return { ..._commonRuleFlags };
     }
 
-    const FORMULA_PATTERN = /^([+\-*/])=(-?\d+(?:\.\d+)?)$/;
+    const FORMULA_PATTERN = /^\s*([+\-*/])\s*=\s*(.+?)\s*$/;
     const CHANGE_SUFFIX = '_change';
 
     function isFormulaValue(value) {
         return FORMULA_PATTERN.test(String(value ?? '').trim());
     }
 
-    function calculateFormula(baseValue, formulaValue) {
+    function calculateFormula(baseValue, formulaValue, definitions = null, seen = new Set()) {
         const match = String(formulaValue ?? '').trim().match(FORMULA_PATTERN);
         if (!match) return null;
         const base = parseFloat(baseValue);
         if (isNaN(base)) return null;
-        const operand = parseFloat(match[2]);
+        const operandText = match[2].trim();
+        let operand;
+        if (isNumericLiteralValue(operandText)) {
+            operand = parseFloat(operandText);
+        } else {
+            const referenceName = operandText.replace(/^<([^<>]+)>$/, '$1').trim();
+            const resolved = referenceName && definitions
+                ? resolveNumericVariable(referenceName, definitions, seen)
+                : null;
+            const runtime = referenceName ? getVariableRuntimeState(undefined, referenceName) : null;
+            const cached = referenceName ? _variableStateCache[referenceName]?.value : null;
+            operand = parseFloat(resolved ?? runtime?.value ?? cached);
+        }
+        if (!Number.isFinite(operand)) return null;
         let result;
         switch (match[1]) {
             case '+': result = base + operand; break;
@@ -996,7 +1009,9 @@ import('./sound_effects.js').catch(err => {
                 const resolvedBase = resolveNumericVariable(targetName, definitions, nextSeen);
                 if (resolvedBase !== null) base = resolvedBase;
             }
-            return calculateFormula(base, raw);
+            const nextSeen = new Set(seen);
+            nextSeen.add(key);
+            return calculateFormula(base, raw, definitions, nextSeen);
         }
         if (!definitions.has(raw)) return null;
         const nextSeen = new Set(seen);
@@ -1046,11 +1061,11 @@ import('./sound_effects.js').catch(err => {
         if (currentRecord) initialize(currentRecord, true);
     }
 
-    function getNumericValue(value, fallbackValue) {
+    function getNumericValue(value, fallbackValue, definitions = null) {
         const parsed = parseFloat(value);
         if (!isNaN(parsed)) return parsed;
         if (isFormulaValue(value)) {
-            const calculated = calculateFormula(fallbackValue, value);
+            const calculated = calculateFormula(fallbackValue, value, definitions);
             if (calculated !== null) return parseFloat(calculated);
         }
         const fallback = parseFloat(fallbackValue);
@@ -1074,7 +1089,8 @@ import('./sound_effects.js').catch(err => {
             ? variables.find(v => v?.name === maxName)
             : null;
         const cachedValue = _variableStateCache[maxName]?.value;
-        return getNumericValue(maxVariable?.value ?? cachedValue, cachedValue);
+        const definitions = getVariableDefinitionMap(Array.isArray(variables) ? variables : [], false);
+        return getNumericValue(maxVariable?.value ?? cachedValue, cachedValue, definitions);
     }
 
     function applyChangeVariables(worldName, entries, currentEntry, currentData, applyChanges = true) {
@@ -1115,7 +1131,7 @@ import('./sound_effects.js').catch(err => {
             if (runtimeMax) return parseFloat(runtimeMax.value);
             const resolved = resolveNumericVariable(maxRef.variable.name, definitions);
             if (resolved !== null) return parseFloat(resolved);
-            return getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value);
+            return getNumericValue(maxRef.variable.value, _variableStateCache[maxRef.variable.name]?.value, definitions);
         };
         let applied = false;
 
@@ -1155,7 +1171,7 @@ import('./sound_effects.js').catch(err => {
                 const runtimeTarget = getVariableRuntimeState(worldName, targetRef.variable.name);
                 const baseValue = runtimeTarget?.value ??
                     resolveNumericVariable(targetRef.variable.name, definitions) ?? targetRef.variable.value;
-                const calculated = calculateFormula(baseValue, formula);
+                const calculated = calculateFormula(baseValue, formula, definitions);
                 if (calculated === null) {
                     console.warn(LOG, `⚠️ _change の計算式を評価できません: ${changeVariable.name}="${formula}", base=${targetRef.variable.value}`);
                     continue;
@@ -3293,7 +3309,7 @@ import('./sound_effects.js').catch(err => {
                 const cached = getVariableRuntimeState(worldName, targetName)?.value ??
                     _variableStateCache[name]?.value ??
                     _variableStateCache[targetName]?.value ?? definitions.get(targetName)?.value;
-                const calculated = calculateFormula(cached ?? value, value);
+                const calculated = calculateFormula(cached ?? value, value, definitions);
                 if (calculated !== null) value = calculated;
             }
             values[name] = value;

@@ -1,6 +1,10 @@
 /* Lorebook_Expansion.css */
 
 /* ===== ロアブック編集画面に追加するセクション ===== */
+#WorldInfo {
+    width: 60vw !important;
+}
+
 .lbe-section {
     display: block;
     width: 100%;
@@ -172,6 +176,16 @@
     min-width: 90px !important;
     max-width: 90px !important;
     flex: 0 0 90px !important;
+    box-sizing: border-box;
+    font-family: inherit;
+    font-size: calc(var(--mainFontSize) * 0.95);
+}
+
+.lbe-variable-row .lbe-variable-change-operator {
+    width: 48px !important;
+    min-width: 48px !important;
+    max-width: 48px !important;
+    flex: 0 0 48px !important;
     box-sizing: border-box;
     font-family: inherit;
     font-size: calc(var(--mainFontSize) * 0.95);
