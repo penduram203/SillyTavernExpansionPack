@@ -1637,6 +1637,7 @@ import('./sound_effects.js').catch(err => {
     function isVariableTextSubstitutionExcluded(node) {
         const element = node?.nodeType === 1 ? node : node?.parentElement;
         return !!element?.closest?.([
+            '.lbe-management-user-text',
             '.lbe-choices-block',
             '.game-start-button-container',
             '.variable-manager-panel',
