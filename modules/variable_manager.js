@@ -454,15 +454,24 @@ import('./sound_effects.js').catch(err => {
         return undefined;
     }
 
-    function replaceVariablePlaceholders(text, worldName = getWorldName(), values = null) {
+    function replaceUserNameTokens(text, userName = getChatUserName()) {
         const source = String(text ?? '');
+        if (!userName) return source;
+        return source.replace(/<\s*UserName\s*>|(^|[^\w])UserName(?=$|[^\w])/g, (match, prefix) =>
+            match.endsWith('>') ? userName : `${prefix || ''}${userName}`
+        );
+    }
+
+    function replaceVariablePlaceholders(text, worldName = getWorldName(), values = null) {
+        const source = replaceUserNameTokens(String(text ?? ''));
         if (!source.includes('<')) return source;
         return source.replace(/<([^<>\r\n]+)>/g, (placeholder, rawName) => {
             const name = rawName.trim();
             if (!name) return placeholder;
+            if (name === 'UserName') return getChatUserName() || placeholder;
             const value = getVariableSubstitutionValue(worldName, name, values);
             if (value === undefined || value === null) return placeholder;
-            return String(value);
+            return replaceUserNameTokens(String(value));
         });
     }
 
@@ -1594,16 +1603,17 @@ import('./sound_effects.js').catch(err => {
     function getPersonaUserName() {
         try {
             const el = document.querySelector('#persona_controls #your_name');
-            return (el?.textContent || '').trim();
+            const value = typeof el?.value === 'string' ? el.value : el?.textContent;
+            return String(value || '').trim();
         } catch (e) {
             return '';
         }
     }
 
-    function replaceUserNamePlaceholder(name, userName = getPersonaUserName()) {
+    function replaceUserNamePlaceholder(name, userName = getChatUserName()) {
         const source = String(name ?? '');
         if (!source.includes('UserName') || !userName) return source;
-        return source.replace(/UserName/g, () => userName);
+        return source.replace(/<\s*UserName\s*>|UserName/g, () => userName);
     }
 
     function getChatUserName() {
@@ -1669,7 +1679,8 @@ import('./sound_effects.js').catch(err => {
         let node;
         while ((node = walker.nextNode())) {
             const storedOriginal = _variableTextOriginalValues.get(node);
-            const hasPlaceholder = node.nodeValue?.includes('<') || storedOriginal?.includes('<');
+            const hasPlaceholder = node.nodeValue?.includes('<') || storedOriginal?.includes('<') ||
+                node.nodeValue?.includes('UserName') || storedOriginal?.includes('UserName');
             if (!hasPlaceholder || isVariableTextSubstitutionExcluded(node)) continue;
             targets.push(node);
         }
@@ -2613,7 +2624,7 @@ import('./sound_effects.js').catch(err => {
          }
     
          const evaluateFormula = calculateFormula;
-         const personaUserName = getPersonaUserName();
+         const personaUserName = getChatUserName();
     
          const updateRuntimeValue = (worldName, varName, newValue) => {
              setVariableRuntimeValue(worldName, varName, newValue, 'number');
@@ -2842,7 +2853,7 @@ import('./sound_effects.js').catch(err => {
     
                  const el = document.createElement('div');
                  el.className = 'variable-manager-value-text variable-display-value';
-                 el.textContent = displayValue;
+                 el.textContent = replaceUserNameTokens(displayValue);
                  el.style.cssText = `
                      position: absolute;
                      left: ${coordX}px;
