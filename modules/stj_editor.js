@@ -4600,7 +4600,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 #stj_cell_modal .stj-cell-modal-content {
                     display: flex !important;
                     flex-direction: column !important;
-                    width: calc(var(--stj-cell-modal-base-w, 80vh) * 1.35) !important;
+                    width: calc(var(--stj-cell-modal-base-w, 90vh) * 1.35) !important;
                     max-width: 96vw !important;
                     height: calc(var(--stj-cell-modal-base-h, 86vh) * 1.15) !important;
                     max-height: 96vh !important;
