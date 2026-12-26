@@ -1120,7 +1120,7 @@ function migrateImageMappingOnRename(worldName, uid, entry, renameInfo) {
     }
 }
 
-function getDataFor(worldName, uid, entry) {
+function _getDataFor(worldName, uid, entry) {
     if ((uid === null || uid === undefined) && entry) {
         uid = entry.uid ?? entry.id;
     }
@@ -1256,6 +1256,56 @@ function getDataFor(worldName, uid, entry) {
     }
 
     return empty;
+}
+
+function getDataFor(worldName, uid, entry) {
+    if ((uid === null || uid === undefined) && entry) {
+        uid = entry.uid ?? entry.id;
+    }
+    const data = _getDataFor(worldName, uid, entry);
+    if (!worldName || uid === null || uid === undefined) return data;
+    const charKey = getCharKey(entry, uid);
+    if (!charKey) return data;
+    const store = getWorldLexStore(worldName);
+    const uidAliasKey = getUidAliasKey(uid);
+    const keys = [charKey, uidAliasKey].filter(Boolean);
+    if (!keys.some(key => store[key] && typeof store[key] === 'object')) return data;
+    const normalized = normalizeLexData(data);
+    let storeChanged = false;
+    for (const key of keys) {
+        if (!store[key] || JSON.stringify(normalizeLexData(store[key])) !== JSON.stringify(normalized)) {
+            store[key] = normalized;
+            storeChanged = true;
+        }
+    }
+    let mirrorChanged = false;
+    try {
+        const ctx = getContext();
+        const char = ctx?.characters?.[ctx?.characterId];
+        if (char) {
+            if (!char.data) char.data = {};
+            if (!char.data.extensions) char.data.extensions = {};
+            const mirror = char.data.extensions[MODULE_NAME] || {};
+            char.data.extensions[MODULE_NAME] = mirror;
+            const mirrorKeys = [
+                getStorageKey(worldName, charKey),
+                uidAliasKey ? getStorageKey(worldName, uidAliasKey) : null,
+            ].filter(Boolean);
+            for (const key of mirrorKeys) {
+                if (!mirror[key] || JSON.stringify(normalizeLexData(mirror[key])) !== JSON.stringify(normalized)) {
+                    mirror[key] = JSON.parse(JSON.stringify(normalized));
+                    mirrorChanged = true;
+                }
+            }
+            if (mirrorChanged && window.CharStore?.saveCharacterExtension) {
+                window.CharStore.saveCharacterExtension(MODULE_NAME, mirror);
+            }
+        }
+    } catch (e) {
+        console.warn(`${LOG} LEXレコード同期エラー:`, e);
+    }
+    if (storeChanged) saveLexStore();
+    return data;
 }
 
 function setDataFor(worldName, uid, entry, data) {
