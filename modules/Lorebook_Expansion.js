@@ -2314,9 +2314,19 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
         if (options.autoSelect.choice === undefined) options.autoSelect.choice = selected[0];
         return selected;
     }
-    // 表示時は管理エントリの選択肢を展開せず、条件で絞り込んだ生の選択肢をそのまま返す
-    // 展開(ネストした管理エントリの解決)はクリック時のナビゲーション(_managementNavigateToEntry)で行う
-    const result = [...selected];
+    const result = [];
+    for (const choice of selected) {
+        const target = findEntryForChoiceItem(entries, choice, worldName);
+        const targetUid = target ? getChoiceEntryUid(entries, target) : null;
+        const targetData = target ? getChoiceEntryData(worldName, target, targetUid) : null;
+        const hiddenDummy = targetData && isManagementEntry(targetData) &&
+            normalizeChoiceManager(targetData.choiceManager).dummyVisible === false;
+        if (hiddenDummy) {
+            result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache, options));
+        } else {
+            result.push(choice);
+        }
+    }
     if (settings.debug) {
         debugLog(`resolveManagementChoicesForDisplay result: uid=${uid} mode=${resolution.mode} result=${JSON.stringify(result)}`);
     }
