@@ -2314,22 +2314,11 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
         if (options.autoSelect.choice === undefined) options.autoSelect.choice = selected[0];
         return selected;
     }
-    const result = [];
-    for (const choice of selected) {
-        const expanded = await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache, { ...options, allowAutoSelect: false });
-        if (settings.debug) {
-            debugLog(`expandChoiceForDisplay: choice="${choice}" → expanded=${JSON.stringify(expanded)}`);
-        }
-        result.push(...expanded);
-    }
+    // 表示時は管理エントリの選択肢を展開せず、条件で絞り込んだ生の選択肢をそのまま返す
+    // 展開(ネストした管理エントリの解決)はクリック時のナビゲーション(_managementNavigateToEntry)で行う
+    const result = [...selected];
     if (settings.debug) {
-        debugLog(`resolveManagementChoicesForDisplay result: uid=${uid} result=${JSON.stringify(result)}`);
-    }
-    if (options.allowAutoSelect && resolution.mode === 'auto' && result.length > 0) {
-        if (!options.autoSelect) options.autoSelect = {};
-        if (options.autoSelect.choice === undefined) {
-            options.autoSelect.choice = result[0];
-        }
+        debugLog(`resolveManagementChoicesForDisplay result: uid=${uid} mode=${resolution.mode} result=${JSON.stringify(result)}`);
     }
     return result;
 }
