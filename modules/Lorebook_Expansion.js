@@ -2287,8 +2287,16 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
         .filter(index => Number.isInteger(index) && index >= 0 && index < choices.length)
         .map(index => choices[index]);
     // random モードでは選択肢を展開せず、元の選択肢をそのまま返す
-    // (_managementProcessBlock が「ランダム選択」ダミーボタンを表示する)
-    if (resolution.mode === 'random') return selected;
+    // allowAutoSelect が true の場合はランダムな選択肢を autoSelect に設定する
+    if (resolution.mode === 'random') {
+        if (options.allowAutoSelect && selected.length > 0) {
+            if (!options.autoSelect) options.autoSelect = {};
+            if (options.autoSelect.choice === undefined) {
+                options.autoSelect.choice = selected[Math.floor(Math.random() * selected.length)];
+            }
+        }
+        return selected;
+    }
     if (options.allowAutoSelect && resolution.mode === 'auto' && selected.length === 1) {
         if (!options.autoSelect) options.autoSelect = {};
         if (options.autoSelect.choice === undefined) options.autoSelect.choice = selected[0];
@@ -2334,6 +2342,22 @@ async function resolveChoicesForDisplay(worldName, entries, entry, data, variabl
 }
 
 const _autoSelectedMessages = new WeakSet();
+
+// ★ 自動遷移の無限ループ防止: 時間ウィンドウ内の自動遷移回数を制限
+let _autoNavWindowStart = 0;
+let _autoNavCount = 0;
+const AUTO_NAV_WINDOW_MS = 10000;
+const AUTO_NAV_MAX_STEPS = 20;
+
+function checkAutoNavLimit() {
+    const now = Date.now();
+    if (now - _autoNavWindowStart > AUTO_NAV_WINDOW_MS) {
+        _autoNavWindowStart = now;
+        _autoNavCount = 0;
+    }
+    _autoNavCount++;
+    return _autoNavCount <= AUTO_NAV_MAX_STEPS;
+}
 
 function clickAutoChoice(block, choice) {
     if (!block || choice === undefined || choice === null) return false;
@@ -2425,8 +2449,9 @@ async function appendChoicesToLastAiMessage(options = {}) {
     if (!data) return;
     const autoMessage = ctx.chat[lastAiIdx];
     const autoOptions = {
-        allowAutoSelect: options.allowAutoSelect === true && !isManagementEntry(data) && lastNonSystemIdx === lastAiIdx &&
-            autoMessage && typeof autoMessage === 'object' && !_autoSelectedMessages.has(autoMessage),
+        allowAutoSelect: options.allowAutoSelect === true && lastNonSystemIdx === lastAiIdx &&
+            autoMessage && typeof autoMessage === 'object' && !_autoSelectedMessages.has(autoMessage) &&
+            checkAutoNavLimit(),
         preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
     };
@@ -2520,9 +2545,9 @@ async function appendChoicesToAllAiMessages(options = {}) {
         if (!data) continue;
         const autoMessage = ctx.chat[i];
         const autoOptions = {
-            allowAutoSelect: options.allowAutoSelect === true && !isManagementEntry(data) && i === lastAiIdx &&
+            allowAutoSelect: options.allowAutoSelect === true && i === lastAiIdx &&
                 lastNonSystemIdx === lastAiIdx && autoMessage && typeof autoMessage === 'object' &&
-                !_autoSelectedMessages.has(autoMessage),
+                !_autoSelectedMessages.has(autoMessage) && checkAutoNavLimit(),
             preserveDummyModes: ['random', 'auto'],
             autoSelect: {},
         };
@@ -4356,7 +4381,7 @@ function setupObserver() {
 // ============================================================
 function onCharacterMessageRendered() {
     setTimeout(() => {
-        appendChoicesToAllAiMessages().catch(e => console.warn(LOG, e));
+        appendChoicesToAllAiMessages({ allowAutoSelect: true }).catch(e => console.warn(LOG, e));
     }, 250);
 }
 
