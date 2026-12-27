@@ -480,6 +480,7 @@
             data: target.data,
             entries: Object.values(entries),
         });
+        if (block) block.dataset.lbeManagementManaged = 'true';
         if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined && lbe.clickAutoChoice) {
             const choice = autoOptions.autoSelect.choice;
             setTimeout(() => {
