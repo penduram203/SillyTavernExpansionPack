@@ -2285,7 +2285,7 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
     if (visited.has(key)) return [];
     const nextVisited = new Set(visited);
     nextVisited.add(key);
-    const variables = await getChoiceVariables(worldName, entries, entry, variablesCache);
+    const variables = await getChoiceVariables(worldName, entries, entry, variablesCache, true);
     const resolution = resolveChoiceManager(data, variables);
     if (!resolution) return [];
     const choices = Array.isArray(data?.choices) ? data.choices : [];
@@ -2398,7 +2398,7 @@ function clickAutoChoice(block, choice) {
 function applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions) {
     if (!autoOptions.allowAutoSelect || autoOptions.autoSelect?.choice === undefined || !isManagementEntry(data)) return;
     try {
-        window.VariableManager?.applyChangeVariablesForEntry?.(worldName, entries, entry, data);
+        window.VariableManager?.applyChangeVariablesForEntry?.(worldName, entries, entry, data, { force: true });
     } catch (error) {
         console.warn(LOG, '自動選択の管理エントリ変数更新に失敗しました:', error);
     }

@@ -338,7 +338,8 @@
         if (window.VariableManager?.getVariablesForConditions) {
             const result = await window.VariableManager.getVariablesForConditions(
                 context.worldName,
-                context.entry
+                context.entry,
+                { includeCurrent: false }
             );
             if (result?.ok) return result.values || {};
         }
@@ -415,7 +416,8 @@
                 worldName,
                 entries,
                 target.entry,
-                target.data
+                target.data,
+                { force: true }
             );
         } catch (error) {
             console.warn(LOG, '管理エントリの変数更新に失敗しました:', error);
