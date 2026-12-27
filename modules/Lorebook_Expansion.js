@@ -2286,6 +2286,9 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
     const selected = [...new Set(indexes)]
         .filter(index => Number.isInteger(index) && index >= 0 && index < choices.length)
         .map(index => choices[index]);
+    // random モードでは選択肢を展開せず、元の選択肢をそのまま返す
+    // (_managementProcessBlock が「ランダム選択」ダミーボタンを表示する)
+    if (resolution.mode === 'random') return selected;
     if (options.allowAutoSelect && resolution.mode === 'auto' && selected.length === 1) {
         if (!options.autoSelect) options.autoSelect = {};
         if (options.autoSelect.choice === undefined) options.autoSelect.choice = selected[0];
