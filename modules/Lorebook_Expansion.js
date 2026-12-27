@@ -2391,10 +2391,14 @@ function clickAutoChoice(block, choice) {
         normalizeChoiceText(rawTargetText),
         normalizeChoiceText(replaceVariableText(rawTargetText, block.dataset.lbeWorldName)),
     ]);
-    const item = Array.from(block.querySelectorAll('.lbe-choice-item')).find(element =>
+    const allItems = Array.from(block.querySelectorAll('.lbe-choice-item'));
+    const item = allItems.find(element =>
         !element.classList.contains('rb-dummy') &&
         targetTexts.has(normalizeChoiceText(element.textContent))
     );
+    if (settings.debug) {
+        debugLog(`clickAutoChoice: choice="${choice}" targetTexts=${JSON.stringify([...targetTexts])} items=${JSON.stringify(allItems.map(el => el.textContent))} found=${!!item}`);
+    }
     if (!item || typeof item.click !== 'function') return false;
     if (item.dataset) item.dataset.lbeAutoSelect = 'true';
     item.click();
