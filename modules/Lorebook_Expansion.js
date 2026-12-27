@@ -2395,6 +2395,15 @@ function clickAutoChoice(block, choice) {
     return true;
 }
 
+function applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions) {
+    if (!autoOptions.allowAutoSelect || autoOptions.autoSelect?.choice === undefined || !isManagementEntry(data)) return;
+    try {
+        window.VariableManager?.applyChangeVariablesForEntry?.(worldName, entries, entry, data);
+    } catch (error) {
+        console.warn(LOG, '自動選択の管理エントリ変数更新に失敗しました:', error);
+    }
+}
+
 function removeAllChoicesBlocks() {
     document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
 }
@@ -2487,8 +2496,11 @@ async function appendChoicesToLastAiMessage(options = {}) {
         userTextVariableValues,
         userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
     });
-    if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
-        _autoSelectedMessages.add(autoMessage);
+    if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined) {
+        applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions);
+        if (clickAutoChoice(block, autoOptions.autoSelect.choice)) {
+            _autoSelectedMessages.add(autoMessage);
+        }
     }
 }
 
@@ -2582,8 +2594,11 @@ async function appendChoicesToAllAiMessages(options = {}) {
             userTextVariableValues,
             userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
         });
-        if (block && autoOptions.allowAutoSelect && clickAutoChoice(block, autoOptions.autoSelect.choice)) {
-            _autoSelectedMessages.add(autoMessage);
+        if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined) {
+            applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions);
+            if (clickAutoChoice(block, autoOptions.autoSelect.choice)) {
+                _autoSelectedMessages.add(autoMessage);
+            }
         }
     }
 }
