@@ -1715,7 +1715,6 @@ import('./sound_effects.js').catch(err => {
         if (resetContextMatches) {
             _lastChangeDisplayKey = displayKey;
             applyChangeVariables(worldName, entries, entry, data, false);
-            markVariableEntryActivated(worldName, uid);
         } else if (_lastChangeDisplayKey !== displayKey) {
             _lastChangeDisplayKey = displayKey;
             if (!isVariableEntryActivated(worldName, uid)) {
