@@ -571,9 +571,11 @@
                 return;
             }
 
-            const visible = new Set(resolution.mode === 'auto' && Number.isInteger(resolution.autoIndex)
-                ? [resolution.autoIndex]
-                : resolution.visibleIndexes || []);
+            // auto モードではアイテムを非表示にしない
+            // (clickAutoChoice が自動選択されたアイテムをクリックするため)
+            if (resolution.mode === 'auto') return;
+
+            const visible = new Set(resolution.visibleIndexes || []);
             items.forEach((item, index) => {
                 const show = visible.has(index);
                 item.style.display = show ? '' : 'none';
