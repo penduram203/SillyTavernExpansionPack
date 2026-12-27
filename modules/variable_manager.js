@@ -1653,9 +1653,9 @@ import('./sound_effects.js').catch(err => {
         return applied;
     }
 
-    function activateChangeVariablesForEntry(worldName, entries, currentEntry, currentData) {
+    function activateChangeVariablesForEntry(worldName, entries, currentEntry, currentData, options = {}) {
         const uid = getEntryUid(currentEntry, entries);
-        if (uid !== null && uid !== undefined && isVariableEntryActivated(worldName, uid)) {
+        if (!options?.force && uid !== null && uid !== undefined && isVariableEntryActivated(worldName, uid)) {
             return false;
         }
         const applied = applyChangeVariables(worldName, entries, currentEntry, currentData);
