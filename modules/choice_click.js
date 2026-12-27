@@ -558,30 +558,12 @@
             _managementClearBlock(blockEl);
 
             if (resolution.mode === 'random') {
-                const values = resolution.randomIndexes
-                    .map(index => getSendValue(items[index]))
-                    .filter(Boolean);
-                if (values.length === 0) return;
+                // 自動遷移（allowAutoSelect）でランダム選択を処理するため、
+                // 「ランダム選択」ダミーボタンは生成しない
                 items.forEach(item => {
                     item.style.display = 'none';
                     item.classList.add('rb-hidden');
                 });
-                const dummy = document.createElement('div');
-                dummy.className = 'lbe-choice-item rb-dummy management-random-dummy';
-                const randomLabel = String(manager.randomLabel || 'ランダム選択').trim() || 'ランダム選択';
-                dummy.textContent = `${randomLabel} (${values.length}通り)`;
-                dummy.setAttribute('data-rb-vals', JSON.stringify(values));
-                dummy.setAttribute('role', 'button');
-                dummy.setAttribute('tabindex', '0');
-                dummy.title = 'クリックでランダムに1つ選択';
-                dummy.addEventListener('click', event => _managementRandomClick(dummy, event));
-                dummy.addEventListener('keydown', event => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        _managementRandomClick(dummy, event);
-                    }
-                });
-                blockEl.appendChild(dummy);
                 return;
             }
 
