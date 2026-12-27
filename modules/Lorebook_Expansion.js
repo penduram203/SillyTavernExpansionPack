@@ -2339,6 +2339,9 @@ async function resolveChoicesForDisplay(worldName, entries, entry, data, variabl
     const visited = new Set();
     let result = [];
     let rootManagementHandled = false;
+    if (settings.debug) {
+        debugLog(`resolveChoicesForDisplay: uid=${uid} isManagementEntry=${isManagementEntry(data)} resolveRootManagement=${options.resolveRootManagement} choiceManagerEnabled=${data?.choiceManager?.enabled}`);
+    }
     if (options.resolveRootManagement || isManagementEntry(data)) {
         const rootData = isManagementEntry(data) ? data : getChoiceEntryData(worldName, entry, uid);
         if (isManagementEntry(rootData)) {
@@ -2347,6 +2350,9 @@ async function resolveChoicesForDisplay(worldName, entries, entry, data, variabl
         }
     }
     if (!rootManagementHandled) {
+        if (settings.debug) {
+            debugLog(`resolveChoicesForDisplay: uid=${uid} taking non-management branch, choices=${JSON.stringify(data?.choices)}`);
+        }
         const choices = Array.isArray(data?.choices) ? data.choices : [];
         if (entry) visited.add(uid === null ? entry : String(uid));
         for (const choice of choices) {
