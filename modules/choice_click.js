@@ -276,12 +276,8 @@
     }
 
     function _managementSendGuard(event) {
-        const textarea = document.getElementById('send_textarea');
-        if (!textarea || textarea.dataset.choiceClickSkipManagementGuard === 'true') return;
-        if (!_isManagementEntryValue(textarea.value)) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        _tryManagementNavigation(textarea.value, null);
+        // 管理ナビゲーションは無効化: 通常の送信フローに委ねる
+        return;
     }
 
     function _installManagementSendGuard() {
@@ -480,7 +476,6 @@
             data: target.data,
             entries: Object.values(entries),
         });
-        if (block) block.dataset.lbeManagementManaged = 'true';
         if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined && lbe.clickAutoChoice) {
             const choice = autoOptions.autoSelect.choice;
             setTimeout(() => {
@@ -657,7 +652,6 @@
         }
         event.preventDefault();
         event.stopPropagation();
-        if (await _tryManagementNavigation(num, item)) return;
     
         const textarea = document.getElementById('send_textarea');
         if (!textarea) {
