@@ -2295,12 +2295,10 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
     for (const choice of selected) {
         result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache, { ...options, allowAutoSelect: false }));
     }
-    if (options.allowAutoSelect && (resolution.mode === 'auto' || resolution.mode === 'random') && result.length > 0) {
+    if (options.allowAutoSelect && resolution.mode === 'auto' && result.length > 0) {
         if (!options.autoSelect) options.autoSelect = {};
         if (options.autoSelect.choice === undefined) {
-            options.autoSelect.choice = resolution.mode === 'random'
-                ? result[Math.floor(Math.random() * result.length)]
-                : result[0];
+            options.autoSelect.choice = result[0];
         }
     }
     return result;

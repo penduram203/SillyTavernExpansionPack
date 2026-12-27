@@ -276,12 +276,8 @@
     }
 
     function _managementSendGuard(event) {
-        const textarea = document.getElementById('send_textarea');
-        if (!textarea || textarea.dataset.choiceClickSkipManagementGuard === 'true') return;
-        if (!_isManagementEntryValue(textarea.value)) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        _tryManagementNavigation(textarea.value, null);
+        // 管理ナビゲーションは無効化: 通常の送信フローに委ねる
+        return;
     }
 
     function _installManagementSendGuard() {
@@ -656,7 +652,6 @@
         }
         event.preventDefault();
         event.stopPropagation();
-        if (await _tryManagementNavigation(num, item)) return;
     
         const textarea = document.getElementById('send_textarea');
         if (!textarea) {
