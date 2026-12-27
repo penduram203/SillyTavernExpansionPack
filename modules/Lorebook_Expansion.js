@@ -270,6 +270,9 @@ function getChoiceVariableMap(variables) {
     } else if (variables && typeof variables === 'object') {
         for (const [name, value] of Object.entries(variables)) map.set(name, unwrap(value));
     }
+    if (settings.debug) {
+        debugLog(`変数マップ: ${JSON.stringify(Object.fromEntries(map))}`);
+    }
     return map;
 }
 
@@ -324,6 +327,9 @@ function evaluateChoiceConditions(conditions, variables) {
                 condition.operator
             )
             : false;
+        if (settings.debug) {
+            debugLog(`条件評価: variable="${rawVariableName}" mapHas=${map.has(rawVariableName)} resolvedName="${variableName}" mapHasResolved=${map.has(variableName)} value="${map.get(variableName)}" op="${condition.operator}" target="${condition.value}" matched=${matched}`);
+        }
         if (andResult === null) {
             andResult = matched;
         } else if (condition.join === 'OR') {
