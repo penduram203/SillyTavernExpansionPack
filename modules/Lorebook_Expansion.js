@@ -2350,17 +2350,8 @@ function clickAutoChoice(block, choice) {
     return true;
 }
 
-function clearManagementManagedFlags() {
-    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS + '[data-lbe-management-managed="true"]').forEach(block => {
-        delete block.dataset.lbeManagementManaged;
-    });
-}
-
 function removeAllChoicesBlocks() {
-    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(block => {
-        if (block.dataset.lbeManagementManaged === 'true') return;
-        hideChoiceBlock(block);
-    });
+    document.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
 }
 
 async function appendChoicesToLastAiMessage(options = {}) {
@@ -2440,10 +2431,6 @@ async function appendChoicesToLastAiMessage(options = {}) {
     const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
     const userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
     if (getContext()?.characterId !== startCharId) return;
-
-    const mesElForGuard = document.querySelector(`.mes[mesid="${lastAiIdx}"]`);
-    const existingBlockForGuard = mesElForGuard?.querySelector(':scope .' + CHOICE_BLOCK_CLASS);
-    if (existingBlockForGuard?.dataset.lbeManagementManaged === 'true') return;
 
     const block = renderChoicesBlock(lastAiIdx, choices, {
         worldName,
@@ -2539,10 +2526,6 @@ async function appendChoicesToAllAiMessages(options = {}) {
         const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
         const userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
         if (getContext()?.characterId !== startCharId) return;
-
-        const mesElForGuard = document.querySelector(`.mes[mesid="${i}"]`);
-        const existingBlockForGuard = mesElForGuard?.querySelector(':scope .' + CHOICE_BLOCK_CLASS);
-        if (existingBlockForGuard?.dataset.lbeManagementManaged === 'true') continue;
 
         const block = renderChoicesBlock(i, choices, {
             worldName,
@@ -4375,7 +4358,6 @@ function onCharacterMessageRendered() {
 }
 
 function onChatChanged() {
-    clearManagementManagedFlags();
     removeAllChoicesBlocks();
     setTimeout(() => {
         refreshAllChoicesBlocks();
@@ -4402,7 +4384,6 @@ function registerEventListeners() {
     }
     if (event_types.CHARACTER_SELECTED) {
         eventSource.on(event_types.CHARACTER_SELECTED, () => {
-            clearManagementManagedFlags();
             removeAllChoicesBlocks();
             setTimeout(() => {
                 refreshAllChoicesBlocks();
