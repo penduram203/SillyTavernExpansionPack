@@ -1856,12 +1856,15 @@ function findEntryForUserText(entries, text, worldName = null) {
         let entryWildcardMatch = false;
         for (const candidate of candidates) {
             if (!candidate) continue;
+            // プレースホルダ正規表現は「置換前の生の候補」から作成する
+            // （置換後だと <...> が消えて正規表現が作成できない）
+            const rawNormalized = normalizeChoiceText(candidate);
+            const candidatePattern = createVariablePlaceholderRegex(rawNormalized);
             const normalizedCandidate = normalizeChoiceText(replaceVariableText(candidate, worldName));
             if (textVariants.has(normalizedCandidate)) {
                 exactMatch = true;
                 break;
             }
-            const candidatePattern = createVariablePlaceholderRegex(normalizedCandidate);
             if (candidatePattern && (candidatePattern.test(t) || (substitutedText && candidatePattern.test(substitutedText)))) {
                 entryWildcardMatch = true;
             } else if (inputPattern && inputPattern.test(normalizedCandidate)) {
