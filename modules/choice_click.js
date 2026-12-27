@@ -403,6 +403,9 @@
         if (!entries) return _isManagementEntryValue(value);
         _setManagementEntryIndex(entries, worldName);
         const target = _findManagementTarget(entries, worldName, value, sourceElement);
+        if (window.LorebookExpansion?.settings?.debug) {
+            console.log('[ChoiceClick] _managementNavigateToEntry: value="' + value + '" targetFound=' + !!target + ' targetUid=' + (target?.uid ?? 'null'));
+        }
         if (!target) return _isManagementEntryValue(value);
         const targetEntry = target.entry.uid === null || target.entry.uid === undefined
             ? { ...target.entry, uid: target.uid }
