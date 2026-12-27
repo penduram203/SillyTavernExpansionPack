@@ -536,7 +536,6 @@
 
     async function _managementProcessBlock(blockEl, preloadedContext = null) {
         if (!blockEl || blockEl.getAttribute(MANAGEMENT_PROCESSING_ATTR) === '1') return;
-        if (blockEl.dataset.lbeManagementResolved === 'true') return;
         blockEl.setAttribute(MANAGEMENT_PROCESSING_ATTR, '1');
         try {
             const context = preloadedContext || await _managementGetBlockContext(blockEl);
