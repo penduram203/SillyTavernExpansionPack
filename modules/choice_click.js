@@ -577,7 +577,7 @@
 
             // auto モードではアイテムを非表示にしない
             // (clickAutoChoice が自動選択されたアイテムをクリックするため)
-            if (resolution.mode === 'auto') return;
+            if (resolution.mode === 'auto' || blockEl.dataset.lbeManagementResolved === 'true') return;
 
             const visible = new Set(resolution.visibleIndexes || []);
             items.forEach((item, index) => {
