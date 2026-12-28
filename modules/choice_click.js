@@ -835,7 +835,7 @@
                 }
                 setTextareaValue(textarea, value);
                 flashItem(btn, 'sending');
-                sendMessage(textarea, true);
+                sendMessage(textarea);
             }
         };
 
