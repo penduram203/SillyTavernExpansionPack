@@ -2415,6 +2415,7 @@ async function prepareEntryOutput(worldName, entries, entry, data, options = {})
 }
 
 const _autoSelectedMessages = new WeakSet();
+const _stoppedGenerationMessages = new WeakSet();
 
 // ★ 自動遷移の無限ループ防止: 時間ウィンドウ内の自動遷移回数を制限
 let _autoNavWindowStart = 0;
@@ -2537,6 +2538,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
     const autoOptions = {
         allowAutoSelect: options.allowAutoSelect === true && lastNonSystemIdx === lastAiIdx &&
             autoMessage && typeof autoMessage === 'object' && !_autoSelectedMessages.has(autoMessage) &&
+            !_stoppedGenerationMessages.has(autoMessage) && !_stoppedGenerationMessages.has(ctx.chat[lastUserIdx]) &&
             checkAutoNavLimit(),
         preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
@@ -2601,17 +2603,21 @@ async function appendChoicesToAllAiMessages(options = {}) {
 
     const variablesCache = new Map();
     let pendingUserText = null;
+    let pendingUserMessage = null;
     for (let i = 0; i < ctx.chat.length; i++) {
         const m = ctx.chat[i];
         if (m.is_system) continue;
         if (m.is_user) {
             pendingUserText = m.mes || '';
+            pendingUserMessage = m;
             continue;
         }
         // AI メッセージ
         if (pendingUserText === null) continue;
         const userText = pendingUserText;
+        const userMessage = pendingUserMessage;
         pendingUserText = null;
+        pendingUserMessage = null;
         if (!userText.trim()) continue;
 
         const entry = findEntryForUserText(entries, userText, worldName);
@@ -2630,7 +2636,8 @@ async function appendChoicesToAllAiMessages(options = {}) {
         const autoOptions = {
             allowAutoSelect: options.allowAutoSelect === true && i === lastAiIdx &&
                 lastNonSystemIdx === lastAiIdx && autoMessage && typeof autoMessage === 'object' &&
-                !_autoSelectedMessages.has(autoMessage) && checkAutoNavLimit(),
+                !_autoSelectedMessages.has(autoMessage) && !_stoppedGenerationMessages.has(autoMessage) &&
+                !_stoppedGenerationMessages.has(userMessage) && checkAutoNavLimit(),
             preserveDummyModes: ['random', 'auto'],
             autoSelect: {},
         };
@@ -2678,6 +2685,13 @@ async function appendChoicesForStoppedGeneration() {
         if (!message.is_system && !message.is_user) lastAiIdx = i;
     }
 
+    const autoMessage = lastAiIdx >= 0 ? ctx.chat[lastAiIdx] : null;
+    for (const message of [ctx.chat[lastUserIdx], autoMessage]) {
+        if (!message || typeof message !== 'object') continue;
+        _stoppedGenerationMessages.add(message);
+        _hiddenChoiceMessages.delete(message);
+    }
+
     const worldName = getChoicesWorldName();
     if (!worldName) return;
     const entries = await loadWorldInfoEntriesByName(worldName);
@@ -2693,9 +2707,8 @@ async function appendChoicesForStoppedGeneration() {
     const data = getDataFor(worldName, uid, entry);
     if (!data) return;
 
-    const autoMessage = lastAiIdx >= 0 ? ctx.chat[lastAiIdx] : null;
     const autoOptions = {
-        allowAutoSelect: !!autoMessage && typeof autoMessage === 'object' && checkAutoNavLimit(),
+        allowAutoSelect: false,
         preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
     };
@@ -2708,11 +2721,12 @@ async function appendChoicesForStoppedGeneration() {
     if (getContext()?.characterId !== startCharId) return;
 
     const block = renderChoicesBlock(lastAiIdx, output.choices, output.source);
-    if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined) {
-        applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions);
-        if (clickAutoChoice(block, autoOptions.autoSelect.choice) && autoMessage) {
-            _autoSelectedMessages.add(autoMessage);
-        }
+    if (block) {
+        block.classList.remove('choice-click-hidden');
+        block.querySelectorAll('.lbe-choice-item').forEach(item => {
+            item.classList.remove('choice-click-selected');
+            item.removeAttribute('aria-disabled');
+        });
     }
 }
 
@@ -4532,6 +4546,11 @@ function onCharacterMessageRendered() {
 }
 
 function onGenerationStopped() {
+    const ctx = getContext();
+    const lastUserMessage = [...(ctx?.chat || [])].reverse().find(message => !message.is_system && message.is_user);
+    if (lastUserMessage && typeof lastUserMessage === 'object') {
+        _stoppedGenerationMessages.add(lastUserMessage);
+    }
     setTimeout(() => {
         appendChoicesForStoppedGeneration().catch(e => console.warn(LOG, e));
     }, 250);
