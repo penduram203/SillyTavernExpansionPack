@@ -6963,7 +6963,27 @@ setTimeout(forceCleanGhostDom, 2500);
         const top = Math.min(parentPos.y, childPos.y);
         const bottom = Math.max(parentPos.y, childPos.y) + STJ_TREE_CELL_H;
         if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
-        return { x: left, y: top, width: right - left, height: bottom - top };
+
+        const sourcePos = childPos;
+        const destinationPos = parentPos;
+        const dx = destinationPos.x - sourcePos.x;
+        const dy = destinationPos.y - sourcePos.y;
+        const useTopLeftDiagonal = dx * dy <= 0;
+        const getCorner = (pos, right, bottom) => ({
+            x: pos.x + (right ? STJ_TREE_CELL_W : 0),
+            y: pos.y + (bottom ? STJ_TREE_CELL_H : 0),
+        });
+        const sourceA = getCorner(sourcePos, !useTopLeftDiagonal, false);
+        const destinationA = getCorner(destinationPos, !useTopLeftDiagonal, false);
+        const sourceB = getCorner(sourcePos, useTopLeftDiagonal, true);
+        const destinationB = getCorner(destinationPos, useTopLeftDiagonal, true);
+        return {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+            points: [sourceA, destinationA, destinationB, sourceB],
+        };
     }
 
     function _stjGetReverseDotLayout(positions, connectionKeys) {
@@ -7065,18 +7085,15 @@ setTimeout(forceCleanGhostDom, 2500);
             const color = reverseConnectionColors.get(key) || STJ_REVERSE_CONNECTION_COLORS[0];
             const area = _stjGetReverseConnectionArea(positions, parentKw, childKw, children);
             if (!area) continue;
-            const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-            rect.classList.add('stj-reverse-connection-area');
-            rect.setAttribute('x', String(area.x));
-            rect.setAttribute('y', String(area.y));
-            rect.setAttribute('width', String(area.width));
-            rect.setAttribute('height', String(area.height));
-            rect.setAttribute('fill', color);
-            rect.setAttribute('fill-opacity', '0.12');
-            rect.setAttribute('stroke', color);
-            rect.setAttribute('stroke-opacity', '0.7');
-            rect.setAttribute('stroke-width', '3');
-            svg.appendChild(rect);
+            const frame = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+            frame.classList.add('stj-reverse-connection-area');
+            frame.setAttribute('points', area.points.map(point => `${point.x},${point.y}`).join(' '));
+            frame.setAttribute('fill', color);
+            frame.setAttribute('fill-opacity', '0.12');
+            frame.setAttribute('stroke', color);
+            frame.setAttribute('stroke-opacity', '0.7');
+            frame.setAttribute('stroke-width', '3');
+            svg.appendChild(frame);
 
             const dotLayout = reverseDotLayout.get(key);
             if (dotLayout) {
