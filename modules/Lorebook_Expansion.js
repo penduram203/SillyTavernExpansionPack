@@ -2652,6 +2652,70 @@ async function appendChoicesToAllAiMessages(options = {}) {
     }
 }
 
+async function appendChoicesForStoppedGeneration() {
+    if (!settings.enabled || !settings.autoAppendChoices) return;
+
+    const ctx = getContext();
+    if (!ctx?.chat || ctx.chat.length === 0) return;
+
+    const startCharId = ctx?.characterId;
+    let lastUserIdx = -1;
+    for (let i = ctx.chat.length - 1; i >= 0; i--) {
+        const message = ctx.chat[i];
+        if (!message.is_system && message.is_user) {
+            lastUserIdx = i;
+            break;
+        }
+    }
+    if (lastUserIdx < 0) return;
+
+    const userText = ctx.chat[lastUserIdx].mes || '';
+    if (!userText.trim()) return;
+
+    let lastAiIdx = -1;
+    for (let i = lastUserIdx + 1; i < ctx.chat.length; i++) {
+        const message = ctx.chat[i];
+        if (!message.is_system && !message.is_user) lastAiIdx = i;
+    }
+
+    const worldName = getChoicesWorldName();
+    if (!worldName) return;
+    const entries = await loadWorldInfoEntriesByName(worldName);
+    if (!entries || getContext()?.characterId !== startCharId) return;
+
+    const entry = findEntryForUserText(entries, userText, worldName);
+    if (!entry) return;
+    const entryWorld = typeof entry.world === 'string' ? entry.world : '';
+    if (entryWorld && entryWorld !== worldName) return;
+
+    const uid = getChoiceEntryUid(entries, entry);
+    if (uid === null || uid === undefined) return;
+    const data = getDataFor(worldName, uid, entry);
+    if (!data) return;
+
+    const autoMessage = lastAiIdx >= 0 ? ctx.chat[lastAiIdx] : null;
+    const autoOptions = {
+        allowAutoSelect: !!autoMessage && typeof autoMessage === 'object' && checkAutoNavLimit(),
+        preserveDummyModes: ['random', 'auto'],
+        autoSelect: {},
+    };
+    const output = await prepareEntryOutput(worldName, entries, entry, data, {
+        autoOptions,
+        autoManage: true,
+        managementResolved: true,
+        managementFallback: true,
+    });
+    if (getContext()?.characterId !== startCharId) return;
+
+    const block = renderChoicesBlock(lastAiIdx, output.choices, output.source);
+    if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined) {
+        applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions);
+        if (clickAutoChoice(block, autoOptions.autoSelect.choice) && autoMessage) {
+            _autoSelectedMessages.add(autoMessage);
+        }
+    }
+}
+
 let _choicesRefreshTimer = null;
 function scheduleChoicesRefresh() {
     const navigationGeneration = window.__lbeManagementNavigationGeneration || 0;
@@ -4467,6 +4531,12 @@ function onCharacterMessageRendered() {
     }, 250);
 }
 
+function onGenerationStopped() {
+    setTimeout(() => {
+        appendChoicesForStoppedGeneration().catch(e => console.warn(LOG, e));
+    }, 250);
+}
+
 function onChatChanged() {
     removeAllChoicesBlocks();
     setTimeout(() => {
@@ -4485,6 +4555,9 @@ function onMessageUpdatedOrDeleted() {
 // ============================================================
 function registerEventListeners() {
     eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onCharacterMessageRendered);
+    if (event_types.GENERATION_STOPPED) {
+        eventSource.on(event_types.GENERATION_STOPPED, onGenerationStopped);
+    }
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
     if (event_types.MESSAGE_UPDATED) {
         eventSource.on(event_types.MESSAGE_UPDATED, onMessageUpdatedOrDeleted);
@@ -5033,6 +5106,7 @@ window.LorebookExpansion = {
 
     appendChoicesToLastAiMessage,
     appendChoicesToAllAiMessages,
+    appendChoicesForStoppedGeneration,
     hideChoicesAfterClick,
     renderChoicesBlock,
     updateChoicesBlock,
