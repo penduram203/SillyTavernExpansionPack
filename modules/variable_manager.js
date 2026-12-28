@@ -1090,6 +1090,7 @@ import('./sound_effects.js').catch(err => {
 
     function clearAllVariableRuntime() {
         const resetSnapshot = getVariableContextSnapshot();
+        if (typeof window !== 'undefined') delete window.__lbeManagementEntryContext;
         clearVariableChangeStates();
         _variableRuntimeGeneration += 1;
         _variableRuntimeValues = {};
@@ -1102,6 +1103,34 @@ import('./sound_effects.js').catch(err => {
             ...resetSnapshot,
             generation: _variableRuntimeGeneration,
         };
+    }
+
+    function setManagementEntryContext(worldName, uid, entry) {
+        if (typeof window === 'undefined') return;
+        const snapshot = getVariableContextSnapshot();
+        window.__lbeManagementEntryContext = {
+            worldName,
+            uid: String(uid),
+            entry,
+            charName: snapshot.charName,
+            messageIndex: snapshot.lastUserMessageIndex,
+            lastUserText: snapshot.lastUserText,
+        };
+    }
+
+    function getManagementEntryContext(snapshot, worldName) {
+        if (typeof window === 'undefined') return null;
+        const context = window.__lbeManagementEntryContext;
+        if (!context) return null;
+        const matches = context.worldName === worldName &&
+            context.charName === snapshot.charName &&
+            context.messageIndex === snapshot.lastUserMessageIndex &&
+            context.lastUserText === snapshot.lastUserText;
+        if (!matches) {
+            delete window.__lbeManagementEntryContext;
+            return null;
+        }
+        return context;
     }
 
     function invalidateVariableRuntime(worldName) {
@@ -1655,6 +1684,10 @@ import('./sound_effects.js').catch(err => {
 
     function activateChangeVariablesForEntry(worldName, entries, currentEntry, currentData, options = {}) {
         const uid = getEntryUid(currentEntry, entries);
+        const managementNavigation = typeof window !== 'undefined' && window.__lbeManagementNavigationInFlight === true;
+        if (uid !== null && uid !== undefined && (options?.force === true || managementNavigation)) {
+            setManagementEntryContext(worldName, uid, currentEntry);
+        }
         if (!options?.force && uid !== null && uid !== undefined && isVariableEntryActivated(worldName, uid)) {
             return false;
         }
@@ -1670,7 +1703,8 @@ import('./sound_effects.js').catch(err => {
 
         const lastUserText = snapshot.lastUserText;
         const choiceNum = snapshot.choiceNum;
-        if (!choiceNum && !lastUserText) return { ok: false, reason: 'no-choice' };
+        const managementContext = getManagementEntryContext(snapshot, worldName);
+        if (!choiceNum && !lastUserText && !managementContext) return { ok: false, reason: 'no-choice' };
 
         let entries = null;
         try {
@@ -1682,11 +1716,26 @@ import('./sound_effects.js').catch(err => {
         }
 
         let entry = null;
-        try {
-            // ★ 文章方式（発言＝キー）を優先し、見つからなければ番号方式
-            if (lastUserText) entry = window.LorebookExpansion.findEntryForUserText?.(entries, lastUserText, worldName) || null;
-            if (!entry && choiceNum) entry = window.LorebookExpansion.findEntryByChoice?.(entries, choiceNum);
-        } catch (e) { /* ignore */ }
+        if (managementContext) {
+            try {
+                entry = Object.values(entries).find(item =>
+                    String(getEntryUid(item, entries)) === String(managementContext.uid)
+                ) || null;
+                if (!entry && managementContext.entry) {
+                    const contextUid = getEntryUid(managementContext.entry, entries);
+                    if (contextUid !== null && String(contextUid) === String(managementContext.uid)) {
+                        entry = managementContext.entry;
+                    }
+                }
+            } catch (e) { /* ignore */ }
+        }
+        if (!entry) {
+            try {
+                // ★ 文章方式（発言＝キー）を優先し、見つからなければ番号方式
+                if (lastUserText) entry = window.LorebookExpansion.findEntryForUserText?.(entries, lastUserText, worldName) || null;
+                if (!entry && choiceNum) entry = window.LorebookExpansion.findEntryByChoice?.(entries, choiceNum);
+            } catch (e) { /* ignore */ }
+        }
         if (!entry) return { ok: false, reason: 'no-entry', choiceNum, worldName };
 
         const uid = getEntryUid(entry, entries);
