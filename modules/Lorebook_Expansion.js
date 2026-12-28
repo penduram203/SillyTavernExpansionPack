@@ -2016,7 +2016,19 @@ function setChoiceBlockSource(block, source) {
 function renderChoicesBlock(msgIdx, choices, source = {}) {
     const mesEl = msgIdx >= 0 ? document.querySelector(`.mes[mesid="${msgIdx}"]`) : null;
     const mesTextEl = mesEl?.querySelector('.mes_text') || null;
-    const container = mesTextEl || (source.managementFallback ? document.getElementById('chat') : null);
+    let container = mesTextEl;
+    if (!container && source.managementFallback) {
+        const chatEl = document.getElementById('chat');
+        if (!chatEl) return null;
+        container = chatEl.querySelector(':scope > .lbe-management-fallback');
+        if (!container) {
+            container = document.createElement('div');
+            container.className = 'mes_text lbe-management-fallback';
+            chatEl.appendChild(container);
+        } else {
+            container.classList.add('mes_text');
+        }
+    }
     if (!container) return null;
 
     if (mesEl && isChoiceMessageHidden(msgIdx)) {
