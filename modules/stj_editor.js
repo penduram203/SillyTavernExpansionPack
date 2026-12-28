@@ -191,10 +191,6 @@
                 z-index: 1;
                 transition: left 0.15s ease, top 0.15s ease;
             }
-            #stj_keywords_container.stj-tree-mode > .stj-keyword-item.stj-reverse-connection {
-                outline: 3px solid var(--stj-reverse-color, #ff9f43) !important;
-                outline-offset: 2px !important;
-            }
             #stj_keywords_container.stj-tree-mode > .stj-keyword-item.stj-start-entry {
                 border: 4px solid #ffffff !important;
             }
@@ -228,6 +224,15 @@
                 pointer-events: none;
                 overflow: visible;
                 z-index: 0;
+            }
+            #stj_keywords_container.stj-tree-mode > .stj-tree-dots-svg {
+                position: absolute;
+                top: 0;
+                left: 0;
+                pointer-events: none;
+                overflow: visible;
+                z-index: 2;
+                transform-origin: 0 0;
             }
             #stj_keywords_container.stj-tree-mode .stj-tree-bottom-left-other .stj-keyword-item {
                 position: relative !important;
@@ -6401,6 +6406,9 @@ setTimeout(forceCleanGhostDom, 2500);
     const STJ_TREE_H_GAP = 100;
     const STJ_TREE_V_GAP = 30;
     const STJ_TREE_PADDING = 40;
+    const STJ_REVERSE_DOT_RADIUS = 6;
+    const STJ_REVERSE_DOT_INSET = 12;
+    const STJ_REVERSE_DOT_SPACING = 20;
     const STJ_REVERSE_CONNECTION_COLORS = [
         '#ef4444', '#ff9f43', '#facc15', '#22c55e', '#3b82f6', '#a855f7', '#ec4899',
     ];
@@ -6958,26 +6966,68 @@ setTimeout(forceCleanGhostDom, 2500);
         return { x: left, y: top, width: right - left, height: bottom - top };
     }
 
+    function _stjGetReverseDotLayout(positions, connectionKeys) {
+        const groups = new Map();
+        const addToGroup = (keyword, side, key) => {
+            if (!groups.has(keyword)) groups.set(keyword, { source: [], destination: [] });
+            groups.get(keyword)[side].push(key);
+        };
+        for (const key of connectionKeys) {
+            const [parentKw, childKw] = JSON.parse(key);
+            addToGroup(childKw, 'source', key);
+            addToGroup(parentKw, 'destination', key);
+        }
+
+        const layouts = new Map();
+        for (const [keyword, sides] of groups) {
+            const pos = positions.get(keyword);
+            if (!pos) continue;
+            for (const side of ['source', 'destination']) {
+                const keys = [...sides[side]];
+                keys.sort((leftKey, rightKey) => {
+                    const leftOther = side === 'source' ? JSON.parse(leftKey)[0] : JSON.parse(leftKey)[1];
+                    const rightOther = side === 'source' ? JSON.parse(rightKey)[0] : JSON.parse(rightKey)[1];
+                    const leftPos = positions.get(leftOther);
+                    const rightPos = positions.get(rightOther);
+                    const leftY = leftPos?.y ?? Number.MAX_SAFE_INTEGER;
+                    const rightY = rightPos?.y ?? Number.MAX_SAFE_INTEGER;
+                    const leftX = leftPos?.x ?? Number.MAX_SAFE_INTEGER;
+                    const rightX = rightPos?.x ?? Number.MAX_SAFE_INTEGER;
+                    return leftY - rightY || leftX - rightX || (leftKey < rightKey ? -1 : leftKey > rightKey ? 1 : 0);
+                });
+                const count = keys.length;
+                const availableHeight = Math.max(0,
+                    STJ_TREE_CELL_H - STJ_REVERSE_DOT_INSET * 2 - STJ_REVERSE_DOT_RADIUS * 2);
+                const spacing = count > 1
+                    ? Math.min(STJ_REVERSE_DOT_SPACING, availableHeight / (count - 1))
+                    : 0;
+                const centerY = pos.y + STJ_TREE_CELL_H / 2;
+                const startY = centerY - (count - 1) * spacing / 2;
+                keys.forEach((key, index) => {
+                    if (!layouts.has(key)) layouts.set(key, {});
+                    layouts.get(key)[side] = {
+                        x: side === 'source'
+                            ? pos.x + STJ_TREE_CELL_W - STJ_REVERSE_DOT_INSET
+                            : pos.x + STJ_REVERSE_DOT_INSET,
+                        y: startY + index * spacing,
+                    };
+                });
+            }
+        }
+        return layouts;
+    }
+
     function _stjDrawConnections(container, positions, children, additionalReverseConnections = null) {
         const old = container.querySelector(':scope > .stj-tree-svg');
         if (old) old.remove();
+        const oldDots = container.querySelector(':scope > .stj-tree-dots-svg');
+        if (oldDots) oldDots.remove();
 
         const cells = Array.from(container.querySelectorAll(':scope > .stj-keyword-item'));
         cells.forEach(cell => {
             cell.classList.remove('stj-reverse-connection');
             cell.style.removeProperty('--stj-reverse-color');
         });
-        const markReverseConnection = (keyword, color) => {
-            const targetKeyword = String(keyword || '').trim();
-            for (const cell of cells) {
-                if (String(getCellKeyword(cell) || '').trim() === targetKeyword) {
-                    if (!cell.classList.contains('stj-reverse-connection')) {
-                        cell.style.setProperty('--stj-reverse-color', color);
-                    }
-                    cell.classList.add('stj-reverse-connection');
-                }
-            }
-        };
         const reverseConnections = _stjGetReverseTreeConnections(positions, children);
         for (const key of additionalReverseConnections || []) reverseConnections.add(key);
         const reverseConnectionKeys = [...reverseConnections].sort();
@@ -6985,6 +7035,7 @@ setTimeout(forceCleanGhostDom, 2500);
             key,
             STJ_REVERSE_CONNECTION_COLORS[index % STJ_REVERSE_CONNECTION_COLORS.length],
         ]));
+        const reverseDotLayout = _stjGetReverseDotLayout(positions, reverseConnectionKeys);
 
         let maxX = 0, maxY = 0;
         for (const pos of positions.values()) {
@@ -7001,11 +7052,17 @@ setTimeout(forceCleanGhostDom, 2500);
         svg.style.width = svgW + 'px';
         svg.style.height = svgH + 'px';
 
+        const dotSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        dotSvg.classList.add('stj-tree-dots-svg');
+        dotSvg.setAttribute('width', String(svgW));
+        dotSvg.setAttribute('height', String(svgH));
+        dotSvg.style.width = svgW + 'px';
+        dotSvg.style.height = svgH + 'px';
+        dotSvg.style.transform = 'scale(var(--stj-tree-scale, 1))';
+
         for (const key of reverseConnectionKeys) {
             const [parentKw, childKw] = JSON.parse(key);
             const color = reverseConnectionColors.get(key) || STJ_REVERSE_CONNECTION_COLORS[0];
-            markReverseConnection(parentKw, color);
-            markReverseConnection(childKw, color);
             const area = _stjGetReverseConnectionArea(positions, parentKw, childKw, children);
             if (!area) continue;
             const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -7020,6 +7077,23 @@ setTimeout(forceCleanGhostDom, 2500);
             rect.setAttribute('stroke-opacity', '0.7');
             rect.setAttribute('stroke-width', '3');
             svg.appendChild(rect);
+
+            const dotLayout = reverseDotLayout.get(key);
+            if (dotLayout) {
+                for (const side of ['source', 'destination']) {
+                    const point = dotLayout[side];
+                    if (!point) continue;
+                    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                    circle.classList.add('stj-reverse-dot');
+                    circle.setAttribute('cx', String(point.x));
+                    circle.setAttribute('cy', String(point.y));
+                    circle.setAttribute('r', String(STJ_REVERSE_DOT_RADIUS));
+                    circle.setAttribute('fill', color);
+                    circle.dataset.connectionKey = key;
+                    circle.dataset.side = side;
+                    dotSvg.appendChild(circle);
+                }
+            }
         }
 
         for (const [parentKw, childKws] of children) {
@@ -7065,6 +7139,7 @@ setTimeout(forceCleanGhostDom, 2500);
         }
 
         container.insertBefore(svg, container.firstChild);
+        if (reverseConnectionKeys.length > 0) container.appendChild(dotSvg);
     }
 
     let _stjTreeLayoutInFlight = false;
