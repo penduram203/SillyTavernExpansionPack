@@ -1197,6 +1197,12 @@ async function displayPreRegisteredOrFallback(entryKey, logLabel = '事前登録
     return false;
 }
 
+async function displayPreRegisteredEntryImage(entry) {
+    const entryKey = extractEntryKey(entry);
+    if (!entryKey || getRegisteredFilesForEntry(entryKey).length === 0) return false;
+    return displayPreRegisteredOrFallback(entryKey, '管理エントリ');
+}
+
 // ============================================================
 // ★ 合体モード: 5秒後に事前登録画像を表示しつつ、裏で生成
 // ============================================================
@@ -1394,6 +1400,7 @@ async function processChoice(force = false) {
             entryExtensionData?.choiceManager?.enabled === true ||
             entryRawManager?.enabled === true) {
             if (settings.verbose) console.log('[GIC-Lore] 管理エントリのため画像生成をスキップ');
+            await displayPreRegisteredEntryImage(entry);
             return;
         }
 
@@ -1719,6 +1726,7 @@ window.GicLorebook = {
         console.log('[GIC-Lore] 設定更新:', settings);
     },
     processChoice,
+    displayPreRegisteredEntryImage,
     extractChoiceNumber,
     extractPromptFromEntry,
     extractEntryKey,

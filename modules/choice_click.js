@@ -422,6 +422,13 @@
         } catch (error) {
             console.warn(LOG, '管理エントリの変数更新に失敗しました:', error);
         }
+        try {
+            Promise.resolve(
+                window.GicLorebook?.displayPreRegisteredEntryImage?.(targetEntry)
+            ).catch(error => console.warn(LOG, '管理エントリの背景画像更新に失敗しました:', error));
+        } catch (error) {
+            console.warn(LOG, '管理エントリの背景画像更新に失敗しました:', error);
+        }
         const canResolve = typeof lbe.resolveChoicesForDisplay === 'function';
         const autoOptions = {
             allowAutoSelect: !sourceBlock || sourceBlock.dataset.lbeAutoManage !== 'false',
