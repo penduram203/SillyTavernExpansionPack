@@ -445,6 +445,7 @@
             entry: targetEntry,
             autoManage: true,
             managementResolved: canResolve,
+            managementExpanded: autoOptions.managementExpanded === true,
             preserveUserTextOnEntryChange: true,
             userText: target.data?.userText || target.data?.choiceManager?.userText || '',
             userTextVariableValues,
@@ -552,6 +553,11 @@
             const manager = context.data.choiceManager;
             const isCurrentMessage = blockEl.dataset.lbeAutoManage !== 'false';
             if (!manager?.enabled || !isCurrentMessage) {
+                _managementClearBlock(blockEl);
+                blockEl.removeAttribute(MANAGEMENT_PROCESSED_ATTR);
+                return;
+            }
+            if (blockEl.dataset.lbeManagementExpanded === 'true') {
                 _managementClearBlock(blockEl);
                 blockEl.removeAttribute(MANAGEMENT_PROCESSED_ATTR);
                 return;

@@ -2006,6 +2006,11 @@ function setChoiceBlockSource(block, source) {
     } else {
         block.removeAttribute?.('data-lbe-management-resolved');
     }
+    if (typeof source.managementExpanded === 'boolean') {
+        block.dataset.lbeManagementExpanded = String(source.managementExpanded);
+    } else {
+        block.removeAttribute?.('data-lbe-management-expanded');
+    }
 }
 
 function renderChoicesBlock(msgIdx, choices, source = {}) {
@@ -2322,6 +2327,7 @@ async function resolveManagementChoicesForDisplay(worldName, entries, entry, dat
         const hiddenDummy = targetData && isManagementEntry(targetData) &&
             normalizeChoiceManager(targetData.choiceManager).dummyVisible === false;
         if (hiddenDummy) {
+            options.managementExpanded = true;
             result.push(...await expandChoiceForDisplay(choice, worldName, entries, nextVisited, variablesCache, options));
         } else {
             result.push(choice);
@@ -2502,6 +2508,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         entry,
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
+        managementExpanded: autoOptions.managementExpanded === true,
         userText: data.userText || data.choiceManager?.userText || '',
         userTextVariableValues,
         userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
@@ -2600,6 +2607,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             entry,
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
+            managementExpanded: autoOptions.managementExpanded === true,
             userText: data.userText || data.choiceManager?.userText || '',
             userTextVariableValues,
             userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
