@@ -1774,7 +1774,21 @@ import('./sound_effects.js').catch(err => {
         
         const resolved = resolveOrderedVariableRecords(worldName, entries, entry, data);
         const currentRecord = resolved.records.find(record => String(record.uid) === String(uid));
-        const currentVariables = currentRecord?.data?.variables || data?.variables || [];
+        const currentVariables = (currentRecord?.data?.variables || data?.variables || []).map(variable => {
+            if (!variable?.name) return variable;
+            const resolvedName = resolveDeclarationNameExpression(
+                variable.name,
+                worldName,
+                resolved.values,
+                new Set(),
+                true,
+                [],
+            );
+            if (!resolvedName || resolvedName === variable.name || !resolved.definitions.has(resolvedName)) {
+                return variable;
+            }
+            return { ...variable, name: resolvedName };
+        });
         return {
             ok: true,
             variables: getEffectiveVariables(worldName, currentVariables),
@@ -3169,6 +3183,7 @@ import('./sound_effects.js').catch(err => {
          // 2. キャッシュからすべての変数を抽出（ペアリング用）
          const allVars = [];
          for (const [name, state] of Object.entries(_variableStateCache)) {
+             if (/[<>]/.test(name)) continue;
              allVars.push({
                  name: name,
                  value: state.value,
