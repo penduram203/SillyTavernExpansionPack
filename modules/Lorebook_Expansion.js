@@ -1988,6 +1988,16 @@ function removeChoiceBlockForRender(block) {
     else block.remove();
 }
 
+function revealChoicesBlock(block) {
+    if (!block) return;
+    block.classList.remove('choice-click-hidden');
+    block.querySelectorAll('.lbe-choice-item').forEach(item => {
+        item.classList.remove('choice-click-selected', 'rb-hidden');
+        item.removeAttribute('aria-disabled');
+        item.style.display = '';
+    });
+}
+
 function setChoiceBlockSource(block, source) {
     const userText = getChoiceBlockUserText(source, block);
     if (userText) block.dataset.lbeUserText = userText;
@@ -2031,12 +2041,13 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
     }
     if (!container) return null;
 
-    if (mesEl && isChoiceMessageHidden(msgIdx)) {
+    if (mesEl && isChoiceMessageHidden(msgIdx) && !source.stoppedGeneration) {
         mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
         return null;
     }
 
     const existing = container.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
+    if (source.stoppedGeneration) revealChoicesBlock(existing);
     const userText = getChoiceBlockUserText(source, existing);
     const userTextPosition = getChoiceBlockUserTextPosition(source, existing);
     if ((!Array.isArray(choices) || choices.length === 0) && !userText) {
@@ -2087,6 +2098,7 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
     block.appendChild(list);
     container.appendChild(block);
     updateChoiceBlockUserText(block, userText, userTextPosition);
+    if (source.stoppedGeneration) revealChoicesBlock(block);
     debugLog(`選択肢ブロックをメッセージ ${msgIdx} に追加`, choices);
     return block;
 }
@@ -2406,6 +2418,7 @@ async function prepareEntryOutput(worldName, entries, entry, data, options = {})
         managementResolved: options.managementResolved !== false,
         managementExpanded: autoOptions.managementExpanded === true,
         managementFallback: options.managementFallback === true,
+        stoppedGeneration: options.stoppedGeneration === true,
         preserveUserTextOnEntryChange: options.preserveUserTextOnEntryChange === true,
         userText: data?.userText || data?.choiceManager?.userText || '',
         userTextVariableValues,
@@ -2415,7 +2428,18 @@ async function prepareEntryOutput(worldName, entries, entry, data, options = {})
 }
 
 const _autoSelectedMessages = new WeakSet();
-const _stoppedGenerationMessages = new WeakSet();
+let _stoppedGenerationMessages = new WeakSet();
+let _stoppedGenerationActive = false;
+let _stoppedGenerationTimer = null;
+
+function clearStoppedGeneration() {
+    _stoppedGenerationActive = false;
+    _stoppedGenerationMessages = new WeakSet();
+    if (_stoppedGenerationTimer) {
+        clearTimeout(_stoppedGenerationTimer);
+        _stoppedGenerationTimer = null;
+    }
+}
 
 // ★ 自動遷移の無限ループ防止: 時間ウィンドウ内の自動遷移回数を制限
 let _autoNavWindowStart = 0;
@@ -2470,6 +2494,7 @@ function removeAllChoicesBlocks() {
 
 async function appendChoicesToLastAiMessage(options = {}) {
     if (!settings.enabled || !settings.autoAppendChoices) return;
+    if (_stoppedGenerationActive) return appendChoicesForStoppedGeneration();
 
     const ctx = getContext();
     if (!ctx?.chat || ctx.chat.length === 0) return;
@@ -2505,6 +2530,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
 
     const entries = await loadWorldInfoEntriesByName(worldName);
     if (!entries) return;
+    if (_stoppedGenerationActive) return appendChoicesForStoppedGeneration();
 
     // ★ 非同期処理後にキャラが切り替わっていないか確認
     const ctxAfter = getContext();
@@ -2548,6 +2574,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
     });
+    if (_stoppedGenerationActive) return appendChoicesForStoppedGeneration();
     if (getContext()?.characterId !== startCharId) return;
 
     const block = renderChoicesBlock(lastAiIdx, output.choices, output.source);
@@ -2564,6 +2591,7 @@ async function appendChoicesToLastAiMessage(options = {}) {
 // ============================================================
 async function appendChoicesToAllAiMessages(options = {}) {
     if (!settings.enabled || !settings.autoAppendChoices) return;
+    if (_stoppedGenerationActive) return appendChoicesForStoppedGeneration();
 
     const ctx = getContext();
     if (!ctx?.chat || ctx.chat.length === 0) return;
@@ -2590,6 +2618,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
 
     const entries = await loadWorldInfoEntriesByName(worldName);
     if (!entries) return;
+    if (_stoppedGenerationActive) return appendChoicesForStoppedGeneration();
 
     // ★ 非同期処理後にキャラが切り替わっていないか確認
     const ctxAfter = getContext();
@@ -2647,6 +2676,7 @@ async function appendChoicesToAllAiMessages(options = {}) {
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
         });
+        if (_stoppedGenerationActive) return appendChoicesForStoppedGeneration();
         if (getContext()?.characterId !== startCharId) return;
 
         const block = renderChoicesBlock(i, output.choices, output.source);
@@ -2686,6 +2716,7 @@ async function appendChoicesForStoppedGeneration() {
     }
 
     const autoMessage = lastAiIdx >= 0 ? ctx.chat[lastAiIdx] : null;
+    _stoppedGenerationActive = true;
     for (const message of [ctx.chat[lastUserIdx], autoMessage]) {
         if (!message || typeof message !== 'object') continue;
         _stoppedGenerationMessages.add(message);
@@ -2695,7 +2726,7 @@ async function appendChoicesForStoppedGeneration() {
     const worldName = getChoicesWorldName();
     if (!worldName) return;
     const entries = await loadWorldInfoEntriesByName(worldName);
-    if (!entries || getContext()?.characterId !== startCharId) return;
+    if (!entries || !_stoppedGenerationActive || getContext()?.characterId !== startCharId) return;
 
     const entry = findEntryForUserText(entries, userText, worldName);
     if (!entry) return;
@@ -2711,23 +2742,21 @@ async function appendChoicesForStoppedGeneration() {
         allowAutoSelect: false,
         preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
+        managementExpanded: true,
     };
     const output = await prepareEntryOutput(worldName, entries, entry, data, {
         autoOptions,
         autoManage: true,
         managementResolved: true,
         managementFallback: true,
+        stoppedGeneration: true,
     });
-    if (getContext()?.characterId !== startCharId) return;
+    if (!_stoppedGenerationActive || getContext()?.characterId !== startCharId) return;
 
+    document.querySelectorAll('.lbe-management-fallback').forEach(element => element.remove());
+    removeAllChoicesBlocks();
     const block = renderChoicesBlock(lastAiIdx, output.choices, output.source);
-    if (block) {
-        block.classList.remove('choice-click-hidden');
-        block.querySelectorAll('.lbe-choice-item').forEach(item => {
-            item.classList.remove('choice-click-selected');
-            item.removeAttribute('aria-disabled');
-        });
-    }
+    if (block) revealChoicesBlock(block);
 }
 
 let _choicesRefreshTimer = null;
@@ -4545,18 +4574,44 @@ function onCharacterMessageRendered() {
     }, 250);
 }
 
+function onGenerationStarted(_type, _options, dryRun) {
+    if (!dryRun) clearStoppedGeneration();
+}
+
 function onGenerationStopped() {
+    clearStoppedGeneration();
+    _stoppedGenerationActive = true;
     const ctx = getContext();
-    const lastUserMessage = [...(ctx?.chat || [])].reverse().find(message => !message.is_system && message.is_user);
-    if (lastUserMessage && typeof lastUserMessage === 'object') {
-        _stoppedGenerationMessages.add(lastUserMessage);
+    const chat = ctx?.chat || [];
+    let lastUserIdx = -1;
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const message = chat[i];
+        if (!message.is_system && message.is_user) {
+            lastUserIdx = i;
+            break;
+        }
     }
-    setTimeout(() => {
+    let lastAiIdx = -1;
+    if (lastUserIdx >= 0) {
+        for (let i = lastUserIdx + 1; i < chat.length; i++) {
+            const message = chat[i];
+            if (!message.is_system && !message.is_user) lastAiIdx = i;
+        }
+    }
+    for (const message of [chat[lastUserIdx], lastAiIdx >= 0 ? chat[lastAiIdx] : null]) {
+        if (!message || typeof message !== 'object') continue;
+        _stoppedGenerationMessages.add(message);
+        _hiddenChoiceMessages.delete(message);
+    }
+    _stoppedGenerationTimer = setTimeout(() => {
+        _stoppedGenerationTimer = null;
+        if (!_stoppedGenerationActive) return;
         appendChoicesForStoppedGeneration().catch(e => console.warn(LOG, e));
     }, 250);
 }
 
 function onChatChanged() {
+    clearStoppedGeneration();
     removeAllChoicesBlocks();
     setTimeout(() => {
         refreshAllChoicesBlocks();
@@ -4574,6 +4629,9 @@ function onMessageUpdatedOrDeleted() {
 // ============================================================
 function registerEventListeners() {
     eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, onCharacterMessageRendered);
+    if (event_types.GENERATION_STARTED) {
+        eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
+    }
     if (event_types.GENERATION_STOPPED) {
         eventSource.on(event_types.GENERATION_STOPPED, onGenerationStopped);
     }
@@ -4586,6 +4644,7 @@ function registerEventListeners() {
     }
     if (event_types.CHARACTER_SELECTED) {
         eventSource.on(event_types.CHARACTER_SELECTED, () => {
+            clearStoppedGeneration();
             removeAllChoicesBlocks();
             setTimeout(() => {
                 refreshAllChoicesBlocks();
@@ -5126,6 +5185,7 @@ window.LorebookExpansion = {
     appendChoicesToLastAiMessage,
     appendChoicesToAllAiMessages,
     appendChoicesForStoppedGeneration,
+    clearStoppedGeneration,
     hideChoicesAfterClick,
     renderChoicesBlock,
     updateChoicesBlock,

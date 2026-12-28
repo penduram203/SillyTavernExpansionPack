@@ -643,7 +643,14 @@
         }
         event.preventDefault();
         event.stopPropagation();
-        if (await _tryManagementNavigation(num, item)) return;
+        const clearStopped = () => {
+            if (isAutoSelect) return;
+            try { window.LorebookExpansion?.clearStoppedGeneration?.(); } catch (error) {}
+        };
+        if (await _tryManagementNavigation(num, item)) {
+            clearStopped();
+            return;
+        }
     
         const textarea = document.getElementById('send_textarea');
         if (!textarea) {
@@ -668,6 +675,7 @@
             try { window.toastr?.warning?.('応答生成中です。完了してから選択してください'); } catch (e) { /* ignore */ }
             return;
         }
+        clearStopped();
         hideChoicesAfterClick();
         _lastClickTime = now;
         setTextareaValue(textarea, num);
