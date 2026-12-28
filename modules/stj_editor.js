@@ -6389,8 +6389,7 @@ setTimeout(forceCleanGhostDom, 2500);
         }
     
         if (imageMap) {
-            const cleanedMap = cleanForeignImageEntries(imageMap, charName);
-            const existingMap = cleanedMap;
+            const existingMap = imageMap;
             populateFormFromImageMap(existingMap);
             try { saveData({ silent: true }); } catch (e) { /* ignore */ }
         }

@@ -131,13 +131,9 @@
         if (!m) return false;
 
         let folderChar = m[1];
-        let fileName = m[2];
         try { folderChar = decodeURIComponent(folderChar); } catch (_) { /* ignore */ }
-        try { fileName = decodeURIComponent(fileName); } catch (_) { /* ignore */ }
 
-        if (folderChar !== activeCharName) return true;
-        if (isForeignImageFileName(fileName, activeCharName)) return true;
-        return false;
+        return folderChar !== activeCharName;
     }
 
     function clearMediaContainerSafely() {
@@ -2537,10 +2533,8 @@ async function showImageByEntryKey(entryKey, options = {}) {
                 window.ImageDisplayTombstones?.apply?.(loadedMap, charName);
             } catch (e) { /* ignore */ }
 
-            // ★ 別キャラの画像エントリを先に除外する
-            const preCleanedMap = cleanForeignImageEntries(loadedMap, charName);
             // ★ 明示的に削除されたキーを、レガシー再読込後も復活させない
-            const tombstonedMap = applyImageTombstones(preCleanedMap, charName);
+            const tombstonedMap = applyImageTombstones(loadedMap, charName);
             // ★ パスなし（ファイル名のみ）のエントリをフルパスに正規化
             const normalizedMap = normalizeImageMapPaths(tombstonedMap, charName);
             const detectedMap = await detectImageMapExtensions(normalizedMap);
