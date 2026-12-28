@@ -6952,16 +6952,8 @@ setTimeout(forceCleanGhostDom, 2500);
 
         const left = Math.min(parentPos.x, childPos.x);
         const right = Math.max(parentPos.x, childPos.x) + STJ_TREE_CELL_W;
-        let top = Infinity;
-        let bottom = -Infinity;
-
-        const component = _stjGetTreeComponent(children, parentKw);
-        for (const [keyword, pos] of positions) {
-            if (!component.has(keyword)) continue;
-            if (pos.x < left - 0.001 || pos.x + STJ_TREE_CELL_W > right + 0.001) continue;
-            top = Math.min(top, pos.y);
-            bottom = Math.max(bottom, pos.y + STJ_TREE_CELL_H);
-        }
+        const top = Math.min(parentPos.y, childPos.y);
+        const bottom = Math.max(parentPos.y, childPos.y) + STJ_TREE_CELL_H;
         if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
         return { x: left, y: top, width: right - left, height: bottom - top };
     }
