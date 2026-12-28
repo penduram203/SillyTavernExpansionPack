@@ -2014,22 +2014,21 @@ function setChoiceBlockSource(block, source) {
 }
 
 function renderChoicesBlock(msgIdx, choices, source = {}) {
-    const mesEl = document.querySelector(`.mes[mesid="${msgIdx}"]`);
-    if (!mesEl) return null;
+    const mesEl = msgIdx >= 0 ? document.querySelector(`.mes[mesid="${msgIdx}"]`) : null;
+    const mesTextEl = mesEl?.querySelector('.mes_text') || null;
+    const container = mesTextEl || (source.managementFallback ? document.getElementById('chat') : null);
+    if (!container) return null;
 
-    const mesTextEl = mesEl.querySelector('.mes_text');
-    if (!mesTextEl) return null;
-
-    if (isChoiceMessageHidden(msgIdx)) {
+    if (mesEl && isChoiceMessageHidden(msgIdx)) {
         mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(hideChoiceBlock);
         return null;
     }
 
-    const existing = mesTextEl.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
+    const existing = container.querySelector(':scope > .' + CHOICE_BLOCK_CLASS);
     const userText = getChoiceBlockUserText(source, existing);
     const userTextPosition = getChoiceBlockUserTextPosition(source, existing);
     if ((!Array.isArray(choices) || choices.length === 0) && !userText) {
-        mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
+        container.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(el => el.remove());
         return null;
     }
 
@@ -2058,7 +2057,7 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         return existing;
     }
 
-    mesEl.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(removeChoiceBlockForRender);
+    container.querySelectorAll('.' + CHOICE_BLOCK_CLASS).forEach(removeChoiceBlockForRender);
 
     const block = document.createElement('div');
     block.className = CHOICE_BLOCK_CLASS;
@@ -2074,7 +2073,7 @@ function renderChoicesBlock(msgIdx, choices, source = {}) {
         list.appendChild(item);
     }
     block.appendChild(list);
-    mesTextEl.appendChild(block);
+    container.appendChild(block);
     updateChoiceBlockUserText(block, userText, userTextPosition);
     debugLog(`選択肢ブロックをメッセージ ${msgIdx} に追加`, choices);
     return block;
@@ -2371,6 +2370,38 @@ async function resolveChoicesForDisplay(worldName, entries, entry, data, variabl
     return result.map(choice => substituteChoiceForDisplay(choice, worldName, variables));
 }
 
+async function prepareEntryOutput(worldName, entries, entry, data, options = {}) {
+    const autoOptions = options.autoOptions || {
+        allowAutoSelect: options.allowAutoSelect === true,
+        resolveRootManagement: options.resolveRootManagement === true,
+        preserveDummyModes: options.preserveDummyModes || ['random', 'auto'],
+        autoSelect: {},
+    };
+    const variablesCache = options.variablesCache || new Map();
+    const choices = options.resolveChoices !== false && typeof resolveChoicesForDisplay === 'function'
+        ? await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions)
+        : (Array.isArray(data?.choices) ? data.choices : []);
+    let userTextVariableValues = null;
+    if (typeof getChoiceUserTextVariables === 'function') {
+        try {
+            userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
+        } catch (error) {}
+    }
+    const source = {
+        worldName,
+        entry: options.sourceEntry || entry,
+        autoManage: options.autoManage === true,
+        managementResolved: options.managementResolved !== false,
+        managementExpanded: autoOptions.managementExpanded === true,
+        managementFallback: options.managementFallback === true,
+        preserveUserTextOnEntryChange: options.preserveUserTextOnEntryChange === true,
+        userText: data?.userText || data?.choiceManager?.userText || '',
+        userTextVariableValues,
+        userTextPosition: data?.userTextPosition || data?.choiceManager?.userTextPosition || 'before',
+    };
+    return { choices, userTextVariableValues, autoOptions, source, variablesCache };
+}
+
 const _autoSelectedMessages = new WeakSet();
 
 // ★ 自動遷移の無限ループ防止: 時間ウィンドウ内の自動遷移回数を制限
@@ -2498,21 +2529,14 @@ async function appendChoicesToLastAiMessage(options = {}) {
         preserveDummyModes: ['random', 'auto'],
         autoSelect: {},
     };
-    const variablesCache = new Map();
-    const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
-    const userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
-    if (getContext()?.characterId !== startCharId) return;
-
-    const block = renderChoicesBlock(lastAiIdx, choices, {
-        worldName,
-        entry,
+    const output = await prepareEntryOutput(worldName, entries, entry, data, {
+        autoOptions,
         autoManage: lastNonSystemIdx === lastAiIdx,
         managementResolved: true,
-        managementExpanded: autoOptions.managementExpanded === true,
-        userText: data.userText || data.choiceManager?.userText || '',
-        userTextVariableValues,
-        userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
     });
+    if (getContext()?.characterId !== startCharId) return;
+
+    const block = renderChoicesBlock(lastAiIdx, output.choices, output.source);
     if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined) {
         applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions);
         if (clickAutoChoice(block, autoOptions.autoSelect.choice)) {
@@ -2598,20 +2622,15 @@ async function appendChoicesToAllAiMessages(options = {}) {
             preserveDummyModes: ['random', 'auto'],
             autoSelect: {},
         };
-        const choices = await resolveChoicesForDisplay(worldName, entries, entry, data, variablesCache, autoOptions);
-        const userTextVariableValues = await getChoiceUserTextVariables(worldName, entries, entry, data, variablesCache);
-        if (getContext()?.characterId !== startCharId) return;
-
-        const block = renderChoicesBlock(i, choices, {
-            worldName,
-            entry,
+        const output = await prepareEntryOutput(worldName, entries, entry, data, {
+            autoOptions,
+            variablesCache,
             autoManage: i === lastAiIdx && lastNonSystemIdx === lastAiIdx,
             managementResolved: true,
-            managementExpanded: autoOptions.managementExpanded === true,
-            userText: data.userText || data.choiceManager?.userText || '',
-            userTextVariableValues,
-            userTextPosition: data.userTextPosition || data.choiceManager?.userTextPosition || 'before',
         });
+        if (getContext()?.characterId !== startCharId) return;
+
+        const block = renderChoicesBlock(i, output.choices, output.source);
         if (block && autoOptions.allowAutoSelect && autoOptions.autoSelect?.choice !== undefined) {
             applyManagementChangesForAutoSelection(worldName, entries, entry, data, autoOptions);
             if (clickAutoChoice(block, autoOptions.autoSelect.choice)) {
@@ -4992,6 +5011,7 @@ window.LorebookExpansion = {
     evaluateChoiceConditions,
     resolveChoiceManager,
     resolveChoicesForDisplay,
+    prepareEntryOutput,
     getChoiceUserTextVariables,
     clickAutoChoice,
     isManagementEntry,

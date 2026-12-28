@@ -428,29 +428,17 @@
             resolveRootManagement: true,
             autoSelect: {},
         };
-        const variablesCache = new Map();
-        const displayChoices = canResolve
-            ? await lbe.resolveChoicesForDisplay(worldName, entries, target.entry, target.data, variablesCache, autoOptions)
-            : target.data.choices;
-        let userTextVariableValues = null;
-        if (typeof lbe.getChoiceUserTextVariables === 'function') {
-            try {
-                userTextVariableValues = await lbe.getChoiceUserTextVariables(
-                    worldName, entries, target.entry, target.data, variablesCache
-                );
-            } catch (error) {}
-        }
-        const source = {
-            worldName,
-            entry: targetEntry,
+        const output = await lbe.prepareEntryOutput(worldName, entries, target.entry, target.data, {
+            autoOptions,
+            sourceEntry: targetEntry,
             autoManage: true,
             managementResolved: canResolve,
-            managementExpanded: autoOptions.managementExpanded === true,
+            managementFallback: true,
             preserveUserTextOnEntryChange: true,
-            userText: target.data?.userText || target.data?.choiceManager?.userText || '',
-            userTextVariableValues,
-            userTextPosition: target.data?.userTextPosition || target.data?.choiceManager?.userTextPosition || 'before',
-        };
+            resolveChoices: canResolve,
+        });
+        const displayChoices = output.choices;
+        const source = output.source;
 
         const blocks = Array.from(document.querySelectorAll('.lbe-choices-block'));
         const currentBlock = blocks.reverse().find(block => block.dataset.lbeAutoManage === 'true');
@@ -468,10 +456,8 @@
                     break;
                 }
             }
-            if (messageIndex >= 0) {
-                block = lbe.renderChoicesBlock(messageIndex, displayChoices, source);
-                rendered = !!block;
-            }
+            block = lbe.renderChoicesBlock(messageIndex, displayChoices, source);
+            rendered = !!block;
         }
         if (!block) return true;
         if (!rendered) {
