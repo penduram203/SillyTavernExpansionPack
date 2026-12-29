@@ -1630,6 +1630,22 @@ async function loadWorldInfoEntries(worldName) {
                 pathEl.setAttribute('d', scaledD);
                 pathEl.setAttribute('stroke-width', String(4 * scale));
             });
+            svg.querySelectorAll('line.stj-reverse-connection-line').forEach((lineEl) => {
+                for (const attr of ['x1', 'y1', 'x2', 'y2']) {
+                    const baseKey = `stjBase${attr[0].toUpperCase()}${attr.slice(1)}`;
+                    const value = lineEl.getAttribute(attr);
+                    if (value === null) continue;
+                    if (!lineEl.dataset[baseKey]) lineEl.dataset[baseKey] = value;
+                    const baseValue = parseFloat(lineEl.dataset[baseKey]);
+                    if (Number.isFinite(baseValue)) lineEl.setAttribute(attr, String(baseValue * scale));
+                }
+                const strokeWidth = parseFloat(lineEl.getAttribute('stroke-width') || '0');
+                if (Number.isFinite(strokeWidth)) {
+                    if (!lineEl.dataset.stjBaseStrokeWidth) lineEl.dataset.stjBaseStrokeWidth = String(strokeWidth);
+                    const baseStrokeWidth = parseFloat(lineEl.dataset.stjBaseStrokeWidth);
+                    if (Number.isFinite(baseStrokeWidth)) lineEl.setAttribute('stroke-width', String(baseStrokeWidth * scale));
+                }
+            });
             svg.querySelectorAll('polygon').forEach((polyEl) => {
                 const pts = polyEl.getAttribute('points');
                 if (!pts) return;
@@ -6953,39 +6969,6 @@ setTimeout(forceCleanGhostDom, 2500);
         return component;
     }
 
-    function _stjGetReverseConnectionArea(positions, parentKw, childKw, children) {
-        const parentPos = positions.get(parentKw);
-        const childPos = positions.get(childKw);
-        if (!parentPos || !childPos) return null;
-
-        const left = Math.min(parentPos.x, childPos.x);
-        const right = Math.max(parentPos.x, childPos.x) + STJ_TREE_CELL_W;
-        const top = Math.min(parentPos.y, childPos.y);
-        const bottom = Math.max(parentPos.y, childPos.y) + STJ_TREE_CELL_H;
-        if (!Number.isFinite(top) || !Number.isFinite(bottom)) return null;
-
-        const sourcePos = childPos;
-        const destinationPos = parentPos;
-        const dx = destinationPos.x - sourcePos.x;
-        const dy = destinationPos.y - sourcePos.y;
-        const useTopLeftDiagonal = dx * dy <= 0;
-        const getCorner = (pos, right, bottom) => ({
-            x: pos.x + (right ? STJ_TREE_CELL_W : 0),
-            y: pos.y + (bottom ? STJ_TREE_CELL_H : 0),
-        });
-        const sourceA = getCorner(sourcePos, !useTopLeftDiagonal, false);
-        const destinationA = getCorner(destinationPos, !useTopLeftDiagonal, false);
-        const sourceB = getCorner(sourcePos, useTopLeftDiagonal, true);
-        const destinationB = getCorner(destinationPos, useTopLeftDiagonal, true);
-        return {
-            x: left,
-            y: top,
-            width: right - left,
-            height: bottom - top,
-            points: [sourceA, destinationA, destinationB, sourceB],
-        };
-    }
-
     function _stjGetReverseDotLayout(positions, connectionKeys) {
         const groups = new Map();
         const addToGroup = (keyword, side, key) => {
@@ -7083,19 +7066,25 @@ setTimeout(forceCleanGhostDom, 2500);
         for (const key of reverseConnectionKeys) {
             const [parentKw, childKw] = JSON.parse(key);
             const color = reverseConnectionColors.get(key) || STJ_REVERSE_CONNECTION_COLORS[0];
-            const area = _stjGetReverseConnectionArea(positions, parentKw, childKw, children);
-            if (!area) continue;
-            const frame = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-            frame.classList.add('stj-reverse-connection-area');
-            frame.setAttribute('points', area.points.map(point => `${point.x},${point.y}`).join(' '));
-            frame.setAttribute('fill', color);
-            frame.setAttribute('fill-opacity', '0.12');
-            frame.setAttribute('stroke', color);
-            frame.setAttribute('stroke-opacity', '0.7');
-            frame.setAttribute('stroke-width', '3');
-            svg.appendChild(frame);
-
             const dotLayout = reverseDotLayout.get(key);
+            const sourcePoint = dotLayout?.source;
+            const destinationPoint = dotLayout?.destination;
+            if (sourcePoint && destinationPoint) {
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+                line.classList.add('stj-reverse-connection-line');
+                line.setAttribute('x1', String(sourcePoint.x));
+                line.setAttribute('y1', String(sourcePoint.y));
+                line.setAttribute('x2', String(destinationPoint.x));
+                line.setAttribute('y2', String(destinationPoint.y));
+                line.setAttribute('fill', 'none');
+                line.setAttribute('stroke', color);
+                line.setAttribute('stroke-opacity', '0.35');
+                line.setAttribute('stroke-width', '4');
+                line.setAttribute('stroke-linecap', 'round');
+                line.dataset.connectionKey = key;
+                svg.appendChild(line);
+            }
+
             if (dotLayout) {
                 for (const side of ['source', 'destination']) {
                     const point = dotLayout[side];
@@ -11812,8 +11801,8 @@ function _stjCleanupDeletedRecords() {
                     const svg = container.querySelector(':scope > .stj-tree-svg');
                     if (!svg) return false;
                     const paths = svg.querySelectorAll('path');
-                    const areas = svg.querySelectorAll('.stj-reverse-connection-area');
-                    return paths.length > 0 || areas.length > 0;
+                    const lines = svg.querySelectorAll('.stj-reverse-connection-line');
+                    return paths.length > 0 || lines.length > 0;
                 } catch (_) {
                     return true;
                 }
