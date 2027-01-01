@@ -188,7 +188,7 @@
                 overflow-x: hidden !important;
             }
             #stj_keywords_container.stj-tree-mode > .stj-tree-horizontal-scrollbar {
-                position: sticky;
+                position: fixed;
                 top: 0;
                 left: 0;
                 z-index: 20;
@@ -1549,6 +1549,18 @@ async function loadWorldInfoEntries(worldName) {
         return scrollbar;
     }
 
+    function positionTreeHorizontalScrollbar(container, scrollbar) {
+        const rect = container.getBoundingClientRect();
+        const parentRect = container.parentElement?.getBoundingClientRect();
+        const left = Math.max(0, parentRect ? Math.max(rect.left, parentRect.left) : rect.left);
+        const right = parentRect ? Math.min(rect.right, parentRect.right) : rect.right;
+        const visibleWidth = Math.max(0, right - left);
+        const width = visibleWidth > 0 ? Math.min(container.clientWidth, visibleWidth) : container.clientWidth;
+        scrollbar.style.top = `${Math.max(0, rect.top)}px`;
+        scrollbar.style.left = `${left}px`;
+        scrollbar.style.width = `${width}px`;
+    }
+
     function updateTreeHorizontalScrollbar(container) {
         const scrollbar = ensureTreeHorizontalScrollbar(container);
         if (!scrollbar || !container.clientWidth) return;
@@ -1562,6 +1574,7 @@ async function loadWorldInfoEntries(worldName) {
         const hasOverflow = contentWidth > viewportWidth + 1;
         scrollbar.style.display = hasOverflow ? 'block' : 'none';
         if (hasOverflow) {
+            positionTreeHorizontalScrollbar(container, scrollbar);
             scrollbar.scrollLeft = container.scrollLeft;
         }
     }
@@ -11182,15 +11195,19 @@ if (addBtn) {
         const container = document.getElementById('stj_keywords_container');
         if (!container || !container.classList.contains('stj-tree-mode')) return;
 
-        const scrollContainer = container.parentElement;
-        if (!scrollContainer) return;
+        const parentScrollContainer = container.parentElement;
+        const verticalScrollContainer = parentScrollContainer &&
+            parentScrollContainer.scrollHeight > parentScrollContainer.clientHeight
+            ? parentScrollContainer
+            : container;
 
         _stjPanningState = {
             startX: e.clientX,
             startY: e.clientY,
-            startScrollLeft: scrollContainer.scrollLeft,
-            startScrollTop: scrollContainer.scrollTop,
-            scrollContainer: scrollContainer
+            startScrollLeft: container.scrollLeft,
+            startScrollTop: verticalScrollContainer.scrollTop,
+            horizontalScrollContainer: container,
+            verticalScrollContainer
         };
 
         container.style.cursor = 'grabbing';
@@ -11204,10 +11221,13 @@ if (addBtn) {
         const dx = e.clientX - _stjPanningState.startX;
         const dy = e.clientY - _stjPanningState.startY;
 
-        const scrollContainer = _stjPanningState.scrollContainer;
-        if (scrollContainer) {
-            scrollContainer.scrollLeft = _stjPanningState.startScrollLeft - dx;
-            scrollContainer.scrollTop = _stjPanningState.startScrollTop - dy;
+        const horizontalScrollContainer = _stjPanningState.horizontalScrollContainer;
+        const verticalScrollContainer = _stjPanningState.verticalScrollContainer;
+        if (horizontalScrollContainer) {
+            horizontalScrollContainer.scrollLeft = _stjPanningState.startScrollLeft - dx;
+        }
+        if (verticalScrollContainer) {
+            verticalScrollContainer.scrollTop = _stjPanningState.startScrollTop - dy;
         }
 
         e.preventDefault();
