@@ -9522,6 +9522,11 @@ setTimeout(forceCleanGhostDom, 2500);
         );
     
         modalEl.setAttribute('data-stj-has-standalone', hasStandaloneCell ? '1' : '0');
+        const container = document.getElementById('stj_keywords_container');
+        const scrollbar = container?.querySelector(':scope > .stj-tree-horizontal-scrollbar');
+        if (container && scrollbar) {
+            positionTreeHorizontalScrollbar(container, scrollbar);
+        }
     }
     
     if (!window.__stjStandaloneTopWatcherInstalled) {
