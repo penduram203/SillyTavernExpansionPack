@@ -7300,6 +7300,7 @@ setTimeout(forceCleanGhostDom, 2500);
             emptyEl.className = 'stj-standalone-empty';
             emptyEl.textContent = _t('stj.standalone.empty', '独立セルはありません');
             panelBody.appendChild(emptyEl);
+            syncStandaloneContainerTopState();
             return;
         }
 
