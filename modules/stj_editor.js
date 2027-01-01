@@ -1588,6 +1588,13 @@ async function loadWorldInfoEntries(worldName) {
         }
     }
 
+    function scheduleTreeHorizontalScrollbarUpdate(container) {
+        if (!container?.classList.contains('stj-tree-mode')) return;
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => updateTreeHorizontalScrollbar(container));
+        });
+    }
+
     function applyTreeScaleToContainer(containerEl) {
         if (!containerEl || !containerEl.classList.contains('stj-tree-mode')) return 1;
         const scale = getTreeScale(containerEl);
@@ -5419,6 +5426,7 @@ setTimeout(forceCleanGhostDom, 2500);
                 _cellModalDraftSnapshot = captureCellModalSnapshot(currentCellModal);
             }
         }, 150);
+        scheduleTreeHorizontalScrollbarUpdate(document.getElementById('stj_keywords_container'));
     }
 
     function closeCellModal(revert) {
@@ -5475,6 +5483,7 @@ setTimeout(forceCleanGhostDom, 2500);
             _cellVideoIO = null;
             _cellVideoIORoot = null;
         }
+        scheduleTreeHorizontalScrollbarUpdate(document.getElementById('stj_keywords_container'));
     }
 
     // stj_editor.js 内の applyCellModal 関数を以下のように完全に置き換える
@@ -5705,6 +5714,7 @@ setTimeout(forceCleanGhostDom, 2500);
             } finally {
                 _stjLorebookSyncGeneration++;
                 _cellModalIsApplying = false;
+                scheduleTreeHorizontalScrollbarUpdate(document.getElementById('stj_keywords_container'));
                 window.__stjPendingCellRename = null;
                 if (window.__stjShouldLockOnApply) {
                     clearTimeout(window.__stjOverlayWatchdog);
@@ -7550,6 +7560,7 @@ setTimeout(forceCleanGhostDom, 2500);
         } catch (e) {
             console.warn('[STJ Editor] ツリーレイアウト適用エラー:', e);
         } finally {
+            scheduleTreeHorizontalScrollbarUpdate(document.getElementById('stj_keywords_container'));
             _stjTreeLayoutInFlight = false;
             if (_stjTreeLayoutPending) {
                 _stjTreeLayoutPending = false;
@@ -9533,11 +9544,7 @@ setTimeout(forceCleanGhostDom, 2500);
     
         modalEl.setAttribute('data-stj-has-standalone', hasStandaloneCell ? '1' : '0');
         const container = document.getElementById('stj_keywords_container');
-        if (container?.classList.contains('stj-tree-mode')) {
-            requestAnimationFrame(() => {
-                requestAnimationFrame(() => updateTreeHorizontalScrollbar(container));
-            });
-        }
+        scheduleTreeHorizontalScrollbarUpdate(container);
     }
     
     if (!window.__stjStandaloneTopWatcherInstalled) {
