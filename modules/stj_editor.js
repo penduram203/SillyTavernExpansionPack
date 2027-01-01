@@ -180,6 +180,31 @@
                 min-height: 600px;
                 max-width: 100%;
                 overflow: auto;
+                overflow-x: hidden !important;
+            }
+            #stj_export_modal #stj_keywords_container.stj-tree-mode {
+                overflow-x: hidden !important;
+            }
+            #stj_keywords_container.stj-tree-mode > .stj-tree-horizontal-scrollbar {
+                position: sticky;
+                top: 0;
+                left: 0;
+                z-index: 20;
+                display: block;
+                width: 100%;
+                min-height: 16px;
+                padding: 0;
+                overflow-x: auto;
+                overflow-y: hidden;
+                scrollbar-width: inherit;
+                scrollbar-color: inherit;
+                background: #333;
+                cursor: default;
+                box-sizing: border-box;
+            }
+            #stj_keywords_container.stj-tree-mode > .stj-tree-horizontal-scrollbar > .stj-tree-horizontal-scrollbar-content {
+                height: 1px;
+                pointer-events: none;
             }
             #stj_keywords_container.stj-tree-mode > .stj-keyword-item {
                 position: absolute !important;
@@ -1489,6 +1514,56 @@ async function loadWorldInfoEntries(worldName) {
         return 1;
     }
 
+    function setupTreeHorizontalScrollbar(container, scrollbar) {
+        const syncScrollLeft = (source, target) => {
+            if (source.scrollLeft !== target.scrollLeft) {
+                target.scrollLeft = source.scrollLeft;
+            }
+        };
+        if (scrollbar.dataset.stjScrollSynced !== '1') {
+            scrollbar.dataset.stjScrollSynced = '1';
+            scrollbar.addEventListener('scroll', () => syncScrollLeft(scrollbar, container), { passive: true });
+        }
+        if (container.dataset.stjHorizontalScrollSynced === '1') return;
+        container.dataset.stjHorizontalScrollSynced = '1';
+        container.addEventListener('scroll', () => {
+            const currentScrollbar = container.querySelector(':scope > .stj-tree-horizontal-scrollbar');
+            if (currentScrollbar) syncScrollLeft(container, currentScrollbar);
+        }, { passive: true });
+    }
+
+    function ensureTreeHorizontalScrollbar(container) {
+        if (!container?.classList.contains('stj-tree-mode')) return null;
+        let scrollbar = container.querySelector(':scope > .stj-tree-horizontal-scrollbar');
+        if (!scrollbar) {
+            scrollbar = document.createElement('div');
+            scrollbar.classList.add('stj-tree-horizontal-scrollbar');
+            const content = document.createElement('div');
+            content.classList.add('stj-tree-horizontal-scrollbar-content');
+            scrollbar.appendChild(content);
+            container.insertBefore(scrollbar, container.firstChild);
+        }
+        setupTreeHorizontalScrollbar(container, scrollbar);
+        return scrollbar;
+    }
+
+    function updateTreeHorizontalScrollbar(container) {
+        const scrollbar = ensureTreeHorizontalScrollbar(container);
+        if (!scrollbar || !container.clientWidth) return;
+        const content = scrollbar.querySelector('.stj-tree-horizontal-scrollbar-content');
+        if (!content) return;
+        const viewportWidth = container.clientWidth;
+        scrollbar.style.display = 'none';
+        content.style.width = '0px';
+        const contentWidth = container.scrollWidth;
+        content.style.width = `${contentWidth}px`;
+        const hasOverflow = contentWidth > viewportWidth + 1;
+        scrollbar.style.display = hasOverflow ? 'block' : 'none';
+        if (hasOverflow) {
+            scrollbar.scrollLeft = container.scrollLeft;
+        }
+    }
+
     function applyTreeScaleToContainer(containerEl) {
         if (!containerEl || !containerEl.classList.contains('stj-tree-mode')) return 1;
         const scale = getTreeScale(containerEl);
@@ -1722,6 +1797,7 @@ async function loadWorldInfoEntries(worldName) {
         containerEl.style.setProperty('height', `${minNeededH}px`);
 
         containerEl.dataset.stjAppliedScale = String(scale);
+        updateTreeHorizontalScrollbar(containerEl);
         return scale;
     }
 
@@ -7273,6 +7349,7 @@ setTimeout(forceCleanGhostDom, 2500);
             if (container.offsetParent === null) return;
 
             container.classList.add('stj-tree-mode');
+            updateTreeHorizontalScrollbar(container);
             const startCharName = document.getElementById('stj_char_name_display')?.textContent;
             if (!startCharName) return;
             // 前回の独立セル・特殊要素の配置を一旦リセットしてから再計算
@@ -11092,7 +11169,7 @@ if (addBtn) {
     let _stjPanningState = null;
 
     function _stjStartPanning(e) {
-        if (e.target.closest('.stj-keyword-item, .stj-special-item')) return;
+        if (e.target.closest('.stj-keyword-item, .stj-special-item, .stj-tree-horizontal-scrollbar')) return;
         if (e.button !== 0) return;
 
         const container = document.getElementById('stj_keywords_container');
