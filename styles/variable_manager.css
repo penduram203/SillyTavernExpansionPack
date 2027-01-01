@@ -43,6 +43,11 @@
     white-space: pre;
 }
 
+#variable-manager-panel .variable-manager-value-text,
+#variable-manager-panel .variable-hp-text {
+    background: rgba(0, 0, 0, 0) !important;
+}
+
 /* 場所: 画面右上 */
 .variable-location {
     position: fixed !important;
