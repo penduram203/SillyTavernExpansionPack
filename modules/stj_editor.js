@@ -1556,15 +1556,17 @@ async function loadWorldInfoEntries(worldName) {
         const right = parentRect ? Math.min(rect.right, parentRect.right) : rect.right;
         const visibleWidth = Math.max(0, right - left);
         const width = visibleWidth > 0 ? Math.min(container.clientWidth, visibleWidth) : container.clientWidth;
+        const headerRect = document.getElementById('stj_top_header_bar')?.getBoundingClientRect();
         const testSectionRect = document.getElementById('stj_test_section')?.getBoundingClientRect();
         const treeTop = Math.max(0, rect.top) + 11;
         const scrollbarHeight = scrollbar.offsetHeight || 16;
-        const overlapsTestSection = testSectionRect
-            && treeTop < testSectionRect.bottom
-            && treeTop + scrollbarHeight > testSectionRect.top;
-        const top = overlapsTestSection
-            ? Math.max(treeTop, testSectionRect.bottom + 1)
-            : treeTop;
+        const headerBottom = headerRect?.bottom || 0;
+        let top = Math.max(treeTop, headerBottom + 1);
+        if (testSectionRect
+            && top < testSectionRect.bottom
+            && top + scrollbarHeight > testSectionRect.top) {
+            top = Math.max(top, testSectionRect.bottom + 1);
+        }
         scrollbar.style.top = `${top}px`;
         scrollbar.style.left = `${left}px`;
         scrollbar.style.width = `${width}px`;
