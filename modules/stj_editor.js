@@ -1571,6 +1571,9 @@ async function loadWorldInfoEntries(worldName) {
     }
 
     function updateTreeHorizontalScrollbar(container) {
+        if (typeof document !== 'undefined' &&
+            (document.body?.classList.contains('stj-cell-modal-active') ||
+             document.body?.classList.contains('stj-cell-modal-editing'))) return;
         const scrollbar = ensureTreeHorizontalScrollbar(container);
         if (!scrollbar || !container.clientWidth) return;
         const content = scrollbar.querySelector('.stj-tree-horizontal-scrollbar-content');
