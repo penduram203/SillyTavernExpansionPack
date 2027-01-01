@@ -179,6 +179,8 @@
                 margin: 0 !important;
                 min-height: 600px;
                 max-width: 100%;
+                width: 100% !important;
+                min-width: 0 !important;
                 overflow: auto;
                 overflow-x: hidden !important;
             }
@@ -3612,7 +3614,10 @@ setTimeout(forceCleanGhostDom, 2500);
     
     function openExportModal() {
         if (!stjModalEl) return;
-        if (stjModalEl.style.display === 'block') return;
+        if (stjModalEl.style.display === 'block') {
+            updateTreeHorizontalScrollbar(document.getElementById('stj_keywords_container'));
+            return;
+        }
 
         stjModalEl.style.display = 'block';
         stjModalEl.style.position = 'fixed';
@@ -3624,6 +3629,7 @@ setTimeout(forceCleanGhostDom, 2500);
         stjModalEl.style.height = '100vh';
         stjModalEl.style.zIndex = '10001';
         stjModalEl.scrollTop = 0;
+        updateTreeHorizontalScrollbar(document.getElementById('stj_keywords_container'));
         document.body.classList.add('stj-editor-open');
         modalOpenedTimestamp = Date.now();
 
@@ -3673,6 +3679,7 @@ setTimeout(forceCleanGhostDom, 2500);
             } catch (err) {
                 console.error('[STJ Editor] モーダル表示エラー:', err);
             } finally {
+                requestAnimationFrame(() => updateTreeHorizontalScrollbar(document.getElementById('stj_keywords_container')));
                 _editorLoading = false;
                 // ★ 解除後 2 秒は trailing タイマーも無効化
                 window.StjAutoExport?.suppressFor(2000);
