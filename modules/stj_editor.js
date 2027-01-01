@@ -189,7 +189,7 @@
             }
             #stj_keywords_container.stj-tree-mode > .stj-tree-horizontal-scrollbar {
                 position: fixed;
-                top: 0;
+                top: 5vh;
                 left: 0;
                 z-index: 20;
                 display: block;
