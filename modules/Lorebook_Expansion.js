@@ -148,14 +148,14 @@ function resolveChangeVariableDisplayValue(value, values) {
     const match = source.match(/^([+\-*/])\s*=\s*(.*)$/);
     if (!match) return value;
     const operand = match[2].trim();
-    if (operand && Number.isFinite(Number(operand))) return value;
+    if (operand && Number.isFinite(Number(operand))) return operand;
     const referenceName = operand.replace(/^<([^<>]+)>$/, '$1').trim();
     const resolved = values && typeof values.get === 'function'
         ? values.get(referenceName)
         : values?.[referenceName];
     if (resolved === undefined || resolved === null || String(resolved).trim() === '' ||
         !Number.isFinite(Number(resolved))) return value;
-    return `${match[1]}=${String(resolved).trim()}`;
+    return String(resolved).trim();
 }
 
 function replaceVariableText(text, worldName = null, values = null) {
