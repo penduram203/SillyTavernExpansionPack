@@ -3365,7 +3365,7 @@ import('./sound_effects.js').catch(err => {
                      white-space: nowrap;
                      pointer-events: auto;
                      color: #fff;
-                     background: rgba(0,0,0,0.5);
+                     background: rgba(0, 0, 0, 0);
                      border-radius: 4px;
                  `;
                  applyVariableChangeClasses(el, result.worldName, changeVariableNames);
