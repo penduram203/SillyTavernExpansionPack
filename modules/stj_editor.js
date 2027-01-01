@@ -1851,8 +1851,7 @@ async function loadWorldInfoEntries(worldName) {
         if (!hostEl) return;
         const movedEl = hostEl._movedEntryEl;
         const placeholder = hostEl._entryPlaceholder;
-        // ★ movedEl がまだ DOM に接続されている場合のみ復元する
-        if (movedEl && placeholder && placeholder.parentNode && document.body.contains(movedEl)) {
+        if (movedEl && placeholder && placeholder.parentNode) {
             cleanupEntryModalState(movedEl);
             placeholder.parentNode.insertBefore(movedEl, placeholder);
             placeholder.remove();
@@ -5376,8 +5375,7 @@ setTimeout(forceCleanGhostDom, 2500);
         const entryHostEl = currentCellModal.querySelector('#stj_cell_modal_entry_host');
 
         if (entryHostEl) {
-            entryHostEl.innerHTML = '';
-            entryHostEl.style.display = 'none';
+            restoreMountedWorldEntry(entryHostEl);
             if (!isSpecial) {
                 mountWorldEntryInCellModal(cell).catch(e => console.warn('[STJ Editor] entry mount error:', e));
             }
