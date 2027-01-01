@@ -191,7 +191,7 @@
                 position: fixed;
                 top: 5vh;
                 left: 0;
-                z-index: 20;
+                z-index: 150;
                 display: block;
                 width: 100%;
                 min-height: 16px;
@@ -9533,7 +9533,9 @@ setTimeout(forceCleanGhostDom, 2500);
         modalEl.setAttribute('data-stj-has-standalone', hasStandaloneCell ? '1' : '0');
         const container = document.getElementById('stj_keywords_container');
         if (container?.classList.contains('stj-tree-mode')) {
-            updateTreeHorizontalScrollbar(container);
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => updateTreeHorizontalScrollbar(container));
+            });
         }
     }
     
