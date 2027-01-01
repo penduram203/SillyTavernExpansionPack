@@ -1556,7 +1556,7 @@ async function loadWorldInfoEntries(worldName) {
         const right = parentRect ? Math.min(rect.right, parentRect.right) : rect.right;
         const visibleWidth = Math.max(0, right - left);
         const width = visibleWidth > 0 ? Math.min(container.clientWidth, visibleWidth) : container.clientWidth;
-        scrollbar.style.top = `${Math.max(0, rect.top)}px`;
+        scrollbar.style.top = `${Math.max(0, rect.top) + 11}px`;
         scrollbar.style.left = `${left}px`;
         scrollbar.style.width = `${width}px`;
     }
