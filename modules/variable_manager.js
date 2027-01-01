@@ -1613,13 +1613,42 @@ import('./sound_effects.js').catch(err => {
         const currentRecord = resolved.records.find(record => String(record.uid) === currentUidText);
         if (!currentRecord) return false;
 
+        const resolvedCurrentVariables = currentRecord.data.variables;
+        const rawCurrentVariables = Array.isArray(currentData.variables) ? currentData.variables : [];
+        const failedCurrentVariables = new Map();
+        for (const error of resolved.errors) {
+            if (error?.variable && rawCurrentVariables.includes(error.variable)) {
+                failedCurrentVariables.set(error.variable, error);
+            }
+        }
+        const currentVariables = [];
+        let resolvedIndex = 0;
+        for (const rawVariable of rawCurrentVariables) {
+            if (!rawVariable || typeof rawVariable.name !== 'string' || !rawVariable.name) continue;
+            const error = failedCurrentVariables.get(rawVariable);
+            if (error) {
+                if (rawVariable.name.endsWith(CHANGE_SUFFIX) && isFormulaValue(rawVariable.value)) {
+                    currentVariables.push({ ...rawVariable, name: error.name || rawVariable.name });
+                }
+                continue;
+            }
+            const resolvedVariable = resolvedCurrentVariables[resolvedIndex++];
+            if (resolvedVariable) currentVariables.push(resolvedVariable);
+        }
+        currentRecord.data.variables = currentVariables;
+
         const availableDefinitions = new Map();
         let applied = false;
-        const getMaxValue = maxVariable => {
+        const getFormulaDefinitions = () => {
+            const definitions = new Map(resolved.definitions);
+            for (const [name, variable] of availableDefinitions) definitions.set(name, variable);
+            return definitions;
+        };
+        const getMaxValue = (maxVariable, definitions = availableDefinitions) => {
             if (!maxVariable) return null;
             const runtimeMax = getVariableRuntimeState(worldName, maxVariable.name);
             if (runtimeMax) return parseFloat(runtimeMax.value);
-            const resolvedMax = resolveNumericVariable(maxVariable.name, availableDefinitions, new Set(), true);
+            const resolvedMax = resolveNumericVariable(maxVariable.name, definitions, new Set(), true);
             if (resolvedMax !== null) return parseFloat(resolvedMax);
             return getNumericVariableValue(maxVariable.value);
         };
@@ -1649,24 +1678,26 @@ import('./sound_effects.js').catch(err => {
                 availableDefinitions.set(variable.name, variable);
                 if (!isCurrent || !applyChanges || !isFormulaValue(variable.value)) continue;
                 const targetName = variable.name.slice(0, -CHANGE_SUFFIX.length);
-                const targetVariable = availableDefinitions.get(targetName);
+                const availableTarget = availableDefinitions.get(targetName);
+                const targetVariable = availableTarget || resolved.definitions.get(targetName);
                 if (!targetName || !targetVariable || targetVariable.type !== 'number') {
-                    console.warn(LOG, `⚠️ _change の対象変数が先に宣言されていません: ${variable.name}`);
+                    console.warn(LOG, `⚠️ _change の対象変数が見つかりません: ${variable.name}`);
                     continue;
                 }
                 const formula = variable.value;
                 const runtimeTarget = getVariableRuntimeState(worldName, targetName);
+                const formulaDefinitions = availableTarget ? availableDefinitions : getFormulaDefinitions();
                 const baseValue = runtimeTarget?.value ??
-                    resolveNumericVariable(targetName, availableDefinitions, new Set(), true) ?? targetVariable.value;
-                const calculated = calculateFormula(baseValue, formula, availableDefinitions, new Set(), true);
+                    resolveNumericVariable(targetName, formulaDefinitions, new Set(), true) ?? targetVariable.value;
+                const calculated = calculateFormula(baseValue, formula, formulaDefinitions, new Set(), true);
                 if (calculated === null) {
                     console.warn(LOG, `⚠️ _change の計算式を評価できません: ${variable.name}="${formula}", base=${targetVariable.value}`);
                     continue;
                 }
                 const maxVariable = targetName.endsWith('_now')
-                    ? availableDefinitions.get(`${targetName.slice(0, -4)}_max`)
+                    ? formulaDefinitions.get(`${targetName.slice(0, -4)}_max`)
                     : null;
-                const adjusted = clampNowValue(targetName, calculated, getMaxValue(maxVariable));
+                const adjusted = clampNowValue(targetName, calculated, getMaxValue(maxVariable, formulaDefinitions));
                 const previousValue = runtimeTarget?.value ?? targetVariable.value;
                 setVariableRuntimeValue(worldName, targetName, adjusted, 'number');
                 availableDefinitions.set(targetName, { ...targetVariable, value: adjusted, type: 'number' });
