@@ -167,6 +167,13 @@ function replaceVariableText(text, worldName = null, values = null) {
     return variableManager.replaceVariablePlaceholders(source, resolvedWorldName || undefined, values);
 }
 
+function replaceUserTextVariables(text, worldName = null, values = null) {
+    return String(text ?? '')
+        .split(/(<\/?font\b[^>]*>)/gi)
+        .map((part, index) => index % 2 === 1 ? part : replaceVariableText(part, worldName, values))
+        .join('');
+}
+
 async function resolveVariableText(text, worldName = null, values = null) {
     const source = String(text ?? '');
     const variableManager = typeof window !== 'undefined' ? window.VariableManager : null;
@@ -1921,7 +1928,7 @@ function getChoiceBlockUserText(source = {}, block = null) {
     } else {
         return String(block?.dataset?.lbeUserText ?? '');
     }
-    return replaceVariableText(
+    return replaceUserTextVariables(
         userText,
         source.worldName,
         source.userTextVariableValues ?? source.variableValues ?? null
@@ -1955,6 +1962,89 @@ function ensureChoiceList(block) {
     return list;
 }
 
+const USER_TEXT_FONT_SIZE_CSS = {
+    1: '10px',
+    2: '13px',
+    3: '16px',
+    4: '18px',
+    5: '24px',
+    6: '32px',
+    7: '48px',
+};
+
+function parseUserTextFontAttributes(source) {
+    const attributes = {};
+    const pattern = /(size|color)\s*[:=]\s*(?:"([^"]*)"|'([^']*)'|([^;]*?))(?=\s*(?:;|$|(?:size|color)\s*[:=]))/gi;
+    let match;
+    while ((match = pattern.exec(String(source ?? '')))) {
+        const value = (match[2] ?? match[3] ?? match[4] ?? '').trim();
+        if (value) attributes[match[1].toLowerCase()] = value;
+    }
+    if (!Object.keys(attributes).length && String(source ?? '').trim()) return null;
+    return attributes;
+}
+
+function normalizeUserTextFontSize(value) {
+    const size = String(value ?? '').trim();
+    if (/^(?:\d+(?:\.\d+)?|\.\d+)(?:px|em|rem|%|pt|vw|vh)$/i.test(size)) return size;
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(size)) return null;
+    const number = Number(size);
+    if (!Number.isFinite(number) || number <= 0) return null;
+    if (Number.isInteger(number) && number >= 1 && number <= 7) {
+        return USER_TEXT_FONT_SIZE_CSS[String(number)];
+    }
+    return `${size}px`;
+}
+
+function renderUserTextWithFontTags(element, text) {
+    element.textContent = '';
+    const styles = [];
+    const source = String(text ?? '');
+    const tagPattern = /<(\/?)font\b([^>]*)>/gi;
+    let cursor = 0;
+    let match;
+
+    const append = value => {
+        if (!value) return;
+        const style = styles[styles.length - 1];
+        if (!style?.fontSize && !style?.color) {
+            element.appendChild(document.createTextNode(value));
+            return;
+        }
+        const span = document.createElement('span');
+        if (style.fontSize) span.style.fontSize = style.fontSize;
+        if (style.color) span.style.color = style.color;
+        span.textContent = value;
+        element.appendChild(span);
+    };
+
+    while ((match = tagPattern.exec(source))) {
+        const closing = match[1] === '/';
+        const rawAttributes = match[2] || '';
+        if (closing) {
+            if (rawAttributes.trim() || styles.length === 0) continue;
+            append(source.slice(cursor, match.index));
+            styles.pop();
+            cursor = tagPattern.lastIndex;
+            continue;
+        }
+        const attributes = parseUserTextFontAttributes(rawAttributes);
+        if (!attributes) continue;
+        append(source.slice(cursor, match.index));
+        const next = { ...(styles[styles.length - 1] || {}) };
+        if (attributes.size) {
+            const fontSize = normalizeUserTextFontSize(attributes.size);
+            if (fontSize) next.fontSize = fontSize;
+        }
+        if (attributes.color && !/[<>;]/.test(attributes.color)) {
+            next.color = attributes.color;
+        }
+        styles.push(next);
+        cursor = tagPattern.lastIndex;
+    }
+    append(source.slice(cursor));
+}
+
 function updateChoiceBlockUserText(block, userText, userTextPosition = 'before') {
     let textElement = block.querySelector(':scope > .lbe-management-user-text');
     if (!userText) {
@@ -1972,7 +2062,7 @@ function updateChoiceBlockUserText(block, userText, userTextPosition = 'before')
         const reference = list || block.firstChild;
         if (reference !== textElement) block.insertBefore(textElement, reference);
     }
-    textElement.textContent = userText;
+    renderUserTextWithFontTags(textElement, userText);
 }
 
 function hideChoiceBlock(block) {
