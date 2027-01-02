@@ -1996,6 +1996,14 @@ function normalizeUserTextFontSize(value) {
     return `${size}px`;
 }
 
+function normalizeUserTextFontColor(value) {
+    const color = String(value ?? '').trim();
+    if (/^(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color)) {
+        return `#${color}`;
+    }
+    return color;
+}
+
 function renderUserTextWithFontTags(element, text) {
     element.textContent = '';
     const styles = [];
@@ -2037,7 +2045,7 @@ function renderUserTextWithFontTags(element, text) {
             if (fontSize) next.fontSize = fontSize;
         }
         if (attributes.color && !/[<>;]/.test(attributes.color)) {
-            next.color = attributes.color;
+            next.color = normalizeUserTextFontColor(attributes.color);
         }
         styles.push(next);
         cursor = tagPattern.lastIndex;
