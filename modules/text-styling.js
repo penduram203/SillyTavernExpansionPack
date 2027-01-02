@@ -67,7 +67,9 @@ function initTextStyling() {
         const rejectInsideSegments = (node) => {
             let p = node.parentNode;
             while (p && p !== mesTextEl) {
-                if (p.classList && (p.classList.contains('stj-dialogue') || p.classList.contains('stj-normal-text'))) {
+                if (p.classList && (p.classList.contains('stj-dialogue') ||
+                    p.classList.contains('stj-normal-text') ||
+                    p.classList.contains('lbe-management-user-text'))) {
                     return NodeFilter.FILTER_REJECT;
                 }
                 p = p.parentNode;
