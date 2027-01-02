@@ -2012,8 +2012,8 @@ function renderUserTextWithFontTags(element, text) {
             return;
         }
         const span = document.createElement('span');
-        if (style.fontSize) span.style.fontSize = style.fontSize;
-        if (style.color) span.style.color = style.color;
+        if (style.fontSize) span.style.setProperty('font-size', style.fontSize, 'important');
+        if (style.color) span.style.setProperty('color', style.color, 'important');
         span.textContent = value;
         element.appendChild(span);
     };
