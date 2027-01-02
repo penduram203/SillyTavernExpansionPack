@@ -1642,6 +1642,12 @@ import('./sound_effects.js').catch(err => {
         const getFormulaDefinitions = () => {
             const definitions = new Map(resolved.definitions);
             for (const [name, variable] of availableDefinitions) definitions.set(name, variable);
+            for (const [name, variable] of definitions) {
+                const runtime = getVariableRuntimeState(worldName, name);
+                if (runtime) {
+                    definitions.set(name, { ...variable, value: runtime.value, type: runtime.type || variable.type });
+                }
+            }
             return definitions;
         };
         const getMaxValue = (maxVariable, definitions = availableDefinitions) => {
@@ -1686,7 +1692,7 @@ import('./sound_effects.js').catch(err => {
                 }
                 const formula = variable.value;
                 const runtimeTarget = getVariableRuntimeState(worldName, targetName);
-                const formulaDefinitions = availableTarget ? availableDefinitions : getFormulaDefinitions();
+                const formulaDefinitions = getFormulaDefinitions();
                 const baseValue = runtimeTarget?.value ??
                     resolveNumericVariable(targetName, formulaDefinitions, new Set(), true) ?? targetVariable.value;
                 const calculated = calculateFormula(baseValue, formula, formulaDefinitions, new Set(), true);
