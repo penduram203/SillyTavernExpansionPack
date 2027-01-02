@@ -3414,7 +3414,7 @@ import('./sound_effects.js').catch(err => {
                              padding: 0;
                              white-space: nowrap;
                              pointer-events: auto;
-                             color: #ffd700;
+                             color: #ffffff;
                              font-weight: bold;
                          `;
                      }
@@ -3522,7 +3522,7 @@ import('./sound_effects.js').catch(err => {
                              padding: 0;
                              white-space: nowrap;
                              pointer-events: auto;
-                             color: #ffd700;
+                             color: #ffffff;
                              font-weight: bold;
                          `;
                      }
